@@ -1,0 +1,45 @@
+{
+  "name": "psychodrama-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "server",
+    "web",
+    "media"
+  ],
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --workspace @stage/media --if-present && npm run build --workspace @stage/server && npm run build --workspace @stage/web",
+    "test": "npm run test --workspace @stage/server && npm run test --workspace @stage/media && node --experimental-strip-types --test tests/facilitator.test.mjs",
+    "test:integration": "node --test tests/room.integration.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "facilitator:key": "node scripts/staff-key.mjs",
+    "db:register": "node scripts/db-register.mjs",
+    "setup:local": "node scripts/setup-local.mjs",
+    "test:staff": "node tests/staff.browser.mjs",
+    "test:media": "node tests/media.browser.mjs",
+    "facilitator:copy": "node scripts/copy-staff-key.mjs",
+    "test:db": "node scripts/check-db.mjs",
+    "bundle": "python3 scripts/bundle.py",
+    "test:https": "node --test server/test/https-preview.mjs",
+    "dev:team": "node scripts/dev.mjs --cloud --shared-db",
+    "db:check:team": "node scripts/check-supabase.mjs",
+    "test:scenery": "node tests/scenery.browser.mjs",
+    "dev:cloud": "node scripts/dev.mjs --cloud",
+    "cloud:check": "node scripts/check-cloud.mjs",
+    "test:cloud": "node tests/cloud.browser.mjs",
+    "test:account": "node tests/account-workshop.browser.mjs",
+    "test:dual": "node --test server/test/dual-session.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "^4.14.1",
+    "playwright": "^1.61.0"
+  },
+  "overrides": {
+    "ws": "8.23.2"
+  }
+}

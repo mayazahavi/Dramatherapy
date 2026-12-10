@@ -1,0 +1,28 @@
+{
+  "name": "@stage/media",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./server": {
+      "types": "./server.d.ts",
+      "import": "./server.js",
+      "default": "./server.js"
+    },
+    "./react": {
+      "types": "./react.tsx",
+      "import": "./react.tsx",
+      "default": "./react.tsx"
+    }
+  },
+  "dependencies": {
+    "livekit-server-sdk": "2.20.2",
+    "livekit-client": "2.26.3"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

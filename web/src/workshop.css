@@ -1,0 +1,33 @@
+.workshop-panel{display:grid;gap:.8rem;align-content:start}.workshop-panel h2,.workshop-panel h3,.workshop-panel p{margin:0}.workshop-panel p,.workshop-panel small{line-height:1.55}.workshop-panel label{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}.wk-head,.wk-row{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}.wk-head{justify-content:space-between}.wk-section{display:grid;gap:.45rem}.wk-section{border-top:1px solid #cad2d0;padding-top:.7rem}.workshop-scenery{position:absolute;inset:17% 19%;pointer-events:none;z-index:2}.workshop-scenery>svg{width:100%;height:100%;position:absolute;inset:0;opacity:.82}.empty-chair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;justify-items:center;color:#414e49}.empty-chair svg{height:clamp(42px,6vw,75px)}.empty-chair span{font-size:.75rem;white-space:nowrap}
+
+.floor .draw-paper {
+  position: absolute;
+  inset: 5% 8%;
+  width: 84%;
+  height: 90%;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  z-index: 3;
+}
+.scene-line .pen-action, .drawing-tools button {
+  background: white;
+  color: var(--ink);
+  min-height: 44px;
+  padding-inline: 12px;
+}
+.drawing-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-block: 5px;
+}
+.drawing-tools .ink { padding: 4px; width: 44px; }
+.drawing-tools .ink span { width: 28px; height: 28px; border-radius: 50%; }
+.drawing-tools .ink[aria-pressed="true"] span { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media(max-width:760px) {
+  .drawing-tools button:not(.ink) {padding-inline: 8px;}
+  .theater:has(.draw-paper) .floor {width: 82%; height: 69%;}
+}

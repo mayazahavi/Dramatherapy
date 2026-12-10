@@ -1,0 +1,123 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+const dir = new URL("../", import.meta.url);
+const secret = readFileSync(new URL(".local/staff-key", dir), "utf8").trim(),
+  base = process.env.STAGE_TEST_WEB === "4312" ? "http://127.0.0.1:4312" : "http://127.0.0.1:4310";
+const browser = await chromium.launch({
+  executablePath:
+    process.env.STAGE_BROWSER_BIN ||
+    (existsSync("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+      ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+      : undefined),
+  args: [
+    "--use-fake-device-for-media-stream",
+    "--autoplay-policy=no-user-gesture-required",
+  ],
+});
+const button = (p, name) => p.getByRole("button", { name, exact: true });
+const faults = [];
+async function page(opts) {
+  const c = await browser.newContext({
+    viewport: { width: 1366, height: 768 },
+    ...opts,
+  });
+  const p = await c.newPage();
+  p.setDefaultTimeout(14000);
+  p.on("pageerror", (e) => faults.push(e.message));
+  return p;
+}
+async function join(p, link, nick) {
+  await p.goto(link);
+  await p.getByLabel("כינוי").fill(nick);
+  await button(p, "בקשת כניסה").click();
+  await p.getByRole("heading", { name: "ממתינים לאישור" }).waitFor();
+}
+async function pressEnabled(p, label) {
+  const b = button(p, label);
+  await b.click();
+  return b;
+}
+try {
+  const staff = await page({ permissions: ["camera", "microphone"] });
+  const actor = await page({ permissions: ["camera", "microphone"] });
+  const denied = await page();
+  // Simulate a user withholding devices without ever opening a system permission sheet.
+  await denied.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException("Permission denied", "NotAllowedError");
+    };
+  });
+  await staff.goto(base);
+  await pressEnabled(staff, "כניסת מנחים");
+  await pressEnabled(staff, "כניסה עם מפתח");
+  await staff.getByLabel("מפתח מנחה מקומי").fill(secret);
+  await pressEnabled(staff, "התחברות");
+  await pressEnabled(staff, "מפגש חדש");
+  await staff.getByLabel("כינוי").fill("מנחה מדומה");
+  await pressEnabled(staff, "פתיחת חדר");
+  const link = await staff
+    .getByRole("link", { name: /פתיחת חלון משתתף/ })
+    .getAttribute("href");
+  await join(actor, link, "דמות א");
+  await pressEnabled(staff, "אישור כניסה");
+  await join(denied, link, "דמות ב");
+  await pressEnabled(staff, "אישור כניסה");
+  await pressEnabled(staff, "התחלת המפגש");
+  await button(staff, "הפעלת מצלמה").waitFor();
+  await button(actor, "הפעלת מצלמה").waitFor();
+  await button(denied, "הפעלת מצלמה").waitFor();
+  await pressEnabled(denied, "הפעלת מצלמה");
+  await denied
+    .getByRole("alert")
+    .filter({ hasText: /אין גישה למצלמה/ })
+    .waitFor();
+  await pressEnabled(denied, "הפעלת מיקרופון");
+  await denied
+    .getByRole("alert")
+    .filter({ hasText: /אין גישה למיקרופון/ })
+    .waitFor();
+  assert.equal(await denied.locator(".actor").count(), 3);
+  for (const p of [staff, actor]) {
+    await pressEnabled(p, "הפעלת מצלמה");
+    await pressEnabled(p, "הפעלת מיקרופון");
+  }
+  for (const p of [staff, actor, denied])
+    await p.waitForFunction(
+      () =>
+        [...document.querySelectorAll(".face video")].filter(
+          (v) => v.videoWidth > 0 && v.readyState >= 2,
+        ).length >= 2,
+    );
+  await actor.waitForFunction(() =>
+    [...document.querySelectorAll("audio")].some((el) =>
+      el.srcObject?.getAudioTracks().some((t) => t.readyState === "live"),
+    ),
+  );
+  await pressEnabled(actor, "כיבוי מצלמה");
+  await staff.waitForFunction(
+    () => document.querySelectorAll(".face video").length === 1,
+  );
+  assert.equal(await staff.locator(".actor").count(), 3);
+  await pressEnabled(actor, "השתקת מיקרופון");
+  await pressEnabled(staff, "יציאה זמנית");
+  await staff.getByRole("heading", { name: "יצאת מהחדר" }).waitFor();
+  await actor.locator(".pause-banner").waitFor();
+  await actor.waitForFunction(
+    () =>
+      !document.querySelector(".face video") &&
+      !document.querySelector("audio"),
+  );
+  await pressEnabled(staff, "חזרה למפגש");
+  await button(staff, "הפעלת מצלמה").waitFor();
+  await button(actor, "הפעלת מצלמה").waitFor();
+  await pressEnabled(staff, "סיום המפגש");
+  await pressEnabled(staff, "כן, לסיים");
+  await actor.getByRole("heading", { name: "המפגש הסתיים" }).waitFor();
+  assert.deepEqual(faults, []);
+  console.log(
+    "PASS: registered staff, group lobby, admission, actual bidirectional video and remote audio elements, individual camera and mic toggles, device denial keeps session active, host leave and recovery, end.",
+  );
+} finally {
+  await browser.close();
+}
