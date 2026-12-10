@@ -15,6 +15,7 @@ import { Mark, Icon, Stage, colorNumber, colorSets, sceneNames } from './Art';
 import './style.css';
 import { Entrance } from './Entrance';
 import { WorkshopPanel, palette } from './Workshop';
+import { DemoFace, useDemoCamera } from './DemoCamera';
 import './theatre.css';
 
 type Session = ReturnType<typeof useRoom>;
@@ -329,7 +330,7 @@ function Room({ s, room: r }: { s: Session; room: Snapshot }) {
   const partner = r.people.find((p) => p.id !== r.selfId && p.isHost && p.online && p.supervising);
   const paused = r.status === 'paused',
     host = r.isHost,
-    sim = r.people.some((p) => p.simulated),
+    sim = r.seeded,
     act = s.command;
   const media = useStageMedia(
     s.ticket,
@@ -338,6 +339,10 @@ function Room({ s, room: r }: { s: Session; room: Snapshot }) {
     lostMedia,
   );
   const frozen = paused || !s.online;
+  const preview = useDemoCamera(sim && r.started && !frozen && !away);
+  const [faceId, setFaceId] = useState(r.selfId);
+  const faces = r.people.filter((p) => p.online && (p.id === r.selfId || (host && p.simulated)));
+  const selectedFace = faces.some((p) => p.id === faceId) ? faceId : r.selfId;
   const [pen, setPen] = useState(false);
   const [ink, setInk] = useState<string>(palette[0][0]);
   const w = r.workshop;
@@ -587,12 +592,49 @@ function Room({ s, room: r }: { s: Session; room: Snapshot }) {
                   ) : null
                 }
                 video={(id) =>
-                  !frozen && media.room ? <VideoFace room={media.room} identity={id} /> : null
+                  sim ? (
+                    preview.stream && id === selectedFace ? (
+                      <DemoFace stream={preview.stream} />
+                    ) : null
+                  ) : !frozen && media.room ? (
+                    <VideoFace room={media.room} identity={id} />
+                  ) : null
                 }
               />
               <div className="av">
                 {!frozen && media.room && <RoomAudio room={media.room} />}
-                {media.status === 'connected' && !frozen ? (
+                {sim && !frozen ? (
+                  <>
+                    <button
+                      className="compact"
+                      aria-pressed={!!preview.stream}
+                      onClick={() => void preview.toggle()}
+                    >
+                      <Icon name="camera" />
+                      {preview.waiting
+                        ? 'ביטול בקשת מצלמה'
+                        : preview.stream
+                          ? 'כיבוי מצלמה'
+                          : 'הפעלת מצלמה'}
+                    </button>
+                    {host && (
+                      <label className="demo-target">
+                        הצגת הווידאו על
+                        <select value={selectedFace} onChange={(e) => setFaceId(e.target.value)}>
+                          {faces.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.id === r.selfId ? 'עצמי' : p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <small role="status">
+                      {preview.waiting ? 'ממתינים לאישור מצלמה בדפדפן' : 'רק אצלך, ללא שמע או שידור'}
+                    </small>
+                    {preview.error && <small role="alert">{preview.error}</small>}
+                  </>
+                ) : media.status === 'connected' && !frozen ? (
                   <>
                     <button
                       className="compact"
@@ -618,13 +660,11 @@ function Room({ s, room: r }: { s: Session; room: Snapshot }) {
                   </>
                 ) : (
                   <small>
-                    {sim
-                      ? 'דמויות ההדגמה מסומנות ברשימה. החדר פועל ללא וידאו ושמע.'
-                      : frozen
-                        ? 'השיחה מושהית'
-                        : media.status === 'connecting'
-                          ? 'מתחברים לשיחה…'
-                          : 'וידאו ושמע אינם מחוברים. הבמה זמינה לתרגול.'}
+                    {frozen
+                      ? 'השיחה מושהית'
+                      : media.status === 'connecting'
+                        ? 'מתחברים לשיחה…'
+                        : 'וידאו ושמע אינם מחוברים. הבמה זמינה לתרגול.'}
                   </small>
                 )}
                 {media.error && <small role="alert">{media.error}</small>}

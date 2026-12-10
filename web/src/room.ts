@@ -16,6 +16,7 @@ export interface Person {
   simulated: boolean;
 }
 export interface Snapshot {
+  seeded: boolean;
   hostInvite?: string;
   workshop: WorkshopState;
   mode: 'group' | 'individual';
