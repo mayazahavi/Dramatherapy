@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { resetDevices } from './devices';
 import type { WorkshopState } from './Workshop';
 import { io } from 'socket.io-client';
-export type Scene = 'studio' | 'classroom' | 'garden';
+export type Scene = 'studio' | 'classroom' | 'garden' | 'home';
 export interface Person {
   id: string;
   name: string;
@@ -39,7 +40,15 @@ export interface Ticket {
   generation: string;
 }
 export type Cmd = { op: string; [key: string]: unknown };
-type Reply = { ok: boolean; error?: string; roomId?: string; selfId?: string; token?: string };
+export type Availability = 'ready' | 'early' | 'ended' | 'invalid' | 'retry';
+type Reply = {
+  ok: boolean;
+  error?: string;
+  roomId?: string;
+  selfId?: string;
+  token?: string;
+  availability?: Availability;
+};
 type Cred = { roomId: string; token: string; isHost: boolean };
 const storage = 'stage.room.v1';
 export function invitation() {
@@ -71,14 +80,38 @@ export const lostMedia = (generation: string) => {
   if (socket.connected) socket.emit('media:lost', { generation });
 };
 export const notifyMedia = (generation: string) => socket.emit('media:connected', { generation });
+export async function checkInvite(roomId: string): Promise<Availability> {
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(roomId)) return 'invalid';
+  const r = await send({ op: 'checkInvite', roomId });
+  return r.ok && r.availability ? r.availability : 'retry';
+}
+function childLink() {
+  const query = new URLSearchParams(location.hash.slice(1));
+  return query.has('joinHost') ? null : query.get('join');
+}
+let temporary: Cred | null = null;
+function remember(cred: Cred | null) {
+  temporary = cred;
+  try {
+    if (cred) sessionStorage.setItem(storage, JSON.stringify(cred));
+    else sessionStorage.removeItem(storage);
+  } catch {
+    // In private contexts, only this live tab can restore the connection.
+  }
+}
 function saved(): Cred | null {
   try {
-    return JSON.parse(sessionStorage.getItem(storage) || 'null');
+    return temporary ?? JSON.parse(sessionStorage.getItem(storage) || 'null');
   } catch {
-    return null;
+    return temporary;
   }
 }
 export function useRoom() {
+  const [childInvite, setChildInvite] = useState(childLink);
+  const [childLeft, setChildLeft] = useState(false);
+  const [childAdmitted, setChildAdmitted] = useState(false);
+  const exiting = useRef(false);
+  const withdraw = useRef<Cred | null>(null);
   const [localRecovery, setLocalRecovery] = useState(false);
   const [email, setEmail] = useState('');
   const [signedIn, setSignedIn] = useState(false);
@@ -90,43 +123,78 @@ export function useRoom() {
     [ticket, setTicket] = useState<Ticket | null>(null);
   useEffect(() => {
     let live = true;
+    let mediaAllowed = false;
+    const hashChanged = () => {
+      setChildInvite(childLink());
+      setChildLeft(false);
+      setError('');
+    };
+    window.addEventListener('hashchange', hashChanged);
     const connected = async () => {
-      setOnline(true);
+      const connection = socket.id;
+      const current = () => live && socket.connected && socket.id === connection && !exiting.current;
+      if (withdraw.current) {
+        const { roomId, token } = withdraw.current;
+        await send({ op: 'withdraw', roomId, token });
+        if (!current()) return;
+        // This is a one-shot withdrawal, never reuse an old token for another room.
+        withdraw.current = null;
+      }
       const c = saved(),
         inv = invitation();
-      if (c && !inv.host && (!inv.roomId || (!c.isHost && c.roomId === inv.roomId))) {
+      // A different or malformed invitation must never restore another tab's staff session.
+      const sameEntry = !inv.host && (childLink() === null || (!c?.isHost && c?.roomId === inv.roomId));
+      if (c && (temporary || sameEntry)) {
         const r = await send({ op: 'resume', roomId: c.roomId, token: c.token });
-        if (live && !r.ok) {
-          sessionStorage.removeItem(storage);
+        if (!current()) return;
+        if (!r.ok) {
+          remember(null);
           setState(null);
-          setError(r.error || 'המפגש אינו זמין.');
-        }
+          if (c.isHost) setError(r.error || 'המפגש אינו זמין.');
+          else {
+            setChildInvite(c.roomId);
+            setChildAdmitted(false);
+            resetDevices();
+          }
+        } else temporary = c;
       }
+      if (current()) setOnline(true);
     };
     const disconnected = () => {
+      mediaAllowed = false;
       setEmail('');
       setOnline(false);
       setSignedIn(false);
       setTicket(null);
     };
     const update = (v: Snapshot) => {
+      if (exiting.current) return;
+      mediaAllowed = v.status === 'active' && v.started && !v.seeded;
       setState(v);
-      if (v.status !== 'active') setTicket(null);
-      if (['removed', 'ended'].includes(v.status)) sessionStorage.removeItem(storage);
+      if (!v.isHost && v.status !== 'removed' && v.status !== 'ended')
+        setChildAdmitted(v.status === 'active' || v.status === 'paused');
+      if (!mediaAllowed) setTicket(null);
+      if (['removed', 'ended'].includes(v.status)) {
+        remember(null);
+        if (!v.isHost) resetDevices();
+      }
     };
+    const mediaTicket = (value: Ticket | null) =>
+      setTicket(mediaAllowed && !exiting.current ? value : null);
     socket.on('connect', connected);
     socket.on('disconnect', disconnected);
     socket.on('state', update);
-    socket.on('media:ticket', setTicket);
+    socket.on('media:ticket', mediaTicket);
     socket.on('media:profile', setMediaProfile);
     socket.on('staff:localRecovery', setLocalRecovery);
     socket.connect();
     return () => {
       live = false;
+      window.removeEventListener('hashchange', hashChanged);
       socket.off('connect', connected);
       socket.off('disconnect', disconnected);
       socket.off('state', update);
-      socket.off('media:ticket', setTicket);
+      socket.off('media:ticket', mediaTicket);
       socket.off('media:profile', setMediaProfile);
       socket.off('staff:localRecovery', setLocalRecovery);
       socket.disconnect();
@@ -148,14 +216,11 @@ export function useRoom() {
       }
       if (!r.ok) setError(r.error || 'הפעולה לא התבצעה.');
       else if (r.token && r.roomId) {
-        sessionStorage.setItem(
-          storage,
-          JSON.stringify({
-            token: r.token,
-            roomId: r.roomId,
-            isHost: cmd.op === 'create' || cmd.op === 'joinHost',
-          }),
-        );
+        remember({
+          token: r.token,
+          roomId: r.roomId,
+          isHost: cmd.op === 'create' || cmd.op === 'joinHost',
+        });
         // Keep invitation secrets out of the URL after successful admission.
         if (cmd.op === 'joinHost') history.replaceState(null, '', location.pathname + location.search);
       }
@@ -170,11 +235,36 @@ export function useRoom() {
       setBusy(false);
     }
   }
-  function home() {
+  async function exitChild() {
+    if (!state || state.isHost || exiting.current) return;
+    exiting.current = true;
+    const previous = saved();
+    const waiting = state.status === 'waiting';
+    setChildLeft(!waiting);
+    setChildAdmitted(false);
+    setChildInvite(state.roomId);
+    history.replaceState(null, '', inviteUrl(state.roomId));
     setState(null);
     setTicket(null);
+    setOnline(false);
     setError('');
-    sessionStorage.removeItem(storage);
+    remember(null);
+    resetDevices();
+    const result = await send({ op: 'leave' });
+    if (!result.ok && previous && !previous.isHost && previous.roomId === state.roomId)
+      withdraw.current = previous;
+    socket.disconnect();
+    exiting.current = false;
+    socket.connect();
+  }
+  function home() {
+    setState(null);
+    setChildInvite(null);
+    setChildLeft(false);
+    setChildAdmitted(false);
+    setTicket(null);
+    setError('');
+    remember(null);
     history.replaceState(null, '', location.pathname + location.search);
     if (!signedIn || !socket.connected) {
       socket.disconnect();
@@ -194,5 +284,13 @@ export function useRoom() {
     ticket,
     command,
     home,
+    childInvite,
+    childLeft,
+    childAdmitted,
+    exitChild,
+    rejoin: () => setChildLeft(false),
+    retry: () => {
+      if (!socket.connected && !exiting.current) socket.connect();
+    },
   };
 }

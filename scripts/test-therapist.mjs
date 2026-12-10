@@ -90,6 +90,8 @@ try {
   await run('controller and observer', {}, ['tests/browser.mjs']);
   for (const name of [
     'entrance',
+    'child-entry',
+    'child-states',
     'account-workshop',
     'therapist',
     'actions',

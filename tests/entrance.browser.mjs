@@ -7,7 +7,10 @@ const root = new URL('../', import.meta.url);
 const keyPath = new URL('.local/staff-key', root);
 const key = process.env.STAGE_TEST_KEY || readFileSync(keyPath, 'utf8').trim();
 const port = Number(process.env.STAGE_TEST_WEB || 4312);
-assert.equal(port, 4312, 'Run the portal tests only against local QA');
+assert.ok(
+  port === 4312 || (port === 4325 && process.env.STAGE_TEST_KEY),
+  'Run the portal tests only against local QA',
+);
 const base = 'http://127.0.0.1:' + port + '/';
 const browser = await chromium.launch({
   executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),

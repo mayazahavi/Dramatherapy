@@ -6,7 +6,7 @@ import { Stage } from './StudioStage';
 import { Glyph } from './Glyph';
 import { Detail, Menu } from './MeetingMenu';
 import { Modal, labels, type Section, type Session, Pick } from './RoomKit';
-import { ParticipantTools } from './ParticipantTools';
+
 import { readDeviceChoice } from './devices';
 import { lostMedia, notifyMedia, type Snapshot } from './room';
 import { can, direct } from './director';
@@ -74,6 +74,10 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   const count = r.people.filter((x) => x.online).length;
   const requests =
     r.waiting.length +
+    (d.hands?.length ?? 0) +
+    Number(d.sceneReady) +
+    Number(!!d.chairRequest) +
+    Number(!!d.skipId) +
     (d.roleInvites?.length ?? 0) +
     Number(!!d.swap) +
     Number(!!d.double && !(d.double.approved && d.double.accepted));
@@ -255,39 +259,24 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
           >
             <Icon name="close" />
           </button>
-          {host ? (
-            section === 'menu' ? (
-              <Menu {...props} end={end} canEnd={canEnd} />
-            ) : (
-              <div className="dt-stack dt-detail" key={section + chosen}>
-                <button className="dt-back" onClick={() => go('menu')}>
-                  <Icon name="left" />
-                  חזרה לתפריט
-                </button>
-                <h2>
-                  {section === 'roles' && d.cast.length ? (
-                    <>
-                      <Glyph name="masks" /> ניהול משחק התפקידים
-                    </>
-                  ) : (
-                    labels[section]
-                  )}
-                </h2>
-                <Detail {...props} section={section} media={media} events={events} prefs={prefs} />
-              </div>
-            )
+          {section === 'menu' ? (
+            <Menu {...props} end={end} canEnd={canEnd} />
           ) : (
-            <div className="dt-stack dt-detail">
-              <h2>השתתפות במפגש</h2>
-              <ParticipantTools
-                r={r}
-                send={send}
-                camera={media.camera}
-                microphone={media.microphone}
-                connected={connected}
-                toggleCamera={media.toggleCamera}
-                toggleMicrophone={media.toggleMicrophone}
-              />
+            <div className="dt-stack dt-detail" key={section + chosen}>
+              <button className="dt-back" onClick={() => go('menu')}>
+                <Icon name="left" />
+                חזרה לתפריט
+              </button>
+              <h2>
+                {section === 'roles' && d.cast.length ? (
+                  <>
+                    <Glyph name="masks" /> ניהול משחק התפקידים
+                  </>
+                ) : (
+                  labels[section]
+                )}
+              </h2>
+              <Detail {...props} section={section} media={media} events={events} prefs={prefs} />
             </div>
           )}
         </aside>

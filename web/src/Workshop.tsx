@@ -237,7 +237,7 @@ export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
               {turnLabel} {name(s.turn)}
             </strong>
           )}
-          {(host || (canPass && s.turn === own)) && (
+          {(host || (s.mode === "warmup" && canPass && s.turn === own)) && (
             <div className="wk-row">
               {pick(target, setWho, online, "למי להעביר?")}
               <button onClick={() => act("turn", { id: target })}>

@@ -226,6 +226,19 @@
     0 0 14px #dd8ffc,
     0 3px 8px #43235473;
 }
+.shared-studio .studio-person[data-self] .face {
+  border-color: #fffaff;
+  box-shadow:
+    0 0 0 2px #9556c2,
+    0 0 0 4px #fff5,
+    0 3px 10px #4924533b;
+}
+.shared-studio .self-suffix {
+  flex: none;
+  font-size: 0.91em;
+  font-style: normal;
+  color: #fae6ff;
+}
 .shared-studio .studio-person[data-turn] .face {
   box-shadow:
     0 0 0 4px #ffd25b,
@@ -234,6 +247,69 @@
 .shared-studio .studio-person[data-speaking] .face {
   outline: 3px solid #7ee3b1;
   outline-offset: 2px;
+}
+.shared-studio .figure .pass-target {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--diam);
+  height: var(--diam);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  z-index: 8;
+  color: #fff;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.shared-studio .figure .pass-target:is(:hover, :focus-visible, [aria-pressed='true']) {
+  outline: 3px solid #663098;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px #fffb;
+}
+.shared-studio .figure .pass-target[aria-pressed='true']::after {
+  content: '✓';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  background: #62328b;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: clamp(12px, calc(var(--diam) * 0.18), 22px);
+  font-weight: 600;
+  width: 1.4em;
+  height: 1.4em;
+  border: 2px solid #fff;
+  border-radius: 50%;
+}
+.shared-studio :is(.experience-dot, .raised-hand) {
+  position: absolute;
+  z-index: 7;
+  pointer-events: none;
+  width: clamp(13px, calc(var(--diam) * 0.17), 23px);
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 5px #42105455;
+  aspect-ratio: 1;
+  left: 3%;
+  top: calc(var(--diam) * 0.05);
+}
+.shared-studio .raised-hand {
+  width: clamp(18px, calc(var(--diam) * 0.28), 33px);
+  left: auto;
+  right: -3%;
+  top: 0;
+  display: grid;
+  place-items: center;
+  padding: 1px;
+  color: #5a2d3a;
+  background: #ffe2a3;
+}
+.shared-studio .raised-hand svg {
+  width: 100%;
 }
 .shared-studio .studio-placeholder {
   height: 62%;
@@ -596,12 +672,14 @@
   min-width: min(96%, calc(var(--diam) * 0.6));
 }
 .shared-studio .studio-person .hat-anchor {
-  left: calc(var(--diam) * 0.26);
-  top: calc(var(--diam) * -0.32);
-  transform: rotate(18deg);
+  left: calc(var(--diam) * 0.17);
+  top: calc(var(--diam) * -0.405);
+  /* A rotated or oversized hat can touch the hairline but never cover the eyes. */
+  clip-path: inset(0 0 26%);
+  mask-image: linear-gradient(#000 69%, transparent 74%);
 }
 .shared-studio .studio-person .hat-anchor .set-object {
-  transform: translate(-50%, -22%);
+  transform: translate(-50%, -26%) rotate(12deg);
 }
 @media (prefers-reduced-motion: no-preference) {
   .shared-studio .pose-wave .wrist {

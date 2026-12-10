@@ -12,6 +12,10 @@ test("guided check-in and scene: facilitator, child and observer make their own 
   assert.throws(() => doIt(lead, "enable", { value: true }));
   doIt(host, "enable", { value: true });
   doIt(host, "turn", { id: lead.id });
+  assert.throws(() => doIt(lead, "turn", { id: cast.id }));
+  doIt(host, "mode", { value: "warmup" });
+  doIt(host, "turn", { id: lead.id });
+  assert.throws(() => doIt(lead, "turn", { id: lead.id }));
   doIt(lead, "turn", { id: cast.id });
   assert.throws(() => doIt(observer, "turn", { id: lead.id }));
   doIt(host, "mode", { value: "scene" });

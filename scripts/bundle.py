@@ -8,7 +8,7 @@ allowed = {'.md','.mjs','.js','.ts','.tsx','.css','.json','.sql','.py'}
 for d in dirs:
     sources += [p for p in (root/d).rglob('*') if p.is_file() and p.suffix in allowed]
 sources.append(root/'server/README.md')
-sources += [root/'docs'/f for f in ('therapist-gallery.html','POC-checklist-he.html')]
+sources += [root/'docs'/f for f in ('therapist-gallery.html','child-gallery.html','POC-checklist-he.html')]
 # Enumerate only authored assets and previews from synthetic sessions.
 sources += [root/'docs/preview'/(name+'.png') for name in
             ('home','login','circle','classroom','garden-drawing','mobile-home','mobile-stage')]

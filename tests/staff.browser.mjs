@@ -1,3 +1,4 @@
+import { joinChild } from './join-child.mjs';
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -32,8 +33,7 @@ async function page(opts) {
 }
 async function join(p, link, nick) {
   await p.goto(link);
-  await p.getByLabel("כינוי").fill(nick);
-  await button(p, "בקשת כניסה").click();
+  await joinChild(p, nick);
   await p.getByRole("heading", { name: "ממתינים לאישור" }).waitFor();
 }
 async function pressEnabled(p, label) {

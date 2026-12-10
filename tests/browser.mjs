@@ -1,3 +1,4 @@
+import { joinChild } from './join-child.mjs';
 import { chromium } from 'playwright';
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -75,8 +76,7 @@ try {
   const link = await h.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href');
   const child = await newPage();
   await child.goto(link);
-  await child.getByLabel('כינוי').fill('צופה לדוגמה');
-  await btn(child, 'בקשת כניסה').click();
+  await joinChild(child, 'צופה לדוגמה');
   await child.getByRole('heading', { name: 'ממתינים לאישור' }).waitFor();
   assert.equal(await child.locator('.actor').count(), 0);
   await scan(child, 'waiting');
@@ -149,9 +149,7 @@ try {
   assert.ok(evidence.timings.endMs < 5000);
   const late = await newPage();
   await late.goto(link);
-  await late.getByLabel('כינוי').fill('בדיקה');
-  await btn(late, 'בקשת כניסה').click();
-  await late.getByRole('alert').waitFor();
+  await late.getByRole('heading', {name:/המפגש כבר הסתיים|המפגש הסתיים|לא הצלחנו לפתוח/}).waitFor();
   assert.equal(await late.locator('.actor').count(), 0);
   evidence.checks.push(
     'demo, separate child admission, assignment, approved swap, 24 body updates, pause/resume, close and old invitation',

@@ -1,3 +1,4 @@
+import { joinChild } from './join-child.mjs';
 // Reproducible reference gallery of synthetic sessions. Use only the isolated local QA stack.
 import { chromium } from 'playwright';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -126,8 +127,7 @@ try {
   await save(1);
   await c('הזמנה למפגש');
   const g = await open(await h.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href'));
-  await g.getByLabel('כינוי').fill('יעל');
-  await press(g, 'בקשת כניסה');
+  await joinChild(g, 'יעל');
   await c('משתתפים במפגש');
   await b(side, 'אישור כניסה').waitFor();
   await save(2);
@@ -200,7 +200,7 @@ try {
   await panel('ציור ויצירה');
   await side.getByLabel('אזור הציור').selectOption({ index: 1 });
   async function sketch() {
-    const pad = side.getByLabel('משטח יצירה');
+    const pad = h.getByLabel('משטח יצירה');
     await pad.scrollIntoViewIfNeeded();
     const box = await pad.boundingBox();
     const point = (x, y) => h.mouse.move(box.x + x * box.width, box.y + y * box.height, { steps: 5 });
@@ -220,8 +220,9 @@ try {
   await save(19);
   await c('יצירת רקע');
   await sketch();
-  await c('החלה על הבמה');
   await save(20);
+  await c('התפאורה מוכנה');
+  await g.locator('.scene-inset .applied-drawing').first().waitFor();
   await panel('הרשאות');
   await side.getByLabel('ההרשאות של').selectOption({ label: 'יעל' });
   await side.getByRole('checkbox', { name: 'ציור', exact: true }).click();

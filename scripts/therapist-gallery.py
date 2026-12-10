@@ -2,6 +2,10 @@
 from pathlib import Path
 from base64 import b64encode
 import subprocess
+from argparse import ArgumentParser
+parser=ArgumentParser(description='Export synthetic browser screenshots as a self-contained gallery')
+parser.add_argument('--child',action='store_true',help='Export the child journey instead of staff screens')
+child=parser.parse_args().child
 from html import escape
 root=Path(__file__).resolve().parents[1]
 screens=root/'test-results'
@@ -35,6 +39,38 @@ states='''מעגל הפתיחה
 המפגש הסתיים
 השהיה והתאוששות'''.splitlines()
 assert len(states)==28
+if child:
+    states='''כניסה מהזמנה אישית
+הכנה ובדיקת ציוד
+חדר המתנה
+המעגל שלי
+תנועה במרחב
+סבב דופק בתור שלי
+מסירת כדור
+העברת חפץ דמיוני
+תרגיל תיאטרון
+תנוחות בתרגיל תנועה
+צפייה בסצנה
+משחק בתפקיד
+בימוי הסיפור שלי
+שינוי גודל הגוף שלי
+בקשת חילופי תפקידים
+המתנה לאישור חילוף
+אחרי החילוף
+בקשה להיות כפיל
+כפיל פעיל
+עבודה מול הכיסא הריק
+הכלים שלי
+אביזרים ותחפושות
+ציור על הדמות
+בחירת תפאורה
+יצירת רקע ישירות על הבמה
+חזרה למעגל שיתוף
+יציאה אישית
+סיום המפגש
+השהיה וחזרה
+קישור סגור או בקשה שנדחתה'''.splitlines()
+    assert len(states)==30
 def image(path,label):
     assert path.is_file() and path.resolve().is_relative_to(screens) and not path.is_symlink()
     data=subprocess.check_output(['cwebp','-quiet','-q','84',str(path),'-o','-'])
@@ -50,18 +86,28 @@ section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(3
 .frame{text-align:right;overflow:hidden;padding:0}img{display:block;width:100%}.frame span{display:block;padding:10px 14px;font-weight:bold}.frame img{aspect-ratio:16/9;object-fit:cover;object-position:top}dialog{background:#291737;border:0;padding:12px;border-radius:18px;color:white;width:fit-content;max-width:99vw;max-height:99dvh}dialog::backdrop{background:#1a0a29da}dialog img{width:auto;max-width:94vw;max-height:80dvh;object-fit:contain;margin:auto;border-radius:10px}dialog button{color:white;background:#503166;border-color:#9675a6}footer{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:9px 0 0}footer strong{margin-inline-end:auto}footer button{padding:6px 12px}
 </style><main><header><h1>ממשק המטפלת</h1><b>Dramatherapy</b></header>
 <p>צילומי מסך של גרסת הפיתוח מיום 10.12.2026 עם משתתפים מדומים. לחצו על צילום להגדלה. אפשר לדפדף בחצים ולסגור עם Esc.</p>
-<nav><a href="#entry">כניסה והכנה</a><a href="#room">28 מצבים בחדר המפגש</a></nav><h2 id="entry">כניסה והכנה</h2><section>"""
-doc+=''.join(image(screens/'entrance'/(k+'.png'),title) for k,title in entrance)
-doc+='</section><h2 id="room">חדר המפגש</h2><section>'
-doc+=''.join(image(screens/'therapist-states'/f'{n:02}.jpg',f'{n:02} · {title}') for n,title in enumerate(states,1))
+"""
+if child:
+    doc=doc.replace('ממשק המטפלת','ממשק הילד')
+    sections=[('entry','כניסה והכנה',1,3),('circle','מעגל וחימום',4,10),('stage','על הבמה ובקהל',11,20),('art','כלים ויצירה',21,25),('exit','שיתוף וסיום',26,30)]
+    doc+='<nav>'+''.join(f'<a href="#{key}">{title}</a>' for key,title,_,_ in sections)+'</nav>'
+    for key,title,first,last in sections:
+        if first>1: doc+='</section>'
+        doc+=f'<h2 id="{key}">{title}</h2><section>'
+        doc+=''.join(image(screens/'child-states'/f'{n:02}.jpg',f'{n:02} · {states[n-1]}') for n in range(first,last+1))
+else:
+    doc+='<nav><a href="#entry">כניסה והכנה</a><a href="#room">28 מצבים בחדר המפגש</a></nav><h2 id="entry">כניסה והכנה</h2><section>'
+    doc+=''.join(image(screens/'entrance'/(k+'.png'),title) for k,title in entrance)
+    doc+='</section><h2 id="room">חדר המפגש</h2><section>'
+    doc+=''.join(image(screens/'therapist-states'/f'{n:02}.jpg',f'{n:02} · {title}') for n,title in enumerate(states,1))
 doc+='''</section></main><dialog aria-labelledby="label"><img alt=""><footer><strong id="label"></strong><button id="previous">הקודם</button><button id="next">הבא</button><button id="close">סגירה</button></footer></dialog>
 <script>
 const d=document.querySelector('dialog'),all=[...document.querySelectorAll('.frame')];let i=0;
 function show(n){i=(n+all.length)%all.length;d.querySelector('img').src=all[i].querySelector('img').src;document.getElementById('label').textContent=all[i].textContent;if(!d.open)d.showModal()}
 all.forEach((b,n)=>b.onclick=()=>show(n));document.getElementById('next').onclick=()=>show(i+1);document.getElementById('previous').onclick=()=>show(i-1);document.getElementById('close').onclick=()=>d.close();d.onkeydown=e=>{if(e.key==='ArrowLeft')show(i+1);if(e.key==='ArrowRight')show(i-1)}
 </script></html>'''
-assert doc.count('data:image/webp;base64,')==35 and '#join=' not in doc and 'joinHost=' not in doc
-target=root/'docs/therapist-gallery.html'
+assert doc.count('data:image/webp;base64,')==(30 if child else 35) and '#join=' not in doc and 'joinHost=' not in doc
+target=root/'docs'/('child-gallery.html' if child else 'therapist-gallery.html')
 target.write_text(doc)
 assert target.read_text()==doc
-print('Verified 7 setup screens and 28 meeting states.')
+print('Verified 30 child states.' if child else 'Verified 7 setup screens and 28 meeting states.')

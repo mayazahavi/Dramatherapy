@@ -64,6 +64,15 @@ export function Round({ r, send, sharing }: Base & { sharing: boolean }) {
       </button>
       {d.phase === phase && (
         <>
+          <label className="dt-check">
+            בחירת צבע בסבב
+            <input
+              type="checkbox"
+              checked={!!d.expressionEnabled}
+              onChange={(e) => send(direct('allowExpression', { value: e.target.checked }))}
+            />
+          </label>
+          {d.skipId && <p role="status">{getName(r, d.skipId)} ביקש לדלג על התור</p>}
           {items.length > 0 && (
             <>
               <Pick

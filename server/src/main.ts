@@ -4,7 +4,11 @@ import { NestFactory } from '@nestjs/core'
 import { Server, type Socket } from 'socket.io'
 import { StageMedia } from '@stage/media/server'
 import { Rooms } from './rooms.js'
-import { authenticateFacilitator, registerFacilitator, resetFacilitatorPassword } from './facilitator.js'
+import {
+  authenticateFacilitator,
+  registerFacilitator,
+  resetFacilitatorPassword,
+} from './facilitator.js'
 import { readFileSync } from 'node:fs'
 import { allowSocket, previewHandler, previewSettings } from './secure.js'
 
@@ -182,6 +186,12 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   }
   let session
   switch (c.op) {
+    case 'checkInvite':
+      return { availability: rooms.checkInvite(c.roomId) }
+    case 'withdraw':
+      if (rooms.roomOf(s)) throw Error('חיבור זה כבר נמצא בחדר')
+      publish(rooms.withdraw(c.roomId, c.token))
+      return
     case 'resetPassword':
       if (rooms.roomOf(s)) throw Error('חיבור זה כבר נמצא בחדר')
       requireBudget(resetAttempts, 8, 60_000)
@@ -238,7 +248,12 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   return session
 }
 io.on('connection', (socket) => {
-  socket.emit('staff:localRecovery', !preview && process.env.STAGE_SHARED_DB !== 'yes' && (!process.env.DATABASE_URL || new URL(process.env.DATABASE_URL).hostname === '127.0.0.1'))
+  socket.emit(
+    'staff:localRecovery',
+    !preview &&
+      process.env.STAGE_SHARED_DB !== 'yes' &&
+      (!process.env.DATABASE_URL || new URL(process.env.DATABASE_URL).hostname === '127.0.0.1'),
+  )
   const endpoint = process.env.LIVEKIT_URL
   socket.emit(
     'media:profile',

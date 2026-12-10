@@ -186,8 +186,9 @@ export function handoffPoint(
   slots: Slot[],
   recipient: Slot | undefined,
   caption: boolean,
+  scale = 1,
 ) {
-  const width = clamp(W * 0.071, 32, 72),
+  const width = clamp(W * 0.071, 32, 72) * clamp(scale, 0.75, 1.25),
     label = caption ? 22 : 0
   const center = { x: W / 2, y: H * 0.5, width }
   if (!recipient) return center

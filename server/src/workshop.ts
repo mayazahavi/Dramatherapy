@@ -167,7 +167,11 @@ export class Workshops {
       return;
     }
     if (op === "turn") {
-      if (!actor.isHost && s.turn !== actor.id) reject();
+      if (
+        !actor.isHost &&
+        (s.mode !== "warmup" || s.turn !== actor.id || a.id === actor.id)
+      )
+        reject();
       if (!["checkin", "warmup", "sharing"].includes(s.mode) || !found(a.id))
         reject();
       s.turn = String(a.id);

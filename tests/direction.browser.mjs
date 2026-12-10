@@ -1,3 +1,4 @@
+import { joinChild } from './join-child.mjs';
 // Four isolated browser contexts in an ephemeral local demonstration. No patient data.
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
@@ -32,8 +33,7 @@ try {
   async function join(name, phone) {
     const p = await page(phone);
     await p.goto(url);
-    await p.getByLabel('כינוי').fill(name);
-    await click(p, 'בקשת כניסה');
+    await joinChild(p, name);
     await click(side, 'אישור כניסה');
     await p.locator('.shared-studio.circle').waitFor();
     return p;
@@ -53,8 +53,8 @@ try {
   assert.equal(await grant.isChecked(), false);
   await grant.click();
   await side.locator('.dt-direction input:checked').waitFor();
-  await click(lead, 'כלי השתתפות');
-  await click(helper, 'כלי השתתפות');
+  await click(lead, 'הסצנה שלי');
+  await click(helper, 'התפקיד שלי');
   const directing = lead.getByRole('region', { name: 'בימוי הסצנה' });
   const openHostTool = async (title) => {
     await click(side, 'חזרה לתפריט');
@@ -83,6 +83,7 @@ try {
     left,
   );
   await openHostTool('משחקי תפקידים');
+  await click(lead, 'הכלים שלי');
   const leadPanel = lead.locator('.dt-side');
   await click(leadPanel, 'אביזרים');
   const prop = leadPanel.getByLabel('יעד האביזר');
@@ -114,6 +115,7 @@ try {
   await click(leadPanel, 'אביזרים');
   assert.ok(!(await prop.textContent()).includes('שחר'));
   await click(leadPanel, 'אביזרים');
+  await click(lead, 'הסצנה שלי');
   const proposal = async (name, role) => {
     await directing.getByLabel('למי להציע?').selectOption({ label: name });
     await directing.getByLabel('התפקיד המוצע').fill(role);
@@ -130,9 +132,13 @@ try {
   await btn(audience, 'כן, להצטרף').waitFor({ state: 'detached' });
   await proposal('נחל', 'נוסע נוסף');
   await click(audience, 'כן, להצטרף');
+  await audience.getByText(/הסכמת לתפקיד/).waitFor();
+  assert.equal(await h.locator('.onstage').count(), 2);
+  await click(side, 'אישור הצעת התפקיד');
   await side.getByLabel('פעולות עבור נחל').waitFor();
   await h.locator('.onstage').nth(2).waitFor();
   await proposal('שחר · נהג', 'נהגת');
+  await click(side, 'אישור הצעת התפקיד');
   await click(helper, 'כן, לשנות');
   await side.getByText('נהגת', { exact: true }).waitFor();
   await consent.click();

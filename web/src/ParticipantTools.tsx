@@ -1,18 +1,18 @@
-import { useState } from 'react'
-import { type Snapshot, type useRoom } from './room'
-import { can, direct, type Permission } from './director'
-import { CreativePanel } from './CreativePanel'
-import { WorkshopPanel } from './Workshop'
+import { useState } from 'react';
+import { type Snapshot, type useRoom } from './room';
+import { can, direct, type Permission } from './director';
+import { CreativePanel } from './CreativePanel';
+import { WorkshopPanel } from './Workshop';
 
 type Props = {
-  r: Snapshot
-  send: ReturnType<typeof useRoom>['command']
-  toggleCamera: () => void
-  toggleMicrophone: () => void
-  camera: boolean
-  microphone: boolean
-  connected: boolean
-}
+  r: Snapshot;
+  send: ReturnType<typeof useRoom>['command'];
+  toggleCamera: () => void;
+  toggleMicrophone: () => void;
+  camera: boolean;
+  microphone: boolean;
+  connected: boolean;
+};
 const poses = {
   neutral: 'עמידה',
   wave: 'נפנוף',
@@ -21,29 +21,27 @@ const poses = {
   walk: 'הליכה',
   bow: 'קידה',
   dance: 'ריקוד',
-}
-const creative = [
-  ['props', 'props', 'אביזרים'],
-  ['drawing', 'draw', 'ציור'],
-  ['background', 'background', 'רקע'],
-] as const
-
+};
+import { childActions } from './childActions';
+import { getName } from './RoomKit';
+import { Icon } from './Art';
+import { Glyph } from './Glyph';
 function AskDevice({ r, send, toggleCamera, toggleMicrophone, camera, microphone, connected }: Props) {
-  const request = r.director.avRequest
-  const [answered, setAnswered] = useState<number | null>(null)
-  if (!request || answered === request.at) return null
-  const isCamera = request.device === 'camera'
-  const same = (isCamera ? camera : microphone) === request.on
-  const device = isCamera ? 'המצלמה' : 'המיקרופון'
-  const verb = request.on ? 'להפעיל' : 'לכבות'
+  const request = r.director.avRequest;
+  const [answered, setAnswered] = useState<number | null>(null);
+  if (!request || answered === request.at) return null;
+  const isCamera = request.device === 'camera';
+  const same = (isCamera ? camera : microphone) === request.on;
+  const device = isCamera ? 'המצלמה' : 'המיקרופון';
+  const verb = request.on ? 'להפעיל' : 'לכבות';
   function respond(accept: boolean) {
-    if (!request) return
-    setAnswered(request.at)
+    if (!request) return;
+    setAnswered(request.at);
     if (accept && connected && !same) {
-      if (isCamera) toggleCamera()
-      else toggleMicrophone()
+      if (isCamera) toggleCamera();
+      else toggleMicrophone();
     }
-    void send(direct('dismissAV'))
+    void send(direct('dismissAV'));
   }
   return (
     <section className="dt-block" aria-live="polite">
@@ -60,14 +58,14 @@ function AskDevice({ r, send, toggleCamera, toggleMicrophone, camera, microphone
         <button onClick={() => respond(false)}>{same ? 'סגירה' : 'לא עכשיו'}</button>
       </div>
     </section>
-  )
+  );
 }
 
 function ChooseAssistants({ r, send }: Pick<Props, 'r' | 'send'>) {
-  const d = r.director
-  const [target, setTarget] = useState('')
-  const [role, setRole] = useState('')
-  const pending = d.roleInvites ?? []
+  const d = r.director;
+  const [target, setTarget] = useState('');
+  const [role, setRole] = useState('');
+  const pending = d.roleInvites ?? [];
   const choices = r.people.filter(
     (p) =>
       p.online &&
@@ -75,22 +73,22 @@ function ChooseAssistants({ r, send }: Pick<Props, 'r' | 'send'>) {
       p.id !== r.selfId &&
       p.id !== d.double?.id &&
       !pending.some((q) => q.id === p.id),
-  )
-  const chosen = choices.find((p) => p.id === target)
-  const locked = d.activityPaused || !!d.swap
+  );
+  const chosen = choices.find((p) => p.id === target);
+  const locked = d.activityPaused || !!d.swapBusy || !!d.swap;
   return (
     <section className="dt-block" aria-label="בימוי הסצנה">
       <strong>בחירת שותפים לסיפור</strong>
-      <p>אפשר להציע תפקיד חדש או שינוי תפקיד. מי שמקבל את ההצעה בוחר אם להסכים.</p>
+      <p>אפשר להציע תפקיד חדש או שינוי תפקיד. צריך הסכמה של השותף ואישור מהמטפלת.</p>
       {!locked && choices.length > 0 && (
         <form
           className="dt-stack"
           onSubmit={async (event) => {
-            event.preventDefault()
-            if (!chosen || !role.trim()) return
+            event.preventDefault();
+            if (!chosen || !role.trim()) return;
             if (await send(direct('inviteActor', { id: chosen.id, role: role.trim() }))) {
-              setTarget('')
-              setRole('')
+              setTarget('');
+              setRole('');
             }
           }}
         >
@@ -99,8 +97,8 @@ function ChooseAssistants({ r, send }: Pick<Props, 'r' | 'send'>) {
             <select
               value={chosen?.id ?? ''}
               onChange={(e) => {
-                setTarget(e.target.value)
-                setRole('')
+                setTarget(e.target.value);
+                setRole('');
               }}
             >
               <option value="">בחירת משתתף</option>
@@ -126,8 +124,8 @@ function ChooseAssistants({ r, send }: Pick<Props, 'r' | 'send'>) {
       {pending.map((offer) => (
         <div className="dt-row" key={offer.ref}>
           <span>
-            ממתינים לתשובה של <bdi>{r.people.find((p) => p.id === offer.id)?.name}</bdi> לתפקיד{' '}
-            <bdi>{offer.role}</bdi>
+            {offer.accepted ? 'ממתינים לאישור המטפלת עבור' : 'ממתינים לתשובה של'}{' '}
+            <bdi>{r.people.find((p) => p.id === offer.id)?.name}</bdi> לתפקיד <bdi>{offer.role}</bdi>
           </span>
           <button onClick={() => void send(direct('cancelRole', { id: offer.id, ref: offer.ref }))}>
             ביטול ההצעה
@@ -145,105 +143,41 @@ function ChooseAssistants({ r, send }: Pick<Props, 'r' | 'send'>) {
         </>
       )}
     </section>
-  )
+  );
 }
 
-export function ParticipantTools(props: Props) {
-  const { r, send } = props
-  const [partner, setPartner] = useState('')
-  const [recipient, setRecipient] = useState('')
-  const [selected, setSelected] = useState('')
-  const [role, setRole] = useState('')
-  const d = r.director,
-    id = r.selfId,
-    me = r.people.find((p) => p.id === id)
-  if (!d || !me || r.isHost || !r.started || r.status !== 'active') return null
-  const allowed = (key: Permission) => can(d, id, key)
-  const act = (action: string, payload: Record<string, unknown> = {}) =>
-    void send(direct(action, payload))
-  const name = (who: string) => r.people.find((p) => p.id === who)?.name || 'משתתף שיצא'
-  const mine = d.cast.find((a) => a.id === id)
-  const others = d.cast.filter((a) => a.id !== id && r.people.some((p) => p.id === a.id && p.online))
-  const target = others.find((a) => a.id === partner)?.id || others[0]?.id
-  const active = r.people.filter((p) => p.online && p.id !== id)
-  const next = active.some((p) => p.id === recipient) ? recipient : active[0]?.id
-  const { swap, double } = d
-  const prompting = swap && (swap.from === id || swap.to === id)
-  const involved = double && (double.id === id || double.target === id || d.lead === id)
-  const activeDouble = !!double?.accepted && double.approved
-  const myBody = me.stage || (activeDouble && double?.id === id && double.body)
-  const canMove = allowed('move') && d.movement !== 'locked' && !d.activityPaused && !d.warmupPaused
-  const passing = d.phase === 'warmup' && (d.warmup === 'ball' || d.warmup === 'object')
-  const round = d.phase === 'checkin' || d.phase === 'sharing'
-  const play = !d.activityPaused && !d.warmupPaused
-  const showPose = play && allowed('warmup') && (myBody || (d.phase === 'warmup' && !passing))
-  const maySwap = !!mine && !swap && allowed('swap')
-  const mayDouble = !mine && !double && allowed('double')
-  const canAsk = !!target && !d.activityPaused && (maySwap || mayDouble)
-  const tools = creative.filter(([, key]) => allowed(key) && (key !== 'draw' || myBody))
-  const section = tools.find(([key]) => key === selected)?.[0]
-  const label = d.warmup === 'ball' ? 'הכדור' : d.object || 'החפץ'
-  const offer = d.roleInvites?.find((q) => q.id === id)
-  const onBreak = d.pausedBy?.includes(id)
-  const sharedArt = d.artConsent?.includes(id)
-  const lead = d.lead === id
+export function RoleTools(props: Props) {
+  const { r, send } = props,
+    d = r.director,
+    id = r.selfId;
+  const [partner, setPartner] = useState('');
+  const { actor: mine, play, swap: maySwap, double: mayDouble, directing } = childActions(r);
+  const { swap, double } = d;
+  const name = (who: string) => getName(r, who);
+  const act = (action: string, args: Record<string, unknown> = {}) => void send(direct(action, args));
+  const prompting = swap && (swap.from === id || swap.to === id);
+  const involved = double && (double.id === id || double.target === id || d.lead === id);
+  const activeDouble = !!double?.accepted && double.approved;
+  const others = d.cast.filter((a) => a.id !== id && r.people.some((p) => p.id === a.id && p.online));
+  const target = others.find((a) => a.id === partner)?.id || others[0]?.id;
+  const canAsk = !!target && (maySwap || mayDouble);
+  const offer = d.roleInvites?.find((q) => q.id === id);
+  const onBreak = d.pausedBy.includes(id);
+  const sharedArt = d.artConsent.includes(id);
+  const lead = d.lead === id;
+  const allowed = (key: Permission) => can(d, id, key);
   return (
-    <div className="dt-stack" aria-label="הפעולות שלי">
+    <div className="dt-stack">
       <AskDevice {...props} />
-      {mine && Array.isArray(d.pausedBy) && (
-        <section className="dt-block" aria-label="השתתפות במשחק">
-          <div className="dt-row">
-            <button onClick={() => act('roleBreak', { value: !onBreak })}>
-              {onBreak ? 'אפשר להמשיך מבחינתי' : 'אני רוצה הפסקה'}
-            </button>
-            <details>
-              <summary>יציאה מהתפקיד</summary>
-              <p>
-                {lead ? 'הסצנה תסתיים לכולם. נשארים יחד בחדר.' : 'הדמות שלי תחזור לקהל ואשאר בחדר.'}
-              </p>
-              <button onClick={() => act('declineRole')}>{lead ? 'סיום הסצנה' : 'חזרה לקהל'}</button>
-            </details>
-          </div>
-          {onBreak && <p role="status">המשחק נעצר. אפשר לסמן כשמתאים לך לחזור.</p>}
-          {!lead && d.leadDirecting && allowed('role') && (
-            <label className="dt-row">
-              <input
-                type="checkbox"
-                checked={!!sharedArt}
-                disabled={!sharedArt && !play}
-                onChange={(e) => act('artConsent', { lead: d.lead, value: e.target.checked })}
-              />
-              <span>
-                לאפשר ל<bdi>{name(d.lead)}</bdi> לצייר על הדמות שלי ולהוסיף לה אביזרים
-              </span>
-            </label>
-          )}
-        </section>
-      )}
-      {offer && (
-        <section className="dt-block" key={offer.ref} aria-live="polite">
+      {mine && (
+        <div className="child-role">
+          <small>{lead ? 'הסיפור שלי' : 'בסיפור של ' + name(d.lead)}</small>
           <strong>
-            הצעת תפקיד מאת <bdi>{name(d.lead)}</bdi>
+            <bdi>{mine.role}</bdi>
           </strong>
-          <p>
-            {mine ? 'לשנות את התפקיד שלי ל' : 'להצטרף לסצנה בתפקיד '}
-            <bdi>{offer.role}</bdi>?
-          </p>
-          <div className="dt-row">
-            <button
-              className="primary"
-              disabled={!play}
-              onClick={() => act('respondRole', { ref: offer.ref, value: true })}
-            >
-              {mine ? 'כן, לשנות' : 'כן, להצטרף'}
-            </button>
-            <button onClick={() => act('respondRole', { ref: offer.ref, value: false })}>
-              לא עכשיו
-            </button>
-          </div>
-        </section>
+        </div>
       )}
-      {lead && d.leadDirecting && <ChooseAssistants r={r} send={send} />}
+      {offer?.accepted && <p role="status">הסכמת לתפקיד. עכשיו מחכים לאישור המטפלת.</p>}
       {prompting && (
         <section key={swap.ref} className="dt-block" aria-live="polite">
           <strong>
@@ -293,95 +227,65 @@ export function ParticipantTools(props: Props) {
           </button>
         </section>
       )}
-      {d.activityPaused && !onBreak && <p role="status">המשחק בהפסקה. נמשיך כשהמטפלת תחדש אותו.</p>}
-      {(round || d.phase === 'warmup') && (
-        <section className="dt-block" aria-live="polite">
-          {d.question && <strong>{d.question}</strong>}
-          {d.instruction && <p>{d.instruction}</p>}
-          {d.warmupPaused ? (
-            <p>החימום בהפסקה.</p>
-          ) : (
-            d.turn && (
-              <p>
-                {d.turn === id
-                  ? passing
-                    ? label + ' אצלך'
-                    : 'עכשיו תורך'
-                  : (passing ? label + ' אצל ' : 'התור של ') + name(d.turn)}
-              </p>
-            )
-          )}
-          {play &&
-            allowed('warmup') &&
-            d.turn === id &&
-            next &&
-            (round || (passing && d.pass === 'free')) && (
-              <>
-                <label className="dt-label">
-                  למי להעביר?
-                  <select value={next} onChange={(e) => setRecipient(e.target.value)}>
-                    {active.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button className="primary" onClick={() => act('turn', { id: next })}>
-                  {passing ? (d.warmup === 'ball' ? 'מסירת הכדור' : 'העברת החפץ') : 'העברת התור'}
-                </button>
-              </>
-            )}
-        </section>
-      )}
-      {canMove && !d.stageOpen && (!d.centerId || d.centerId === id) && (
-        <button onClick={() => act('center', { id: d.centerId === id ? '' : id })}>
-          {d.centerId === id ? 'חזרה למקום שלי' : 'מעבר למרכז המעגל'}
-        </button>
-      )}
-      {!mine && me.stage && (
-        <button onClick={() => act('declineRole')}>
-          {r.exercise ? 'יציאה מהתרגיל וחזרה לקהל' : 'חזרה לקהל'}
-        </button>
-      )}
-      {!me.stage &&
-        canMove &&
-        allowed('role') &&
-        d.stageOpen &&
-        !r.exercise &&
-        r.people.filter((p) => p.stage).length < 2 && (
-          <button onClick={() => void send({ op: 'stage', id })}>עלייה לבמה</button>
-        )}
-      {canMove && d.movement === 'free' && d.centerId !== id && (
-        <small>אפשר לגרור את הדמות שלך למקום אחר.</small>
-      )}
-      {mine && (
-        <section className="dt-block">
-          <strong>
-            התפקיד שלי · <bdi>{mine.role}</bdi>
-          </strong>
-          {play && allowed('role') && !swap && (
-            <details key={mine.role}>
-              <summary>שינוי שם התפקיד</summary>
-              <form
-                className="dt-stack"
-                onSubmit={async (e) => {
-                  e.preventDefault()
-                  if (role.trim() && (await send(direct('role', { id, value: role.trim() }))))
-                    setRole('')
-                }}
-              >
-                <label className="dt-label">
-                  שם חדש לתפקיד
-                  <input value={role} maxLength={48} onChange={(e) => setRole(e.target.value)} />
-                </label>
-                <button type="submit" disabled={!role.trim()}>
-                  שמירת התפקיד
-                </button>
-              </form>
+      {mine && Array.isArray(d.pausedBy) && (
+        <section className="dt-block" aria-label="השתתפות במשחק">
+          <div className="dt-row">
+            <button onClick={() => act('roleBreak', { value: !onBreak })}>
+              {onBreak ? 'אפשר להמשיך מבחינתי' : 'אני רוצה הפסקה'}
+            </button>
+            <details>
+              <summary>יציאה מהתפקיד</summary>
+              <p>{lead ? 'הסצנה תסתיים לכולם. נשארים יחד בחדר.' : 'הדמות שלי תחזור לקהל ואשאר בחדר.'}</p>
+              <button onClick={() => act('declineRole')}>{lead ? 'סיום הסצנה' : 'חזרה לקהל'}</button>
             </details>
+          </div>
+          {onBreak && <p role="status">המשחק נעצר. אפשר לסמן כשמתאים לך לחזור.</p>}
+          {!lead && d.leadDirecting && allowed('role') && (
+            <label className="dt-row">
+              <input
+                type="checkbox"
+                checked={!!sharedArt}
+                disabled={!sharedArt && !play}
+                onChange={(e) => act('artConsent', { lead: d.lead, value: e.target.checked })}
+              />
+              <span>
+                לאפשר ל<bdi>{name(d.lead)}</bdi> לצייר על הדמות שלי ולהוסיף לה אביזרים
+              </span>
+            </label>
           )}
         </section>
+      )}
+      {offer && !offer.accepted && (
+        <section className="dt-block" key={offer.ref} aria-live="polite">
+          <strong>
+            הצעת תפקיד מאת <bdi>{name(d.lead)}</bdi>
+          </strong>
+          <p>
+            {mine ? 'לשנות את התפקיד שלי ל' : 'להצטרף לסצנה בתפקיד '}
+            <bdi>{offer.role}</bdi>?
+          </p>
+          <div className="dt-row">
+            <button
+              className="primary"
+              disabled={!play}
+              onClick={() => act('respondRole', { ref: offer.ref, value: true })}
+            >
+              {mine ? 'כן, לשנות' : 'כן, להצטרף'}
+            </button>
+            <button onClick={() => act('respondRole', { ref: offer.ref, value: false })}>
+              לא עכשיו
+            </button>
+          </div>
+        </section>
+      )}
+
+      {directing && (
+        <>
+          <ChooseAssistants r={r} send={send} />
+          <button className="primary" onClick={() => act('sceneReady', { value: !d.sceneReady })}>
+            {d.sceneReady ? 'הודעתי למטפלת · ביטול' : 'הסצנה מוכנה'}
+          </button>
+        </>
       )}
       {canAsk && (
         <section className="dt-block">
@@ -397,63 +301,142 @@ export function ParticipantTools(props: Props) {
           </label>
           <button
             onClick={() =>
-              maySwap
-                ? act('swap', { from: id, to: target })
-                : act('double', { id, target, body: true })
+              maySwap ? act('swap', { from: id, to: target }) : act('double', { id, target, body: true })
             }
           >
             {maySwap ? 'בקשת החלפת תפקידים' : 'בקשה להצטרף ככפיל'}
           </button>
         </section>
       )}
-      {play && r.exercise && me.stage && allowed('size') && (
-        <label className="dt-label">
-          גודל הגוף שלי
-          <select
-            value={me.size}
-            onChange={(e) => void send({ op: 'size', id, value: Number(e.target.value) })}
-          >
-            {[0.75, 1, 1.25, 1.5].map((v, i) => (
-              <option key={v} value={v}>
-                {['קטן', 'רגיל', 'גדול', 'גדול מאוד'][i]} · {Math.round(v * 100)}%
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {showPose && (
-        <label className="dt-label">
-          התנועה שלי
-          <select
-            value={d.poses[id] ?? ''}
-            onChange={(e) => act('pose', { id, value: e.target.value })}
-          >
-            <option value="">ללא תנועה</option>
-            {Object.entries(poses).map(([v, n]) => (
-              <option key={v} value={v}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {d.stageOpen && play && tools.length > 0 && (
-        <>
-          <div className="dt-row">
-            {tools.map(([key, , title]) => (
-              <button
-                key={key}
-                aria-pressed={key === section}
-                onClick={() => setSelected(key === section ? '' : key)}
-              >
-                {title}
-              </button>
-            ))}
-          </div>
-          {section && <CreativePanel key={section} room={r} send={send} section={section} />}
-        </>
-      )}
+
+      {d.chair.visible && d.chair.actor === id && play && <Chair r={r} send={send} />}
       {r.workshop?.enabled && !d.cast.length && play && <WorkshopPanel room={r} send={send} />}
     </div>
-  )
+  );
+}
+
+function Chair({ r, send }: Pick<Props, 'r' | 'send'>) {
+  const [name, set] = useState('');
+  const d = r.director;
+  return (
+    <section className="dt-block">
+      <strong>הכיסא הריק</strong>
+      {d.chairRequest ? (
+        <>
+          <p>הבקשה עברה למטפלת.</p>
+          <button
+            onClick={() => send(direct('respondChair', { ref: d.chairRequest?.ref, value: false }))}
+          >
+            ביטול בקשת הכיסא
+          </button>
+        </>
+      ) : (
+        <>
+          <label className="dt-label">
+            שם לדמות על הכיסא
+            <input value={name} maxLength={40} onChange={(e) => set(e.target.value)} />
+          </label>
+          <button
+            disabled={!name.trim()}
+            onClick={() => send(direct('chairRequest', { kind: 'name', name: name.trim() }))}
+          >
+            הצעת שם לכיסא
+          </button>
+          {can(d, r.selfId, 'move') && d.movement !== 'locked' && (
+            <>
+              <button onClick={() => send(direct('chairNear'))}>מעבר ליד הכיסא</button>
+              <button onClick={() => send(direct('chairRequest', { kind: 'swap' }))}>
+                בקשה להחליף מקום עם הכיסא
+              </button>
+            </>
+          )}
+          <button onClick={() => send(direct('chairRequest', { kind: 'return' }))}>
+            בקשה לחזור לקהל
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function PersonalTools({ r, send }: Pick<Props, 'r' | 'send'>) {
+  const a = childActions(r),
+    d = r.director,
+    me = r.people.find((p) => p.id === r.selfId)!;
+  const [chosen, select] = useState('');
+  const tools = [
+    {
+      id: 'body',
+      name: a.body ? 'הגוף שלי' : 'תנוחות',
+      icon: <Glyph name="masks" />,
+      show: a.pose || a.size,
+    },
+    { id: 'props', name: 'אביזרים', icon: <Glyph name="crown" />, show: a.props },
+    { id: 'drawing', name: 'ציור', icon: <Icon name="pencil" />, show: a.draw },
+    { id: 'background', name: 'רקע', icon: <Icon name="picture" />, show: a.background },
+  ] as const;
+  const available = tools.filter((t) => t.show);
+  const tool =
+    available.find((t) => t.id === chosen)?.id ?? (available.length === 1 ? available[0].id : undefined);
+  return (
+    <>
+      <div className="child-toolgrid">
+        {available.map((t) => (
+          <button
+            key={t.id}
+            aria-pressed={tool === t.id}
+            onClick={() => select(tool === t.id ? '' : t.id)}
+          >
+            {t.icon}
+            {t.name}
+          </button>
+        ))}
+      </div>
+      {tool === 'body' ? (
+        <>
+          {a.size && (
+            <section className="dt-block">
+              <strong>
+                גודל הגוף שלי <bdi>{Math.round(me.size * 100)}%</bdi>
+              </strong>
+              <div className="dt-row">
+                {[0.75, 1, 1.25, 1.5].map((n) => (
+                  <button
+                    key={n}
+                    aria-pressed={me.size === n}
+                    onClick={() => send({ op: 'size', id: me.id, value: n })}
+                  >
+                    <bdi>{100 * n}%</bdi>
+                  </button>
+                ))}
+              </div>
+              <button onClick={() => send({ op: 'size', id: me.id, value: 1 })}>חזרה לגודל רגיל</button>
+              <small>רק הגוף משתנה. הפנים נשארות באותו גודל.</small>
+            </section>
+          )}
+          {a.pose && (
+            <>
+              <h3>בחירת תנוחה</h3>
+              <div className="child-toolgrid">
+                {Object.entries(poses).map(([value, label]) => (
+                  <button
+                    key={value}
+                    aria-pressed={d.poses[me.id] === value}
+                    onClick={() => send(direct('pose', { id: me.id, value }))}
+                  >
+                    {label}
+                  </button>
+                ))}
+                <button onClick={() => send(direct('pose', { id: me.id, value: '' }))}>איפוס</button>
+              </div>
+            </>
+          )}
+        </>
+      ) : tool ? (
+        <CreativePanel key={tool} room={r} send={send} section={tool} />
+      ) : (
+        <p>מה ניצור ביחד? אפשר לבחור כלי ולהמשיך לראות את כולם.</p>
+      )}
+    </>
+  );
 }

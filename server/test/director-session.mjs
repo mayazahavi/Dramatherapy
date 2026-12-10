@@ -80,12 +80,32 @@ test(
       permissions: { draw: false },
     })
     const { roomId } = room
+    assert.deepEqual(await a.cmd('checkInvite', { roomId: 'invalid' }), {
+      ok: true,
+      availability: 'invalid',
+    })
+    assert.deepEqual(await a.cmd('checkInvite', { roomId }), { ok: true, availability: 'ready' })
+    assert.equal(a.view, undefined)
+    const offline = await client()
+    const withdrawn = await offline.cmd('join', { roomId, name: 'offline' })
+    offline.s.disconnect()
+    const withdrawing = await client()
+    await withdrawing.cmd('withdraw', { roomId, token: withdrawn.token })
+    await withdrawing.cmd('resume', { roomId, token: withdrawn.token }, false)
     const [A, B, C] = await Promise.all(
       [a, b, c, w].map((client, i) => client.cmd('join', { roomId, name: 'דמות ' + i })),
     )
     for (const id of [A, B, C]) await host.cmd('approve', { id: id.selfId })
     await host.cmd('start')
     await host.direct('phase', { value: 'checkin' })
+    await a.direct('hand', { value: true })
+    await until(() => host.view.director.hands.includes(A.selfId))
+    assert.deepEqual(b.view.director.hands, [])
+    await host.direct('turn', { id: A.selfId })
+    await a.direct('skip', { value: true })
+    await until(() => host.view.director.skipId === A.selfId)
+    assert.equal(c.view.director.skipId, '')
+    await a.direct('turn', { id: B.selfId }, false)
     await host.direct('question', { value: 'איך הגעתם?' })
     await host.direct('warmup', { value: 'ball' })
     await host.direct('pass', { value: 'free' })
@@ -108,6 +128,8 @@ test(
     assert.equal(w.view.director, undefined)
     await b.direct('respondRole', { ref, value: true }, false)
     await c.direct('respondRole', { ref, value: true })
+    assert.equal(c.view.director.cast.length, 2)
+    await host.direct('approveRole', { ref })
     await until(() => host.view.director.cast.length === 3)
     await c.direct('artConsent', { value: true })
     await a.direct('prop', { target: C.selfId, kind: 'hat' })
@@ -196,6 +218,10 @@ test(
         !a.view.exercise,
     )
     await resume.cmd('end')
+    assert.deepEqual(await withdrawing.cmd('checkInvite', { roomId }), {
+      ok: true,
+      availability: 'ended',
+    })
     await until(() => c.view.status === 'ended')
     assert.equal(w.view.director, undefined)
     const recovery = await client()

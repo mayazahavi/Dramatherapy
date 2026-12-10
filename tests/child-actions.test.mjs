@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { childActions } from '../web/src/childActions.ts';
+const scene = (changes = {}, actor = true) => ({
+  started: true,
+  isHost: false,
+  status: 'active',
+  selfId: 'a',
+  exercise: true,
+  people: [
+    { id: 'host', isHost: true, supervising: true },
+    { id: 'a', online: true, stage: actor },
+    { id: 'b', online: true, stage: true },
+  ],
+  director: {
+    phase: 'stage',
+    stageOpen: true,
+    movement: 'free',
+    cast: actor ? [{ id: 'a' }, { id: 'b' }] : [{ id: 'b' }],
+    permissions: {
+      move: true,
+      swap: true,
+      double: true,
+      props: true,
+      draw: true,
+      size: true,
+      warmup: true,
+      role: true,
+    },
+    overrides: {},
+    lead: 'b',
+    ...changes,
+  },
+});
+test('no activities while the last facilitator reconnects to media', () => {
+  const r = scene();
+  r.people[0].supervising = false;
+  const a = childActions(r);
+  assert.ok(!a.play && !a.swap && !a.draw && !a.move);
+});
+test('audience may offer to double but cannot control actors or backgrounds', () => {
+  const view = childActions(scene({}, false));
+  assert.ok(view.double && !view.body && !view.move && !view.swap && !view.background);
+});
+test('actor tools react to locks and personal grants', () => {
+  const v = childActions(
+    scene({ movement: 'locked', overrides: { a: { size: false, props: false, draw: false } } }),
+  );
+  assert.ok(!v.move && !v.size && !v.props && !v.draw && v.swap && !v.double);
+});
+test('paused activities suppress active tools', () => {
+  const v = childActions(scene({ activityPaused: true }));
+  assert.ok(!v.move && !v.swap && !v.size && !v.draw && !v.pose);
+});
+test('only current holder can pass during a free warmup', () => {
+  const v = { phase: 'warmup', stageOpen: false, warmup: 'ball', cast: [], pass: 'free', turn: 'a' };
+  assert.ok(childActions(scene(v, false)).pass);
+  for (const change of [{ turn: 'b' }, { pass: 'guided' }, { warmupPaused: true }, { warmup: 'motion' }])
+    assert.ok(!childActions(scene({ ...v, ...change }, false)).pass);
+});

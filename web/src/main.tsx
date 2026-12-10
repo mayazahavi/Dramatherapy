@@ -5,19 +5,27 @@ import { Mark } from './Art';
 import './style.css';
 import './theatre.css';
 import { Entrance } from './Entrance';
+import { ChildEntrance } from './ChildEntrance';
+
+function unavailable() {
+  return {
+    default: () => (
+      <Notice title="לא הצלחנו לטעון את החדר">
+        <p>בדקו את החיבור ונסו לטעון את המפגש שוב.</p>
+        <button className="primary" onClick={() => location.reload()}>
+          טעינה מחדש
+        </button>
+      </Notice>
+    ),
+  };
+}
 const TherapistWorkspace = lazy(() =>
   import('./TherapistWorkspace')
     .then((module) => ({ default: module.TherapistWorkspace }))
-    .catch(() => ({
-      default: () => (
-        <Notice title="לא הצלחנו לטעון את החדר">
-          <p>בדקו את החיבור ונסו לטעון את המפגש שוב.</p>
-          <button className="primary" onClick={() => location.reload()}>
-            טעינה מחדש
-          </button>
-        </Notice>
-      ),
-    })),
+    .catch(unavailable),
+);
+const ChildWorkspace = lazy(() =>
+  import('./ChildWorkspace').then((module) => ({ default: module.ChildWorkspace })).catch(unavailable),
 );
 
 function Notice({ title, children }: { title: string; children: ReactNode }) {
@@ -32,11 +40,16 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
 function App() {
   const s = useRoom(),
     r = s.state;
+  const closed = r?.status === 'ended' || r?.status === 'removed';
+  const childEntry = r
+    ? !r.isHost && (closed || r.status === 'waiting' || !r.started)
+    : s.childInvite !== null && !s.signedIn;
+  if (childEntry) return <ChildEntrance key={r?.roomId ?? s.childInvite} s={s} />;
   return (
     <>
       {!s.online && !r && (
         <div className="offline-bar" role="status">
-          מתחברים לשרת המקומי…
+          מתחברים לשרת…
         </div>
       )}
       {s.error && (
@@ -47,21 +60,9 @@ function App() {
           </button>
         </div>
       )}
-      {!r || (r.isHost && !r.started && r.status !== 'ended' && r.status !== 'removed') ? (
+      {!r || (r.isHost && !r.started && !closed) ? (
         <Entrance session={s} />
-      ) : r.status === 'waiting' ? (
-        <Notice title="ממתינים לאישור">
-          <p>{s.online ? 'הבקשה נשלחה למנחה. החדר ייפתח כאן אחרי האישור.' : 'מנסים לחדש את החיבור…'}</p>
-          <button
-            disabled={!s.online}
-            onClick={async () => {
-              if (await s.command({ op: 'leave' })) s.home();
-            }}
-          >
-            ביטול הבקשה
-          </button>
-        </Notice>
-      ) : r.status === 'ended' || r.status === 'removed' ? (
+      ) : closed ? (
         <Notice title={r.status === 'ended' ? 'המפגש הסתיים' : 'הכניסה לחדר נסגרה'}>
           <p>
             {r.status === 'ended'
@@ -72,17 +73,6 @@ function App() {
             חזרה למסך הבית
           </button>
         </Notice>
-      ) : !r.started ? (
-        <Notice title="הכניסה אושרה">
-          <p>ממתינים לתחילת המפגש.</p>
-          <button
-            onClick={async () => {
-              if (await s.command({ op: 'leave' })) s.home();
-            }}
-          >
-            יציאה מהמפגש
-          </button>
-        </Notice>
       ) : (
         <Suspense
           fallback={
@@ -91,7 +81,11 @@ function App() {
             </div>
           }
         >
-          <TherapistWorkspace s={s} r={r} key={r.roomId} />
+          {r.isHost ? (
+            <TherapistWorkspace s={s} r={r} key={r.roomId} />
+          ) : (
+            <ChildWorkspace s={s} r={r} key={r.roomId} />
+          )}
         </Suspense>
       )}
     </>

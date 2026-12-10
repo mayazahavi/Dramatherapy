@@ -1,0 +1,58 @@
+import type { Snapshot } from './room';
+import type { Permission } from './director';
+
+export function childActions(r: Snapshot) {
+  const { director: d, selfId: id } = r;
+  const me = r.people.find((p) => p.id === id);
+  const allowed = (k: Permission) => d.overrides[id]?.[k] ?? d.permissions[k];
+  const active =
+    !!me?.online &&
+    !r.isHost &&
+    r.started &&
+    r.status === 'active' &&
+    r.people.some((p) => p.isHost && p.supervising);
+  const play = active && !d.activityPaused && !d.warmupPaused;
+  const actor = d.cast.find((p) => p.id === id);
+  const shadow = d.double?.id === id && d.double.accepted && d.double.approved;
+  const body = !!me?.stage || !!(shadow && d.double?.body);
+  const audience = d.stageOpen && !!d.cast.length && !body;
+  const round = d.phase === 'sharing' || d.phase === 'checkin';
+  const passing = d.phase === 'warmup' && ['ball', 'object'].includes(d.warmup);
+  const directing = play && d.lead === id && d.leadDirecting && allowed('role');
+  const props = play && d.stageOpen && allowed('props');
+  const draw = play && d.stageOpen && body && allowed('draw');
+  const background = play && d.stageOpen && allowed('background') && (!audience || allowed('draw'));
+  const pose = play && allowed('warmup') && (body || (d.phase === 'warmup' && !passing));
+  const size = play && r.exercise && !!me?.stage && allowed('size');
+  const move =
+    play &&
+    allowed('move') &&
+    !audience &&
+    d.movement !== 'locked' &&
+    (d.movement === 'free' ||
+      (!d.stageOpen && (!d.centerId || d.centerId === id)) ||
+      (!r.exercise && !me?.stage && allowed('role') && r.people.filter((p) => p.stage).length < 2));
+  const other = d.cast.some((a) => a.id !== id && r.people.some((p) => p.id === a.id && p.online));
+  const swap = play && !!actor && !d.swapBusy && !d.swap && other && allowed('swap');
+  const double = play && !actor && !d.doubleBusy && !d.double && other && allowed('double');
+  const pass = play && passing && d.turn === id && d.pass === 'free' && allowed('warmup');
+  return {
+    active,
+    play,
+    actor,
+    body,
+    round,
+    passing,
+    directing,
+    props,
+    draw,
+    background,
+    pose,
+    size,
+    move,
+    swap,
+    double,
+    pass,
+    shadow,
+  };
+}

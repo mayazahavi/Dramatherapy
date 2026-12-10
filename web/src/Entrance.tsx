@@ -39,9 +39,8 @@ function Start({
   const [visible, show] = useState(false),
     [created, setCreated] = useState(false);
   const inv = invitation(),
-    host = inv.host,
-    guest = !!inv.roomId && !inv.host;
-  const view = guest ? 'guest' : host && page !== 'activate' && page !== 'key' ? 'cohost' : page;
+    host = inv.host;
+  const view = host && page !== 'activate' && page !== 'key' ? 'cohost' : page;
   const disabled = !s.online || s.busy;
   const clear = () => {
     setPassword('');
@@ -101,10 +100,6 @@ function Start({
       }
       return;
     }
-    if (view === 'guest') {
-      if (name.trim()) await s.command({ op: 'join', roomId: inv.roomId, name: name.trim() });
-      return;
-    }
     if (view === 'activate') {
       if (
         await s.command({
@@ -138,26 +133,22 @@ function Start({
     isInvite = view === 'invite';
   const title = isInvite
     ? 'הצטרפות למפגש'
-    : guest
-      ? 'הזמנה למפגש'
-      : activating
-        ? 'הפעלת חשבון מנחה'
-        : host
-          ? 'הצטרפות כמטפלת נוספת'
-          : useKey
-            ? 'כניסה עם מפתח'
-            : 'כניסת מטפלת';
+    : activating
+      ? 'הפעלת חשבון מנחה'
+      : host
+        ? 'הצטרפות כמטפלת נוספת'
+        : useKey
+          ? 'כניסה עם מפתח'
+          : 'כניסת מטפלת';
   const action = isInvite
     ? 'המשך לבחירת כינוי'
-    : guest
-      ? 'בקשת כניסה'
-      : activating
-        ? 'הפעלת חשבון'
-        : host
-          ? 'כניסה כמטפלת נוספת'
-          : 'התחברות';
+    : activating
+      ? 'הפעלת חשבון'
+      : host
+        ? 'כניסה כמטפלת נוספת'
+        : 'התחברות';
   const back = () => {
-    if (guest || (host && !activating && !useKey)) {
+    if (host && !activating && !useKey) {
       clear();
       setName('');
       setUsername('');
@@ -212,15 +203,13 @@ function Start({
             <p>
               {isInvite
                 ? 'הדביקו את הקישור שהמטפלת שלחה לכם'
-                : guest
-                  ? 'בוחרים כינוי וממתינים לאישור המטפלת'
-                  : activating
-                    ? 'להפעלה נדרש קוד אישי מצוות הפיתוח'
-                    : host
-                      ? 'נדרש חשבון נפרד מהמטפלת שפתחה את החדר'
-                      : useKey
-                        ? 'לצוות הפיתוח בלבד'
-                        : 'גישה למרחב הניהול ולמפגשים הטיפוליים'}
+                : activating
+                  ? 'להפעלה נדרש קוד אישי מצוות הפיתוח'
+                  : host
+                    ? 'נדרש חשבון נפרד מהמטפלת שפתחה את החדר'
+                    : useKey
+                      ? 'לצוות הפיתוח בלבד'
+                      : 'גישה למרחב הניהול ולמפגשים הטיפוליים'}
             </p>
             <form className="foyer-form" onSubmit={submit} aria-busy={s.busy}>
               {created && <p role="status">החשבון הופעל. אפשר להתחבר.</p>}
@@ -242,7 +231,7 @@ function Start({
                 </label>
               ) : (
                 <>
-                  {(guest || (host && !activating)) && (
+                  {host && !activating && (
                     <label className="foyer-field">
                       <SymbolIcon name="user" />
                       <input
@@ -272,7 +261,7 @@ function Start({
                       />
                     </label>
                   )}
-                  {!useKey && !guest && (
+                  {!useKey && (
                     <>
                       <label className="foyer-field">
                         <SymbolIcon name="mail" />
@@ -334,7 +323,7 @@ function Start({
               )}
               <button
                 className="foyer-primary"
-                disabled={disabled || ((guest || (host && !activating)) && !name.trim())}
+                disabled={disabled || (host && !activating && !name.trim())}
               >
                 {s.busy ? 'רק רגע…' : action}
                 <Icon name="left" />
@@ -622,8 +611,8 @@ export function Entrance({ session: s }: { session: Session }) {
             <>
               <p>זו סביבת פיתוח לצוות בלבד. אין להזין פרטי מטופלים או להשתמש בה לטיפול אמיתי.</p>
               <p>
-                המערכת אינה מקליטה את החדר. כינויים ופעילות משותפת משמשים לסנכרון המפגש. קישורים ואסימוני
-                כניסה מיועדים רק למי שקיבל אותם.
+                המערכת אינה מקליטה את החדר. כינויים ופעילות משותפת משמשים לסנכרון המפגש. קישורים
+                ואסימוני כניסה מיועדים רק למי שקיבל אותם.
               </p>
               <p>
                 {s.mediaProfile === 'cloud'

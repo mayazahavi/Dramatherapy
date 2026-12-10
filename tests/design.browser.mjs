@@ -1,3 +1,4 @@
+import { joinChild } from './join-child.mjs';
 import { chromium } from 'playwright';
 import { existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -114,8 +115,7 @@ try {
   }
   await field.fill(link);
   await click(guest, 'המשך לבחירת כינוי');
-  await guest.getByLabel('כינוי').fill('צופה');
-  await click(guest, 'בקשת כניסה');
+  await joinChild(guest, 'צופה');
   await click(h, 'משתתפים במפגש');
   await click(h, 'אישור כניסה');
   await checkLayout(guest, 5);
@@ -137,8 +137,7 @@ try {
   for (let i = 1; i <= 4; i++) {
     const p = await page();
     await p.goto(link);
-    await p.getByLabel('כינוי').fill('צופה ' + i);
-    await click(p, 'בקשת כניסה');
+    await joinChild(p, 'צופה ' + i);
     await click(h, 'אישור כניסה');
   }
   await checkLayout(h, 9);

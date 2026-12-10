@@ -1,3 +1,4 @@
+import { joinChild } from './join-child.mjs';
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -59,8 +60,7 @@ try {
   guest.setDefaultTimeout(4500);
   await click(p, 'הזמנה למפגש');
   await guest.goto(await p.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href'));
-  await guest.getByLabel('כינוי').fill('צופה');
-  await click(guest, 'בקשת כניסה');
+  await joinChild(guest, 'צופה');
   await click(p, 'משתתפים במפגש');
   await click(p, 'אישור כניסה');
   await guest.locator('.actor.facilitator').waitFor();

@@ -7,7 +7,7 @@ type Kind = 'camera' | 'microphone';
 type Sink = AudioContext & { setSinkId?: (id: string) => Promise<void> };
 const stopStream = (stream?: MediaStream) => stream?.getTracks().forEach((track) => track.stop());
 
-function usePreview(kind: Kind, refresh: () => void) {
+function usePreview(kind: Kind, refresh: () => void, child: boolean) {
   const [current, setCurrent] = useState<MediaStream>();
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
@@ -58,7 +58,11 @@ function usePreview(kind: Kind, refresh: () => void) {
         () => {
           if (stream.current === acquired) {
             stop();
-            setError('ההתקן נותק. אפשר לבחור התקן אחר ולנסות שוב.');
+            setError(
+              child
+                ? 'החיבור לציוד נותק. אפשר לבחור ציוד אחר בהגדרות או להמשיך למפגש.'
+                : 'ההתקן נותק. אפשר לבחור התקן אחר ולנסות שוב.',
+            );
             refresh();
           }
         },
@@ -68,6 +72,16 @@ function usePreview(kind: Kind, refresh: () => void) {
       if (request !== generation.current) return;
       const reason = e instanceof DOMException ? e.name : '';
       const noun = kind === 'camera' ? 'למצלמה' : 'למיקרופון';
+      if (child) {
+        setError(
+          reason === 'NotAllowedError'
+            ? 'אין כרגע הרשאה ' + noun + '. אפשר לשנות את ההרשאה בדפדפן או להמשיך למפגש.'
+            : kind === 'camera'
+              ? 'לא הצלחנו להפעיל את המצלמה. אפשר להמשיך גם בלעדיה.'
+              : 'לא הצלחנו להפעיל את המיקרופון. כדאי לבדוק את הגדרות הציוד.',
+        );
+        return;
+      }
       setError(
         reason === 'NotAllowedError'
           ? 'לא התקבלה הרשאת גישה ' + noun + '. אפשר לשנות את ההרשאה בדפדפן ולנסות שוב.'
@@ -129,6 +143,7 @@ function Level({ stream }: { stream: MediaStream }) {
   );
 }
 type Props = {
+  child?: boolean;
   online: boolean;
   busy: boolean;
   back: () => void;
@@ -136,7 +151,7 @@ type Props = {
   alias: string;
   cloud: boolean;
 };
-export function Preflight({ online, busy, back, start, alias, cloud }: Props) {
+export function Preflight({ online, busy, back, start, alias, cloud, child = false }: Props) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [selected, setSelected] = useState(readDeviceChoice);
   const [sound, setSound] = useState(''),
@@ -148,8 +163,8 @@ export function Preflight({ online, busy, back, start, alias, cloud }: Props) {
       .then((list) => setDevices(list))
       .catch(() => setDevices([]));
   }, []);
-  const camera = usePreview('camera', refresh),
-    microphone = usePreview('microphone', refresh);
+  const camera = usePreview('camera', refresh, child),
+    microphone = usePreview('microphone', refresh, child);
   const stopSound = useCallback(() => {
     const context = speaker.current;
     speaker.current = null;
@@ -187,7 +202,11 @@ export function Preflight({ online, busy, back, start, alias, cloud }: Props) {
       gain.connect(ac.destination);
       osc.onended = () => {
         if (speaker.current === ac) {
-          setSound('אם לא שמעתם צליל, בדקו את עוצמת הקול ואת התקן הפלט.');
+          setSound(
+            child
+              ? 'לא שמעת צליל? כדאי לבדוק את עוצמת הקול במכשיר.'
+              : 'אם לא שמעתם צליל, בדקו את עוצמת הקול ואת התקן הפלט.',
+          );
           stopSound();
         }
       };
@@ -195,7 +214,11 @@ export function Preflight({ online, busy, back, start, alias, cloud }: Props) {
       osc.stop(t + 0.72);
     } catch {
       stopSound();
-      setSound('לא ניתן להשמיע צליל. בדקו את הגדרות השמע בדפדפן.');
+      setSound(
+        child
+          ? 'לא הצלחנו להשמיע צליל. כדאי לבדוק את הגדרות השמע.'
+          : 'לא ניתן להשמיע צליל. בדקו את הגדרות השמע בדפדפן.',
+      );
     }
   }
   const items = (kind: MediaDeviceKind, display: string) =>
@@ -206,6 +229,112 @@ export function Preflight({ online, busy, back, start, alias, cloud }: Props) {
           {d.label || display + ' ' + (i + 1)}
         </option>
       ));
+  function proceed() {
+    chooseDevices({ ...selected, cameraOn: false, microphoneOn: false });
+    camera.stop();
+    microphone.stop();
+    stopSound();
+    void start();
+  }
+  if (child) {
+    const toggle = (kind: Kind) => {
+      const video = kind === 'camera';
+      const preview = video ? camera : microphone;
+      const name = video ? 'מצלמה' : 'מיקרופון';
+      const id = video ? selected.cameraId : selected.microphoneId;
+      return (
+        <button
+          type="button"
+          className="child-device"
+          aria-pressed={!!preview.current}
+          aria-label={(preview.busy ? 'ביטול בדיקת ' : preview.current ? 'כיבוי ' : 'בדיקת ') + name}
+          onClick={() => (preview.busy || preview.current ? preview.stop() : void preview.open(id))}
+        >
+          <Icon name={video ? 'camera' : 'mic'} />
+          <span>
+            {name}
+            <small>
+              {preview.busy ? 'ביטול הבדיקה' : preview.current ? (video ? 'מוכנה' : 'מוכן') : 'לבדיקה'}
+            </small>
+          </span>
+          {preview.current && <SymbolIcon name="check" />}
+        </button>
+      );
+    };
+    return (
+      <section className="child-equipment">
+        <div className="foyer-preview">
+          {camera.current ? (
+            <Camera stream={camera.current} />
+          ) : (
+            <div>
+              <Icon name="camera" />
+              <span>{camera.busy ? 'ממתינים לאישור בדפדפן' : 'המצלמה כבויה'}</span>
+            </div>
+          )}
+          <bdi>{alias}</bdi>
+        </div>
+        <div className="child-checks">
+          {toggle('camera')}
+          {toggle('microphone')}
+          <button
+            type="button"
+            className="child-device"
+            disabled={testing}
+            onClick={() => void checkSound()}
+          >
+            <SymbolIcon name="sound" />
+            <span>{testing ? 'משמיע צליל' : 'בדיקת שמע'}</span>
+          </button>
+        </div>
+        {microphone.current && <Level stream={microphone.current} />}
+        {sound && <p role="status">{sound}</p>}
+        {camera.error && <p role="alert">{camera.error}</p>}
+        {microphone.error && <p role="alert">{microphone.error}</p>}
+        <details className="child-equipment-settings">
+          <summary>
+            <SymbolIcon name="gear" />
+            הגדרות ציוד
+            <SymbolIcon name="chevron" />
+          </summary>
+          {(['cameraId', 'microphoneId'] as const).map((key) => {
+            const video = key === 'cameraId';
+            const preview = video ? camera : microphone;
+            const label = video ? 'מצלמה' : 'מיקרופון';
+            return (
+              <label key={key}>
+                בחירת {label}
+                <select
+                  value={selected[key]}
+                  onChange={(event) => {
+                    const id = event.target.value;
+                    setSelected({ ...selected, [key]: id });
+                    if (preview.current || preview.busy) void preview.open(id);
+                  }}
+                >
+                  <option value="">ברירת המחדל במכשיר</option>
+                  {items(video ? 'videoinput' : 'audioinput', label)}
+                </select>
+              </label>
+            );
+          })}
+        </details>
+        <p className="child-privacy">
+          אף אחד במפגש לא רואה או שומע אותך עכשיו. בכניסה למפגש המצלמה והמיקרופון יהיו כבויים.
+          {cloud && ' השיחה במפגש עוברת דרך LiveKit Cloud.'}
+        </p>
+        {!online && <p role="status">החיבור לאינטרנט נקטע. מנסים להתחבר מחדש.</p>}
+        <div className="child-buttons">
+          <button type="button" className="foyer-quiet" disabled={busy} onClick={back}>
+            חזרה
+          </button>
+          <button type="button" className="foyer-primary" disabled={!online || busy} onClick={proceed}>
+            {busy ? 'שולחים בקשה…' : 'הצטרפות למפגש'} <Icon name="left" />
+          </button>
+        </div>
+      </section>
+    );
+  }
   function device(kind: Kind) {
     const video = kind === 'camera',
       label = video ? 'מצלמה' : 'מיקרופון',
@@ -315,13 +444,7 @@ export function Preflight({ online, busy, back, start, alias, cloud }: Props) {
         <button
           className="foyer-primary"
           disabled={!online || busy || camera.busy || microphone.busy}
-          onClick={() => {
-            chooseDevices({ ...selected, cameraOn: false, microphoneOn: false });
-            camera.stop();
-            microphone.stop();
-            stopSound();
-            void start();
-          }}
+          onClick={proceed}
         >
           התחלת המפגש
           <Icon name="left" />

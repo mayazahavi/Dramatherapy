@@ -204,14 +204,59 @@ export function Requests({ r, send }: Base) {
   const role = (id: string) => d.cast.find((x) => x.id === id)?.role;
   return (
     <>
-      {d.roleInvites?.map(({ id, role, ref }) => (
+      {d.hands?.map((id) => (
+        <div className="dt-block" key={id}>
+          <strong>
+            יד מורמת · <bdi>{getName(r, id)}</bdi>
+          </strong>
+          <button onClick={() => send(direct('hand', { id, value: false }))}>הורדת יד</button>
+        </div>
+      ))}
+      {d.skipId && <p role="status">{getName(r, d.skipId)} ביקש לדלג על התור</p>}
+      {d.sceneReady && (
+        <div className="dt-block">
+          <strong>
+            הסצנה מוכנה · <bdi>{getName(r, d.lead)}</bdi>
+          </strong>
+          <button onClick={() => send(direct('sceneReady', { value: false }))}>ראיתי</button>
+        </div>
+      )}
+      {d.chairRequest && (
+        <div className="dt-block">
+          <strong>
+            <bdi>{getName(r, d.chairRequest.id)}</bdi> ·{' '}
+            {d.chairRequest.kind === 'name'
+              ? 'הצעת שם לכיסא'
+              : d.chairRequest.kind === 'swap'
+                ? 'בקשת החלפת מקום עם הכיסא'
+                : 'בקשה לחזור לקהל'}
+          </strong>
+          {d.chairRequest.kind === 'name' && <bdi>{d.chairRequest.name}</bdi>}
+          <div className="dt-row">
+            {[true, false].map((value) => (
+              <button
+                key={String(value)}
+                onClick={() => send(direct('respondChair', { ref: d.chairRequest?.ref, value }))}
+              >
+                {value ? 'אישור בקשת הכיסא' : 'דחיית בקשת הכיסא'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {d.roleInvites?.map(({ id, role, ref, approved, accepted }) => (
         <div className="dt-block" key={ref}>
           <strong>
             הצעת תפקיד עבור <bdi>{getName(r, id)}</bdi>
           </strong>
           <small>
-            ממתינים לתשובה על התפקיד ״<bdi>{role}</bdi>״
+            {accepted ? 'התקבלה הסכמה לתפקיד' : 'ממתינים לתשובה על התפקיד'} ״<bdi>{role}</bdi>״
           </small>
+          {!approved && (
+            <button className="primary" onClick={() => send(direct('approveRole', { ref }))}>
+              אישור הצעת התפקיד
+            </button>
+          )}
           <button onClick={() => send(direct('cancelRole', { id, ref }))}>ביטול הצעת התפקיד</button>
         </div>
       ))}
@@ -404,6 +449,16 @@ export function PermissionsPanel({ r, send, chosen }: Panels) {
           ? 'אפשר לשנות כל הרשאה בנפרד או לחזור להגדרות הקבוצה.'
           : 'הרשאה מאפשרת שימוש כשהכלי פעיל. שינויים אישיים גוברים על ברירת המחדל.'}
       </p>
+      {!id && (
+        <label className="dt-check">
+          הרמת יד
+          <input
+            type="checkbox"
+            checked={!!d.handEnabled}
+            onChange={(e) => send(direct('allowHand', { value: e.target.checked }))}
+          />
+        </label>
+      )}
       {permissionKeys.map((key) => (
         <label key={key} className="dt-check">
           <span>

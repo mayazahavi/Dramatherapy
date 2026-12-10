@@ -59,6 +59,7 @@ export function Mark() {
   );
 }
 const paths = {
+  hand: 'M7 13V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v8-5a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-12 5l-5-6a1.7 1.7 0 0 1 2.5-2.3L7 14Z',
   people:
     'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M8.5 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8 1a4 4 0 0 1 0 7.5m1 3A5 5 0 0 1 22 20v1',
   tools: 'M3 4h18v15H3ZM3 5q8 5 0 12m18-12q-8 5 0 12M5 5q7 8 14 0M1 21h22',
@@ -100,4 +101,5 @@ export const sceneNames: Record<Scene, string> = {
   studio: 'במה פתוחה',
   classroom: 'כיתה',
   garden: 'גן',
+  home: 'בית',
 };

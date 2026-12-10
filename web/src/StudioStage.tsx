@@ -25,6 +25,8 @@ type StageProps = {
   people: Person[];
   scene: Scene;
   video: (id: string) => ReactNode;
+  onChooseRecipient?: (id: string) => void;
+  recipientId?: string;
   preview?: boolean;
   center?: ReactNode;
   workshop?: WorkshopState;
@@ -128,7 +130,7 @@ function StageObject({
         : Math.min(W * 0.135, H * 0.3)) * (prop?.scale || 1);
   const w = head ? Math.min(W * 0.85, diameter) : Math.min(W * 0.98, diameter),
     h = chair ? w * 1.21 : w;
-  const range: Point = [W - w, Math.max(1, H - h)];
+  const range: Point = [W - w, Math.max(1, (head ? H * 0.74 : H) - h)];
   const { attrs, active, dragging, shift } = useMovement(!!move, [p.x, p.y], range, move);
   const left = w / 2 + (range[0] * p.x) / 100 + shift[0];
   const top = h / 2 + (range[1] * p.y) / 100 + shift[1];
@@ -251,6 +253,20 @@ function Avatar({
   const items = box.stage && body ? (d?.props.filter((q) => q.target === p.id) ?? []) : [];
   const pose = d?.poses[p.id] || 'neutral';
   const turn = d?.turn === p.id || stage.workshop?.turn === p.id;
+  const self = !p.isHost && stage.room?.selfId === p.id;
+  const expression = d?.expressionEnabled && d.expressions?.[p.id];
+  const canReceive =
+    stage.onChooseRecipient &&
+    stage.room?.selfId !== p.id &&
+    stage.room?.status === 'active' &&
+    d?.phase === 'warmup' &&
+    ['ball', 'object'].includes(d.warmup) &&
+    d.pass === 'free' &&
+    d.turn === stage.room.selfId &&
+    (stage.room.isHost || can(d, stage.room.selfId, 'warmup')) &&
+    !d.activityPaused &&
+    !d.warmupPaused &&
+    d.passTargets?.includes(p.id);
   const side = stage.workshop?.cloth[p.id];
   const role = box.stage ? d?.cast.find((q) => q.id === p.id)?.role || p.role : '';
   const subtitle = isDouble ? 'כפיל' : role;
@@ -272,6 +288,7 @@ function Avatar({
     <div
       {...attrs}
       data-id={p.id}
+      data-self={self || undefined}
       data-pose={pose}
       data-turn={turn || undefined}
       data-speaking={activity.speaking || undefined}
@@ -288,9 +305,7 @@ function Avatar({
         w < 58 ? 'tiny-avatar' : '',
       ].join(' ')}
       aria-label={
-        active
-          ? 'הזזת ' + p.name + ' בגרירה או במקשי החצים' + (select ? ' · Enter לפעולות' : '')
-          : undefined
+        active ? 'הזזת ' + p.name + ' בגרירה או במקשי החצים' + (select ? ' · Enter לפעולות' : '') : undefined
       }
       style={
         {
@@ -329,6 +344,40 @@ function Avatar({
           )}
           {children}
         </div>
+        {canReceive && (
+          <button
+            type="button"
+            className="pass-target"
+            aria-label={'בחירה למסירה אל ' + p.name}
+            aria-pressed={stage.recipientId === p.id}
+            onPointerDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+            onClick={() => stage.onChooseRecipient?.(p.id)}
+          />
+        )}
+        {expression && (
+          <i
+            className="experience-dot"
+            role="img"
+            aria-label="הצבע שנבחר"
+            style={{ backgroundColor: expression }}
+          />
+        )}
+        {d?.hands?.includes(p.id) && (
+          <i className="raised-hand" role="img" aria-label="יד מורמת">
+            <svg
+              viewBox="0 0 32 32"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M10 19V6a2 2 0 0 1 4 0v8V4a2 2 0 0 1 4 0v10V6a2 2 0 0 1 4 0v9-5a2 2 0 0 1 4 0v10c0 10-12 13-18 5l-5-8c-1-3 2-5 4-2Z" />
+            </svg>
+          </i>
+        )}
         {!stage.preview && (
           <div className="av-glyphs">
             <i
@@ -378,6 +427,7 @@ function Avatar({
       <div className="actor-name" title={personTitle}>
         <span>
           <bdi>{partName}</bdi>
+          {self && <em className="self-suffix">(אני)</em>}
           {(p.isHost || isLead) && (
             <svg aria-hidden="true" viewBox="0 0 24 22">
               <path d="m2 4 5 5 5-8 5 8 5-5-2 13H4Zm2 15h16v2H4Z" />
@@ -413,8 +463,7 @@ function CenterPrompt({
 }
 
 export function Stage(props: StageProps) {
-  const { people, room, send, scene, video, workshop, movement, drawing, preview, center, mediaRoom } =
-    props;
+  const { people, room, send, scene, video, workshop, movement, drawing, preview, center, mediaRoom } = props;
   const d = room?.director;
   const theater = useRef<HTMLDivElement>(null);
   const ensemble =
@@ -435,13 +484,9 @@ export function Stage(props: StageProps) {
       const controls = dock?.getBoundingClientRect();
       const badge = step?.getBoundingClientRect();
       const bottom =
-        controls && controls.top < bounds.bottom
-          ? Math.min(h * 0.34, bounds.bottom - controls.top + 7)
-          : 0;
+        controls && controls.top < bounds.bottom ? Math.min(h * 0.34, bounds.bottom - controls.top + 7) : 0;
       const top =
-        badge && (w < 830 || ensemble)
-          ? Math.min((h - bottom) * 0.23, badge.bottom - bounds.top + 5)
-          : 0;
+        badge && (w < 830 || ensemble) ? Math.min((h - bottom) * 0.23, badge.bottom - bounds.top + 5) : 0;
       setSize([w, h - top - bottom, top]);
     };
     update();
@@ -459,9 +504,7 @@ export function Stage(props: StageProps) {
   const twin = double || legacyDouble;
   const online = people.filter((p) => p.online);
   const legacyCast = s?.mode === 'scene' && !d?.cast.length ? [s.lead, ...s.cast] : [];
-  const open = Boolean(
-    d?.stageOpen || online.some((p) => p.stage) || d?.cast.length || legacyCast.length,
-  );
+  const open = Boolean(d?.stageOpen || online.some((p) => p.stage) || d?.cast.length || legacyCast.length);
   const target = twin && online.find((p) => p.id === twin.target);
   const movementWarmup = !open && d?.phase === 'warmup' && ['theatre', 'motion'].includes(d.warmup);
   const roster = online.map((p) => ({
@@ -488,9 +531,7 @@ export function Stage(props: StageProps) {
   const slots = arrange(W, H, roster, open, middle, overlays);
   useLayoutEffect(() => {
     if (movement?.layout)
-      movement.layout.current = Object.fromEntries(
-        slots.map((q) => [q.id, unproject([q.x, q.y], q, W, H)]),
-      );
+      movement.layout.current = Object.fromEntries(slots.map((q) => [q.id, unproject([q.x, q.y], q, W, H)]));
   }, [movement?.layout, slots, W, H]);
   const cast = slots.filter((p) => p.stage);
   const count = slots.length - cast.length;
@@ -513,26 +554,30 @@ export function Stage(props: StageProps) {
     (room!.isHost ||
       (can(d, room!.selfId, 'props') &&
         (item.target === room!.selfId ||
-          (item.owner === room!.selfId &&
-            (!item.target || directs(d, room!.selfId, item.target, 'props'))))))
+          (item.owner === room!.selfId && (!item.target || directs(d, room!.selfId, item.target, 'props'))))))
       ? ([x, y]) => void send!(direct('editProp', { id: item.id, x, y }))
       : undefined;
   const sceneBox: Point = [W * 0.76, H * 0.66];
   const top = offset + H * 0.045;
-  const passing = handoffPoint(W, H, slots, selected, d?.warmup === 'object');
+  const look = d?.warmup === 'object' ? d.objectLook : undefined;
+  const passing = handoffPoint(W, H, slots, selected, d?.warmup === 'object', look?.size);
+  const turnText =
+    !room?.isHost && room?.selfId === d?.turn && (d?.phase === 'checkin' || d?.phase === 'sharing')
+      ? 'עכשיו תורך לשתף'
+      : label
+        ? 'התור של ' + label
+        : '';
   const question = pressure
     ? d?.warmupPaused
       ? 'החימום מושהה'
       : 'הפעילות מושהית'
-    : q || (!handoff && label ? 'התור של ' + label : '');
+    : q || (!handoff ? turnText : '');
   return (
     <div
       ref={theater}
       data-crowded={count >= 8 || undefined}
       data-paused={pressure || undefined}
-      className={
-        'theater shared-studio ' + (preview ? 'preview ' : '') + (open ? 'performing' : 'circle')
-      }
+      className={'theater shared-studio ' + (preview ? 'preview ' : '') + (open ? 'performing' : 'circle')}
       role="group"
       aria-label={open ? 'במה משותפת בסצנת ' + sceneNames[scene] : 'מעגל שיחה בחדר ניטרלי'}
     >
@@ -552,7 +597,11 @@ export function Stage(props: StageProps) {
         <WorkshopScene workshop={workshop} />
         {drawing && <Paper drawing={drawing} />}
         {open && (
-          <div className="scene-inset" style={{ width: sceneBox[0], height: sceneBox[1], top }}>
+          <div
+            className="scene-inset"
+            data-paint-room={room?.roomId}
+            style={{ width: sceneBox[0], height: sceneBox[1], top }}
+          >
             {paper && <Ink strokes={paper.strokes} />}
             {d?.props
               .filter((p) => !p.target)
@@ -564,9 +613,7 @@ export function Stage(props: StageProps) {
                 chair={d.chair}
                 span={sceneBox}
                 move={
-                  actionable && room?.isHost
-                    ? ([x, y]) => void send!(direct('chair', { x, y }))
-                    : undefined
+                  actionable && room?.isHost ? ([x, y]) => void send!(direct('chair', { x, y })) : undefined
                 }
               />
             )}
@@ -587,7 +634,7 @@ export function Stage(props: StageProps) {
             <CenterPrompt
               title={question}
               small={!!(open || middle || handoff)}
-              subtitle={q && label ? 'התור של ' + label : undefined}
+              subtitle={!pressure && q && label ? turnText : undefined}
             />
           </div>
         )}
@@ -598,7 +645,10 @@ export function Stage(props: StageProps) {
             d &&
             (room!.isHost ||
               directs(d, room!.selfId, p.id, 'move') ||
-              (p.id === room!.selfId && d.movement === 'free' && can(d, room!.selfId, 'move')));
+              (p.id === room!.selfId &&
+                (!d.cast.length || (slot.stage && slot.body)) &&
+                d.movement === 'free' &&
+                can(d, room!.selfId, 'move')));
           const drag: Move | undefined =
             !drawing && s?.free && movement && (movement.host || movement.selfId === p.id)
               ? (xy) => movement.commit(p.id, xy)
@@ -649,8 +699,14 @@ export function Stage(props: StageProps) {
           >
             <PropArt
               key={d.turn}
-              kind={d.warmup === 'ball' ? 'ball' : d.object || 'star'}
-              color={d.warmup === 'ball' ? '#e85c53' : '#efae36'}
+              kind={
+                d.warmup === 'ball'
+                  ? 'ball'
+                  : look && look.shape !== 'auto'
+                    ? look.shape
+                    : d.object || 'חפץ דמיוני'
+              }
+              color={d.warmup === 'ball' ? '#e85c53' : look?.color || '#efae36'}
             />
             {d.warmup === 'object' && d.object && <span className="set-label">{d.object}</span>}
           </div>

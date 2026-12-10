@@ -8,12 +8,15 @@ export const catalog = {
   balloon: 'בלון',
   star: 'כוכב',
   ball: 'כדור',
+  scarf: 'צעיף',
+  flower: 'פרח',
 }
 export type Kind = keyof typeof catalog
 export function PropArt({ kind, color }: { kind: string; color: string }) {
   return (
     <svg
       className="prop-art"
+      data-kind={kind}
       viewBox="0 0 100 100"
       aria-hidden="true"
       fill={color}
@@ -22,9 +25,34 @@ export function PropArt({ kind, color }: { kind: string; color: string }) {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {kind === 'נוצה' ? (
+      {kind === 'heart' ? (
         <g>
-          <path d="M22 77Q12 24 88 8L79 35 64 40 76 41Q58 77 22 77Z" fill="#9fdbda" />
+          <path d="M50 90C34 76 7 57 7 33C7 9 35 5 50 25C65 5 93 9 93 33C93 57 66 76 50 90Z" />
+          <path d="M18 34Q20 21 32 22" stroke="#fff" strokeWidth="6" opacity=".72" fill="none" />
+        </g>
+      ) : kind === 'cube' ? (
+        <g>
+          <path d="M50 6 90 26V73L50 94 10 73V26Z" />
+          <path d="M10 26 50 6 90 26 50 47Z" fill="#fff" fillOpacity=".36" />
+          <path d="M50 47 90 26V73L50 94Z" fill="#321949" fillOpacity=".2" />
+          <path d="M21 43V64L37 73" fill="none" stroke="#fff" opacity=".55" strokeWidth="5" />
+        </g>
+      ) : kind === 'scarf' ? (
+        <g>
+          <path d="M27 27Q34 9 70 16Q85 25 76 42L67 44L87 74L66 86L49 53L44 86L20 82L31 41Z" />
+          <path d="M25 20Q42 34 76 20L79 39Q47 54 21 37Z" />
+          <path
+            d="M28 28Q44 41 71 29M27 72L40 74M66 74L77 68"
+            stroke="#fff"
+            strokeWidth="5"
+            opacity=".55"
+            fill="none"
+          />
+          <path d="M25 83L23 90M32 85L30 92M39 86L38 94M71 84L75 90M77 81L81 87M83 77L87 83" />
+        </g>
+      ) : kind === 'נוצה' ? (
+        <g>
+          <path d="M22 77Q12 24 88 8L79 35 64 40 76 41Q58 77 22 77Z" />
           <path d="M11 91L71 27" fill="none" strokeWidth="5" />
         </g>
       ) : kind === 'מתנה' ? (
@@ -34,7 +62,7 @@ export function PropArt({ kind, color }: { kind: string; color: string }) {
           <path d="M43 31H57V89H43Z" />
           <path d="M49 30C10 38 21-10 49 30C81-7 91 35 49 30Z" />
         </g>
-      ) : kind === 'פרח' ? (
+      ) : kind === 'פרח' || kind === 'flower' ? (
         <g>
           <path
             d="M50 48V92M50 78Q34 54 15 64Q21 82 50 78ZM50 78Q64 53 84 58Q79 76 50 78Z"
@@ -48,10 +76,10 @@ export function PropArt({ kind, color }: { kind: string; color: string }) {
               cy="19"
               rx="12"
               ry="16"
-              fill="#ed819b"
+              fill={kind === 'flower' ? color : '#ed819b'}
             />
           ))}
-          <circle cx="50" cy="36" r="13" />
+          <circle cx="50" cy="36" r="13" fill={kind === 'flower' ? '#ffdd71' : color} />
         </g>
       ) : kind === 'בועה' ? (
         <g>
@@ -59,7 +87,7 @@ export function PropArt({ kind, color }: { kind: string; color: string }) {
             cx="50"
             cy="50"
             r="43"
-            fill="#9bddff"
+            fill={color}
             fillOpacity=".65"
             stroke="#fdfdff"
             strokeWidth="4"
@@ -124,7 +152,7 @@ export function PropArt({ kind, color }: { kind: string; color: string }) {
           />
           <path d="M34 67Q51 72 73 60" fill="none" stroke="#dfb4ee" strokeWidth="5" />
           <circle cx="21" cy="84" r="6" fill="#e5bdf8" />
-          <path d="M50 21Q51 42 72 44Q51 46 50 66Q48 46 28 44Q48 42 50 21Z" fill="#ffd761" />
+          <path d="M50 21Q51 42 72 44Q51 46 50 66Q48 46 28 44Q48 42 50 21Z" fill={color} />
           <path d="M77 8V24M69 16H85" fill="none" stroke="#fff3ba" strokeWidth="5" />
         </g>
       ) : ['star', 'כוכב'].includes(kind) ? (

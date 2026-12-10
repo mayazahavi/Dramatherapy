@@ -13,9 +13,7 @@ try {
   })
   p.on('pageerror', (e) => errors.push(e.message))
   p.setDefaultTimeout(5000)
-  await p.goto(
-    'http://127.0.0.1:' + (process.env.STAGE_TEST_WEB === '4312' ? '4312' : '4310') + '/',
-  )
+  await p.goto('http://127.0.0.1:' + (Number(process.env.STAGE_TEST_WEB) || 4310) + '/')
   await p.evaluate(async () => {
     const deps = performance.getEntriesByType('resource').map((q) => q.name)
     const React = (await import(deps.find((q) => q.includes('/deps/react.js?')))).default
@@ -60,6 +58,12 @@ try {
         cast: [],
         leadDirecting: false,
         artConsent: [],
+        hands: [],
+        expressions: {},
+        passTargets: [],
+        chairRequest: null,
+        pausedBy: [],
+        objectLook: { shape: 'auto', size: 1, color: '#8b70c8' },
         props: [],
         drawings: [],
         chair: { visible: false, name: 'דמות', x: 50, y: 50 },
@@ -131,6 +135,11 @@ try {
               people: snapshot.people,
               scene: snapshot.scene,
               video: () => null,
+              onChooseRecipient: (id) => {
+                window.chosen = id
+                render()
+              },
+              recipientId: window.chosen,
               send,
             }),
           ),
@@ -236,6 +245,43 @@ try {
     objectArts.add(await p.locator('.passing-item svg').innerHTML())
   }
   assert.equal(objectArts.size, 6)
+  await p.evaluate(() => {
+    window.mockRoom.isHost = false
+    window.mockRoom.selfId = '2'
+  })
+  await set({
+    pass: 'free',
+    passTargets: ['0', '1'],
+    hands: ['2'],
+    expressions: { 2: '#a871ce' },
+    expressionEnabled: true,
+    permissions: { warmup: true },
+    objectLook: { shape: 'heart', color: '#aa1144', size: 1.25 },
+  })
+  assert.equal(await p.locator('.actor[data-self] .self-suffix').textContent(), '(אני)')
+  assert.equal(await p.locator('.actor[data-self] .raised-hand').count(), 1)
+  assert.equal(await p.locator('.actor[data-self] .experience-dot').count(), 1)
+  assert.equal(await p.locator('.passing-item svg').getAttribute('fill'), '#aa1144')
+  assert.equal(await p.locator('.passing-item svg').getAttribute('data-kind'), 'heart')
+  assert.equal(await p.locator('.pass-target').count(), 2)
+  await btn('בחירה למסירה אל שחר').click()
+  await p.locator('.pass-target[aria-pressed="true"]').waitFor()
+  assert.equal(await p.evaluate(() => window.chosen), '1')
+  await btn('בחירה למסירה אל ליה').press('Enter')
+  assert.equal(await p.evaluate(() => window.chosen), '0')
+  await set({ warmupPaused: true })
+  assert.equal(await p.locator('.pass-target').count(), 0)
+  await p.evaluate(() => {
+    window.mockRoom.isHost = true
+    window.mockRoom.selfId = '0'
+  })
+  await set({
+    warmupPaused: false,
+    passTargets: [],
+    hands: [],
+    expressions: {},
+    permissions: { move: true, props: true, draw: true, background: true },
+  })
   await set({ turn: '', warmup: '', poses: {} })
   await set({ centerId: '', stageOpen: true, phase: 'stage' }, 'props', 10)
   await validate()
@@ -332,8 +378,10 @@ try {
     window.ops.some((c) => c.action === 'drawing' && c.strokes[1]?.tool === 'rect'),
   )
   await set({}, 'chair')
+  await p.getByLabel('מי עובד מול הכיסא?').selectOption('2')
   await btn('הוספת כיסא').click()
   await p.locator('.physical-chair').waitFor()
+  assert.equal(await p.evaluate(() => window.mockRoom.director.chair.actor), '2')
   await set({}, 'background')
   await btn('כיתה').click()
   await btn('החלת הרקע').click()
@@ -353,7 +401,23 @@ try {
   assert.equal(await btn('יצירת רקע').count(), 0)
   await set({ permissions: { background: true, draw: true } }, 'background')
   await btn('יצירת רקע').click()
-  await p.getByLabel('משטח יצירה').waitFor()
+  const backdrop = p.locator('.scene-inset .direct-stage-pad')
+  await backdrop.waitFor()
+  await backdrop.click()
+  const beforePublish = await p.evaluate(() => window.ops.length)
+  await btn('ביטול').click()
+  assert.equal(await p.evaluate(() => window.ops.length), beforePublish)
+  await btn('יצירת רקע').click()
+  await backdrop.click()
+  await btn('התפאורה מוכנה').click()
+  await p.waitForFunction(() => window.ops.at(-1).action === 'drawing' && !window.ops.at(-1).target)
+  await p.evaluate(() => {
+    window.mockRoom.selfId = '4'
+  })
+  await set({}, 'background')
+  assert.equal(await btn('החלת הרקע').count(), 0)
+  await btn('יצירת רקע').click()
+  await backdrop.waitFor()
   await set({ permissions: { background: true, draw: false } }, 'background')
   assert.equal(await p.getByLabel('משטח יצירה').count(), 0)
   // A protagonist can only direct another actor while the therapist allows it.

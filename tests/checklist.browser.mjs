@@ -45,6 +45,11 @@ try {
     rows.filter((m) => ['חלקי', 'חסר', 'להחלטה'].includes(m[4])).length,
   );
   await p.locator('#reset').click();
+  await p.locator('#origin').selectOption({ label: 'אפיון הילדים' });
+  assert.equal(await visible.count(), 31);
+  await p.locator('#query').fill('התפאורה מוכנה');
+  assert.deepEqual(await visible.evaluateAll(nodes=>nodes.map(n=>n.id)), ['r244']);
+  await p.locator('#reset').click();
   await p.locator('#query').fill('בימוי');
   await p.locator('#origin').selectOption({ label: 'אפיון המטפלת' });
   assert.ok((await visible.count()) > 0 && (await visible.count()) < rows.length);

@@ -1,6 +1,7 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
+import { joinChild } from './join-child.mjs'
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const browser = await chromium.launch({
   executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),
@@ -37,15 +38,11 @@ try {
   const href = await host.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href')
   assert.equal(new URL(href).origin, origin)
   await guest.goto(href)
-  await guest.getByLabel('כינוי').fill('צופה')
-  await click(guest, 'בקשת כניסה')
+  await joinChild(guest, 'צופה')
   await click(host, 'משתתפים במפגש')
   await click(side, 'אישור כניסה')
   await guest.locator('.shared-studio.circle').waitFor()
-  assert.equal(
-    await guest.locator('.dt-dock').getByRole('button', { name: 'ציור', exact: true }).count(),
-    0,
-  )
+  assert.equal(await guest.locator('.actor[data-self] .self-suffix').textContent(), '(אני)')
   await menu('עבודה על הבמה')
   await click(side, 'פתיחת במה ללא משחק')
   await click(side, 'צופה · העלאה לבמה')
@@ -53,17 +50,32 @@ try {
   const grant = side.getByLabel('לאפשר ציור למשתתפים')
   if (!(await grant.isChecked())) await grant.click()
   await side.locator('.creation-access input:checked').waitFor()
-  await guest.locator('.dt-dock').getByRole('button', { name: 'ציור', exact: true }).tap()
-  await guest.getByRole('button', { name: 'סגול', exact: true }).tap()
-  const childPage = guest.getByLabel('ציור ישירות על הבמה')
+  await click(guest, 'הכלים שלי')
+  const guestPanel = guest.locator('.dt-side')
+  await click(guestPanel, 'ציור')
+  await click(guestPanel, 'סגול כהה')
+  const childPage = guestPanel.getByLabel('משטח יצירה')
   await childPage.waitFor()
-  const box = await childPage.boundingBox()
-  await guest.touchscreen.tap(box.x + box.width * 0.5, box.y + box.height * 0.4)
-  const dot = host.locator('.floor .workshop-scenery circle')
+  await childPage.tap()
+  const dot = host.locator('.onstage .actor-body .applied-drawing')
+  assert.equal(await dot.count(), 0)
+  await click(guestPanel, 'ביטול פעולה')
+  await click(guestPanel, 'ביצוע מחדש')
+  await click(guestPanel, 'החלה על הדמות')
   await dot.waitFor()
-  assert.equal(await dot.getAttribute('fill'), '#7378a4')
-  await click(guest, 'ביטול קו')
+  assert.equal(
+    await dot.evaluate((c) =>
+      c
+        .getContext('2d')
+        .getImageData(c.width / 2, c.height / 2, 1, 1)
+        .data.join(','),
+    ),
+    '116,62,178,255',
+  )
+  await click(guestPanel, 'ניקוי')
+  await click(guestPanel, 'החלה על הדמות')
   await dot.waitFor({ state: 'detached' })
+  await click(guest, 'סגירת החלונית')
   await menu('אביזרים ותחפושות')
   await click(side, 'כתר')
   await side.getByLabel('יעד האביזר').selectOption({ index: 1 })
@@ -84,6 +96,7 @@ try {
   await click(side, 'ניקוי כל האביזרים')
   await guest.locator('.attached-prop').waitFor({ state: 'detached' })
   await menu('הכיסא הריק')
+  await side.getByLabel('מי עובד מול הכיסא?').selectOption({ label: 'צופה' })
   await side.getByLabel('מי יושב בכיסא?').fill('דמות מהסיפור')
   await click(side, 'הוספת כיסא')
   await guest.locator('.physical-chair').getByText('דמות מהסיפור').waitFor()
@@ -106,6 +119,10 @@ try {
   await click(side, 'צופה · החזרה לקהל')
   await childPage.waitFor({ state: 'detached' })
   await menu('רקעים ותפאורה')
+  await click(side, 'בית')
+  assert.equal(await guest.locator('.backdrop.home').count(), 0)
+  await click(side, 'החלת הרקע')
+  await guest.locator('.backdrop.home').waitFor()
   await click(side, 'פארק')
   await click(side, 'החלת הרקע')
   await guest.locator('.backdrop.garden').waitFor()
@@ -167,15 +184,24 @@ try {
   await menu('רקעים ותפאורה')
   const backgrounds = side.getByLabel('לאפשר החלפת רקע למשתתפים')
   if (!(await backgrounds.isChecked())) await backgrounds.click()
-  await click(guest, 'כלי השתתפות')
-  const guestPanel = guest.locator('.dt-side')
+  await click(guest, 'הכלים שלי')
   await click(guestPanel, 'רקע')
   await click(guestPanel, 'יצירת רקע')
-  const guestPad = guestPanel.getByLabel('משטח יצירה')
+  const guestPad = guest.locator('.scene-inset .direct-stage-pad')
   await guestPad.tap()
-  await click(guestPanel, 'החלה על הבמה')
+  const fit = await guest.evaluate(() => {
+    const scene = document.querySelector('.direct-stage-pad').getBoundingClientRect()
+    const toolbar = document.querySelector('.dt-side').getBoundingClientRect()
+    const actions = document.querySelector('.creation-actions').getBoundingClientRect()
+    return scene.bottom <= toolbar.top && actions.bottom <= toolbar.bottom + 1
+  })
+  assert.equal(fit, true, 'The on-stage surface and publish buttons must fit on a phone')
+  assert.equal(await host.locator(sceneCanvas).count(), 0)
+  await click(guestPanel, 'התפאורה מוכנה')
   await host.locator(sceneCanvas).waitFor()
   assert.equal(await onScene(guest), await onScene(host))
+  await click(guestPanel, 'יצירת רקע')
+  await guestPad.tap()
   await menu('ציור ויצירה')
   await grant.click()
   await guestPad.waitFor({ state: 'detached' })

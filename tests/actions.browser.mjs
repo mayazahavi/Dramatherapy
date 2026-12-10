@@ -1,3 +1,4 @@
+import { joinChild } from './join-child.mjs';
 // Public demo flow only. All participants are synthetic.
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
@@ -48,20 +49,19 @@ try {
     const p = await browser.newPage({ locale: 'he-IL' });
     p.setDefaultTimeout(5500);
     await p.goto(url);
-    await p.getByLabel('כינוי').fill(name);
-    await click(p, 'בקשת כניסה');
+    await joinChild(p, name);
     await p.getByRole('heading', { name: 'ממתינים לאישור' }).waitFor();
     return p;
   };
   await click(h, 'משתתפים במפגש');
   const a = await join('בדיקה א');
-  await click(a, 'ביטול הבקשה');
-  await btn(a, 'פתיחת הדגמה').waitFor();
+  await click(a, 'ביטול בקשת הכניסה');
+  await a.getByLabel('איך קוראים לך?').waitFor();
   await btn(side, 'אישור כניסה').waitFor({ state: 'hidden' });
   const b = await join('בדיקה ב');
   await click(side, 'דחייה');
-  await b.getByRole('heading', { name: 'הכניסה לחדר נסגרה' }).waitFor();
-  await click(b, 'חזרה למסך הבית');
+  await b.getByRole('heading', { name: 'הכניסה למפגש לא אושרה' }).waitFor();
+  await click(b, 'סגירה');
   await nav('משחקי תפקידים');
   await side.getByLabel('תפקיד בסצנה 1').fill('מורה');
   await side.getByLabel('תפקיד בסצנה 2').fill('תלמיד');

@@ -80,7 +80,7 @@ article[data-state="3"] b{background:#e5edfd;color:#224e81}
 ''' + f'''
 <body><header><div><div><strong lang="en" dir="ltr">Dramatherapy</strong><span>{scope} · {date}</span></div>
 <h1>דרישות ובדיקות למפגש</h1>
-<p>סעיפים 001-180 שומרים על המספור המקורי. מ־181 מופיעות תוספות לממשק המטפלת, לבימוי וליצירה. הספירה כוללת גם הצעות ובדיקות קבלה.</p></div></header>
+<p>סעיפים 001-180 שומרים על המספור המקורי. סעיפים 181-219 עוסקים בממשק המטפלת ובבימוי. סעיפים 220-249 תואמים לגלריית הילד. הספירה כוללת גם הצעות ובדיקות קבלה.</p></div></header>
 <main><nav aria-label="סינון לפי מצב"><button data-state="" aria-pressed="true"><strong>{len(rows)}</strong>הכול</button>{cards}</nav>
 <div class="search">
 <label>חיפוש חופשי<input id="query" type="search" placeholder="מספר סעיף, נושא או מקור"></label>

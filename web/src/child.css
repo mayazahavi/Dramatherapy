@@ -1,0 +1,411 @@
+.dt-workspace.child-room {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  color: #382044;
+  background: #fffaf6;
+  --muted: #604c69;
+  --ink: #382044;
+  --edge: #d6c5e0;
+}
+.child-header,
+.child-cue,
+.child-heading,
+.child-wordmark,
+.child-connection,
+.child-dock,
+.child-colors,
+.child-arrows,
+.child-role {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.child-header {
+  background: #3d2050;
+  color: white;
+  padding: 8px clamp(14px, 3vw, 55px);
+  justify-content: space-between;
+  min-height: 58px;
+  position: relative;
+}
+.child-wordmark {
+  gap: 6px;
+  font-size: 1.23em;
+  letter-spacing: -0.035em;
+}
+.child-wordmark .mark {
+  width: 44px;
+  height: 36px;
+}
+.child-header h1 {
+  font-size: 1.05em;
+  font-weight: 500;
+  text-align: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.child-connection {
+  gap: 8px;
+  font-size: 0.88em;
+  white-space: nowrap;
+}
+.child-connection i {
+  border-radius: 50%;
+  width: 9px;
+  height: 9px;
+  background: #ffd6af;
+}
+.child-connection[data-live='true'] i {
+  background: #92e3ba;
+}
+.child-cue {
+  background: #fffaf6;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  min-height: 54px;
+  gap: 6px 15px;
+  z-index: 1;
+  box-shadow: 0 3px 9px #38204416;
+  max-height: 22dvh;
+  overflow: auto;
+}
+.child-cue strong {
+  font-size: 1.1em;
+  font-weight: 550;
+  text-align: center;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.child-room .child-cue .child-colors button {
+  padding: 0;
+  min-height: 32px;
+  width: 32px;
+  height: 32px;
+  border: 2px solid white;
+  box-shadow: 0 0 0 1px #8b7c96;
+}
+.child-room .child-cue .child-colors button[aria-pressed='true'] {
+  outline: 3px solid #382044;
+}
+.child-phase {
+  font-size: 0.94em;
+  color: #705377;
+  border-inline-end: 1px solid #cfbcd4;
+  padding-inline-end: 15px;
+}
+.child-room .child-cue button {
+  min-height: 38px;
+  padding: 6px 16px;
+  border-radius: 28px;
+  color: #542572;
+  border: 1px solid #d2b6e0;
+  background: #f5eaf8;
+  font-size: 0.95em;
+  overflow-wrap: anywhere;
+}
+.child-room .child-cue :is(button.primary, button[data-pending='true']),
+.child-room .dt-detail button[aria-pressed='true'] {
+  color: white;
+  background: #673580;
+  border-color: #673580;
+}
+.child-room .child-cue button:hover {
+  background: #e4c8ef;
+  color: #382044;
+}
+.child-space {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: row-reverse;
+  position: relative;
+}
+.child-room .dt-stage {
+  overflow: hidden;
+  min-height: 0;
+}
+.child-room .shared-studio.theater {
+  min-height: 0;
+}
+.child-room .dt-side {
+  position: relative;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  background: #fbf7fd;
+  box-shadow: none;
+  border-radius: 0;
+  border-inline-end: 1px solid #dbcce1;
+  width: auto;
+  flex: 0 0 clamp(312px, 26vw, 390px);
+  min-width: 0;
+  outline: none;
+}
+.child-heading {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+  padding: 9px 16px;
+  justify-content: space-between;
+  background: #f5edf8;
+  border-bottom: 1px solid #e5d8ec;
+}
+.child-heading h2 {
+  font-size: 1.2em;
+}
+.child-heading button {
+  width: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.child-room .dt-detail {
+  padding: 15px 18px 24px;
+}
+.child-room .dt-detail > p,
+.child-room small,
+.child-room .dt-detail p {
+  color: #604c69;
+}
+.child-room .dt-detail button:not(.creation-color, .child-colors button) {
+  min-height: 42px;
+}
+.child-role {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-inline-start: 4px solid #d27c50;
+  padding: 6px 12px;
+  background: #fff1e6;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.child-toolgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.child-toolgrid button {
+  padding: 9px;
+  min-width: 0;
+}
+.child-toolgrid button:only-child {
+  grid-column: 1/-1;
+}
+.child-colors,
+.child-arrows {
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  padding-block: 6px;
+}
+.child-room .child-colors button {
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px #b89dc7;
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+}
+.child-room .child-colors button[aria-pressed='true'] {
+  outline: 3px solid #382044;
+}
+.child-arrows button {
+  width: 50px;
+  font-size: 1.3em;
+}
+.child-footer {
+  box-shadow: 0 -4px 18px #391e4412;
+  position: relative;
+  z-index: 7;
+  background: #fffcfa;
+  text-align: center;
+}
+.child-footer [role='alert'] {
+  color: #9e263c;
+  font-size: 0.9em;
+  padding: 3px;
+}
+.child-dock {
+  justify-content: center;
+  gap: clamp(6px, 1.35vw, 22px);
+  padding: 9px 12px max(9px, env(safe-area-inset-bottom));
+}
+.child-room .child-dock button {
+  border: 1px solid transparent;
+  color: #472657;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 62px;
+  min-width: 78px;
+  font-size: 0.87em;
+  border-radius: 16px;
+  font-weight: 500;
+  padding: 5px 12px;
+  background: none;
+}
+.child-room .child-dock .icon {
+  width: 24px;
+  height: 24px;
+}
+.child-room .child-dock button:is([aria-expanded='true'], [aria-pressed='true']) {
+  background: #673580;
+  color: white;
+}
+.child-room .child-dock button:hover:not(:disabled) {
+  background: #ede4f5;
+  color: #382044;
+}
+.child-room .child-dock button:disabled {
+  opacity: 1;
+  color: #72677a;
+  background: #f4eff5;
+}
+.child-room .child-dock .child-exit,
+.child-room .child-exit {
+  background: #ffebe6;
+  color: #962f3f;
+}
+.child-room .child-pause {
+  position: relative;
+  grid-row: 2/-1;
+  background:
+    linear-gradient(#38204466, #38204466),
+    url('./assets/lounge.webp') center/cover;
+}
+.child-room .child-pause .icon {
+  display: inline-block;
+}
+.child-pause button {
+  margin-inline: 4px;
+}
+.child-room[data-large='true'] {
+  font-size: 19px;
+}
+.child-room[data-large='true'] .dt-side {
+  font-size: 1.15em;
+}
+@media (max-width: 850px) {
+  .child-header {
+    min-height: 48px;
+    padding: 6px 14px;
+  }
+  .child-wordmark span {
+    display: none;
+  }
+  .child-header h1 {
+    font-size: 0.96em;
+  }
+  .child-connection {
+    font-size: 0.77em;
+  }
+  .child-cue {
+    font-size: 0.87em;
+    gap: 5px 10px;
+    padding: 6px 8px;
+    min-height: 42px;
+  }
+  .child-cue .child-phase {
+    display: none;
+  }
+  .child-room .child-cue button {
+    padding: 5px 11px;
+    min-height: 35px;
+  }
+  .child-dock {
+    gap: 4px;
+    padding: 6px;
+  }
+  .child-room .child-dock button {
+    min-width: 0;
+    flex: 1;
+    font-size: 12px;
+    padding: 4px 2px;
+    min-height: 55px;
+    border-radius: 12px;
+  }
+  .child-room .child-dock .icon {
+    width: 21px;
+    height: 21px;
+  }
+  .child-room .dt-side {
+    flex-basis: min(43vw, 330px);
+  }
+}
+@media (max-width: 690px) and (orientation: portrait) {
+  .child-space {
+    flex-direction: column;
+  }
+  .child-room .dt-side {
+    flex: 0 1 45%;
+    min-height: 0;
+    border-top: 1px solid #d5c4db;
+    border-inline: 0;
+  }
+  .child-room .dt-stage {
+    flex: 1 1 55%;
+  }
+  .child-heading {
+    padding: 3px 14px;
+  }
+  .child-heading h2 {
+    font-size: 1em;
+  }
+  .child-room .dt-detail {
+    padding: 9px 13px 20px;
+  }
+  .child-dock {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(55px, 1fr));
+    gap: 3px;
+    padding: 5px 4px max(5px, env(safe-area-inset-bottom));
+  }
+  .child-room .child-dock button {
+    font-size: 11.5px;
+    line-height: 1.14;
+    min-height: 54px;
+    gap: 3px;
+    align-self: stretch;
+  }
+  .child-dock:has(button:nth-child(7)) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 365px) {
+  .child-dock {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .child-room .child-dock button {
+    min-height: 48px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .child-header {
+    min-height: 34px;
+    padding-block: 3px;
+  }
+  .child-header .mark {
+    height: 27px;
+  }
+  .child-cue {
+    min-height: 32px;
+    padding: 3px;
+  }
+  .child-room .child-cue button {
+    min-height: 31px;
+    padding: 3px 8px;
+  }
+  .child-dock {
+    padding: 3px;
+  }
+  .child-room .child-dock button {
+    min-height: 39px;
+    flex-direction: row;
+    padding: 4px;
+    font-size: 12px;
+  }
+  .child-room .child-dock .icon {
+    width: 18px;
+    height: 18px;
+  }
+}

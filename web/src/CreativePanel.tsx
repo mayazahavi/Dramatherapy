@@ -1,4 +1,13 @@
-import { useEffect, useState, useRef, type PointerEvent, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+  type PointerEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
+import { createPortal } from 'react-dom'
 import { PropArt, ChairArt, catalog, Ink, type Kind } from './CreativeArt'
 import type { Scene, Snapshot, useRoom } from './room'
 import { can, direct, directs, type DrawStroke, type Prop } from './director'
@@ -8,7 +17,7 @@ type Send = ReturnType<typeof useRoom>['command']
 type Panel = { room: Snapshot; send: Send }
 type Section = 'props' | 'drawing' | 'background' | 'chair'
 const colors = ['#743eb2', '#c33f76', '#ea7748', '#edb43b', '#428669', '#2974b4', '#352a4b']
-const scenes = { studio: 'חדר ניטרלי', garden: 'פארק', classroom: 'כיתה' }
+const scenes = { studio: 'חדר ניטרלי', garden: 'פארק', classroom: 'כיתה', home: 'בית' }
 const labels = {
   props: 'אביזרים ותחפושות',
   drawing: 'ציור חופשי',
@@ -30,7 +39,7 @@ const choices = (room: Snapshot, key: 'props' | 'draw' = 'props') =>
       p.online &&
       !p.isHost &&
       (room.isHost || room.selfId === p.id || directs(room.director, room.selfId, p.id, key)) &&
-      (p.stage ||
+      ((!room.director.cast.length && p.stage) ||
         room.director.cast.some((a) => a.id === p.id) ||
         (room.director.double?.id === p.id &&
           room.director.double.approved &&
@@ -43,6 +52,7 @@ function Palette({ color, onColor }: { color: string; onColor: (value: string) =
       {colors.map((v, i) => (
         <button
           key={v}
+          className="creation-color"
           aria-label={['סגול כהה', 'ורוד', 'כתום', 'צהוב', 'ירוק יער', 'כחול כהה', 'סגול שחור'][i]}
           aria-pressed={v === color}
           style={{ background: v }}
@@ -88,6 +98,7 @@ function Target({
         {choices(room, purpose).map((q) => (
           <option key={q.id} value={q.id}>
             {q.name}
+            {q.id === room.selfId && ' (אני)'}
             {q.role ? ' · ' + q.role : ''}
           </option>
         ))}
@@ -115,7 +126,8 @@ function spaceOnStage(room: Snapshot, chair = false) {
 function updateXY(kind: Kind, target: string, room: Snapshot): { x: number; y: number } {
   if (!target) return spaceOnStage(room)
   if (['crown', 'hat'].includes(kind)) return { x: 50, y: 5 }
-  if (['wand', 'balloon', 'star'].includes(kind)) return { x: 83, y: 40 }
+  if (kind === 'scarf') return { x: 50, y: 0 }
+  if (['wand', 'balloon', 'star', 'flower'].includes(kind)) return { x: 83, y: 40 }
   return { x: 50, y: 48 }
 }
 function Nudge({ item, send }: { item: { x: number; y: number; id?: string }; send: Send }) {
@@ -206,7 +218,9 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
   return (
     <>
       <div className="creation-catalog" role="group" aria-label="ארגז האביזרים">
-        {(['cloth', 'crown', 'hat', 'wand', 'balloon', 'ball'] as const).map((k) => (
+        {(
+          ['cloth', 'crown', 'hat', 'wand', 'balloon', 'ball', 'star', 'scarf', 'flower'] as const
+        ).map((k) => (
           <button key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
             <PropArt
               kind={k}
@@ -221,6 +235,9 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
                         balloon: '#e86087',
                         cloth: '#418b90',
                         ball: '#dc6c44',
+                        star: '#ffbf52',
+                        scarf: '#3f9da9',
+                        flower: '#e56488',
                       } as Record<string, string>
                     )[k]
               }
@@ -320,16 +337,30 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
     </>
   )
 }
+function DrawingSurface({ roomId, children }: { roomId?: string; children: ReactNode }) {
+  const [surface, setSurface] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (!roomId) return
+    const node = Array.from(document.querySelectorAll<HTMLElement>('[data-paint-room]')).find(
+      (el) => el.dataset.paintRoom === roomId,
+    )
+    setSurface(node || null)
+  }, [roomId])
+  if (!roomId) return children
+  return surface ? createPortal(children, surface) : null
+}
 function Sketch({
   room,
   send,
   target,
   saved,
+  close,
 }: {
   room: Snapshot
   send: Send
   target: string
   saved: DrawStroke[]
+  close?: () => void
 }) {
   const [past, setPast] = useState<DrawStroke[][]>([]),
     [future, setFuture] = useState<DrawStroke[][]>([]),
@@ -490,46 +521,50 @@ function Sketch({
           onChange={(e) => setWidth(+e.target.value)}
         />
       </label>
-      <div
-        aria-label="משטח יצירה"
-        aria-description="הזיזו את הסמן בחצים. לחצו על רווח להתחלה ולסיום ועל Escape לביטול."
-        role="group"
-        tabIndex={0}
-        onKeyDown={keyboard}
-        onBlur={() => {
-          if (pen.current?.id === -1) abort()
-        }}
-        className={'creation-pad ' + (target ? 'body-pad' : '')}
-        onPointerDown={start}
-        onPointerMove={add}
-        onPointerUp={finish}
-        onPointerCancel={abort}
-        onLostPointerCapture={abort}
-      >
-        {target && (
-          <svg viewBox="0 0 100 110" className="body-guide" aria-hidden="true">
-            <path
-              d="M50 0V58M16 42L50 16 84 42M24 104 50 58 76 104"
-              stroke="#b4a2c9"
-              fill="none"
-              strokeWidth="5"
-              strokeLinecap="round"
-            />
-          </svg>
-        )}
-        <Ink strokes={draft ? [...strokes, draft] : strokes} body={!!target} />
-        <span
-          className="ink-cursor"
-          style={{ left: cursor[0] + '%', top: cursor[1] + '%', background: color }}
-        />
-      </div>
+      <DrawingSurface roomId={close ? room.roomId : undefined}>
+        <div
+          aria-label="משטח יצירה"
+          aria-description="הזיזו את הסמן בחצים. לחצו על רווח להתחלה ולסיום ועל Escape לביטול."
+          role="group"
+          tabIndex={0}
+          onKeyDown={keyboard}
+          onBlur={() => {
+            if (pen.current?.id === -1) abort()
+          }}
+          className={'creation-pad ' + (target ? 'body-pad' : close ? 'direct-stage-pad' : '')}
+          onPointerDown={start}
+          onPointerMove={add}
+          onPointerUp={finish}
+          onPointerCancel={abort}
+          onLostPointerCapture={abort}
+        >
+          {target && (
+            <svg viewBox="0 0 100 110" className="body-guide" aria-hidden="true">
+              <path
+                d="M50 0V58M16 42L50 16 84 42M24 104 50 58 76 104"
+                stroke="#b4a2c9"
+                fill="none"
+                strokeWidth="5"
+                strokeLinecap="round"
+              />
+            </svg>
+          )}
+          <Ink strokes={draft ? [...strokes, draft] : strokes} body={!!target} />
+          <span
+            className="ink-cursor"
+            style={{ left: cursor[0] + '%', top: cursor[1] + '%', background: color }}
+          />
+        </div>
+      </DrawingSurface>
       <small className="ink-hint">הזזה בחצים, רווח להתחלה ולסיום, Escape לביטול.</small>
-      <small>
+      <small className={full ? 'pad-full' : 'pad-note'}>
         {full
           ? 'המשטח מלא. אפשר לבטל פעולה או לנקות את הציור.'
           : target
             ? 'הציור יוצמד לגוף בלבד. הפנים נשארות גלויות.'
-            : 'הציור יופיע מאחורי הדמויות באזור הבמה.'}
+            : close
+              ? 'מציירים ישירות על הבמה. רק בסיום הציור יופיע לכולם.'
+              : 'הציור יופיע מאחורי הדמויות באזור הבמה.'}
       </small>
       <div className="creation-row">
         <button disabled={!past.length} onClick={undo}>
@@ -542,29 +577,34 @@ function Sketch({
           ניקוי
         </button>
       </div>
-      <button
-        className="creation-apply"
-        onClick={async () => {
-          if (await send(direct('drawing', { target, strokes }))) {
+      <div className="creation-actions">
+        <button
+          className="creation-apply"
+          disabled={!!draft}
+          onClick={async () => {
+            if (await send(direct('drawing', { target, strokes }))) {
+              setPast([])
+              setFuture([])
+              setNotice('הציור עודכן אצל כל המשתתפים.')
+              close?.()
+            }
+          }}
+        >
+          {target ? 'החלה על הדמות' : close ? 'התפאורה מוכנה' : 'החלה על הבמה'}
+        </button>
+        <button
+          onClick={() => {
+            abort()
+            setStrokes(saved)
             setPast([])
             setFuture([])
-            setNotice('הציור עודכן אצל כל המשתתפים.')
-          }
-        }}
-      >
-        {target ? 'החלה על הדמות' : 'החלה על הבמה'}
-      </button>
-      <button
-        onClick={() => {
-          abort()
-          setStrokes(saved)
-          setPast([])
-          setFuture([])
-          setNotice('השינויים שלא הוחלו בוטלו.')
-        }}
-      >
-        ביטול
-      </button>
+            setNotice('השינויים שלא הוחלו בוטלו.')
+            close?.()
+          }}
+        >
+          ביטול
+        </button>
+      </div>
       {notice && <small role="status">{notice}</small>}
     </>
   )
@@ -590,63 +630,81 @@ function DrawEditor({ room, send }: Panel) {
     </>
   )
 }
-function Background({ room, send }: Panel) {
-  const [scene, setScene] = useState<Scene>(room.scene),
-    [paint, setPaint] = useState(false)
+function Background({
+  room,
+  send,
+  paint,
+  setPaint,
+}: Panel & { paint: boolean; setPaint: (v: boolean) => void }) {
+  const [scene, setScene] = useState<Scene>(room.scene)
+  const mayChoose =
+    room.isHost ||
+    !room.director.cast.length ||
+    room.director.cast.some((p) => p.id === room.selfId) ||
+    room.people.some((p) => p.id === room.selfId && p.stage)
   const mayPaint =
     room.isHost ||
     (can(room.director, room.selfId, 'draw') && can(room.director, room.selfId, 'background'))
   useEffect(() => {
     setScene(room.scene)
   }, [room.scene])
+  if (mayPaint && paint)
+    return (
+      <Sketch
+        target=""
+        room={room}
+        send={send}
+        close={() => setPaint(false)}
+        saved={room.director.drawings.find((q) => !q.target)?.strokes || []}
+      />
+    )
   return (
     <>
-      <div
-        className={'creation-preview scenery-' + scene}
-        role="img"
-        aria-label={'תצוגה מקדימה של ' + scenes[scene]}
-      />
-      <div className="creation-toolbar creation-scenes">
-        {(Object.keys(scenes) as Scene[]).map((k) => (
-          <button key={k} aria-pressed={scene === k} onClick={() => setScene(k)}>
-            <span aria-hidden="true" className={'scene-sample scenery-' + k} />
-            {scenes[k]}
-          </button>
-        ))}
-      </div>
-      <small role="status">
-        {room.scene === scene
-          ? 'הרקע הנוכחי הוא ' + scenes[scene]
-          : 'תצוגה מקדימה בלבד. הרקע יתחלף לאחר ההחלה.'}
-      </small>
-      <button className="creation-apply" onClick={() => void send({ op: 'scene', value: scene })}>
-        החלת הרקע
-      </button>
-      <div className="creation-row">
-        <button
-          onClick={() => {
-            setPaint(false)
-            setScene(room.scene)
-          }}
-        >
-          ביטול
-        </button>
-        <button onClick={() => void send({ op: 'scene', value: 'studio' })}>איפוס רקע</button>
-      </div>
-      {mayPaint && (
+      {mayChoose ? (
         <>
-          <button aria-expanded={paint} onClick={() => setPaint(!paint)}>
-            {paint ? 'סגירת משטח הציור' : 'יצירת רקע'}
+          <div
+            className={'creation-preview scenery-' + scene}
+            role="img"
+            aria-label={'תצוגה מקדימה של ' + scenes[scene]}
+          />
+          <div className="creation-toolbar creation-scenes">
+            {(Object.keys(scenes) as Scene[]).map((k) => (
+              <button key={k} aria-pressed={scene === k} onClick={() => setScene(k)}>
+                <span aria-hidden="true" className={'scene-sample scenery-' + k} />
+                {scenes[k]}
+              </button>
+            ))}
+          </div>
+          <small role="status">
+            {room.scene === scene
+              ? 'הרקע הנוכחי הוא ' + scenes[scene]
+              : 'תצוגה מקדימה בלבד. הרקע יתחלף לאחר ההחלה.'}
+          </small>
+          <button
+            className="creation-apply"
+            onClick={() => void send({ op: 'scene', value: scene })}
+          >
+            החלת הרקע
           </button>
-          {paint && (
-            <Sketch
-              target=""
-              room={room}
-              send={send}
-              saved={room.director.drawings.find((q) => !q.target)?.strokes || []}
-            />
-          )}
+          <div className="creation-row">
+            <button
+              onClick={() => {
+                setPaint(false)
+                setScene(room.scene)
+              }}
+            >
+              ביטול
+            </button>
+            <button onClick={() => void send({ op: 'scene', value: 'studio' })}>איפוס רקע</button>
+          </div>
         </>
+      ) : (
+        <p>בחירת רקע מוכן זמינה לשחקנים שעל הבמה.</p>
+      )}
+      {mayPaint && (
+        <button className="creation-paint" onClick={() => setPaint(true)}>
+          יצירת רקע
+        </button>
       )}
     </>
   )
@@ -654,6 +712,14 @@ function Background({ room, send }: Panel) {
 function ChairPanel({ room, send }: Panel) {
   const chair = room.director.chair
   const [name, setName] = useState(chair.name)
+  const [actor, setActor] = useState(chair.actor || '')
+  const actors = room.people.filter(
+    (p) => p.online && !p.isHost && (p.stage || room.director.cast.some((q) => q.id === p.id)),
+  )
+  const actorId = actors.some((p) => p.id === actor) ? actor : ''
+  useEffect(() => {
+    setActor(chair.actor || '')
+  }, [chair.actor])
   useEffect(() => {
     setName(chair.name)
   }, [chair.name])
@@ -662,6 +728,23 @@ function ChairPanel({ room, send }: Panel) {
       <div className="creation-chair">
         <ChairArt />
       </div>
+      {!!actors.length && (
+        <label>
+          מי עובד מול הכיסא?
+          <select
+            aria-label="מי עובד מול הכיסא?"
+            value={actorId}
+            onChange={(e) => setActor(e.target.value)}
+          >
+            <option value="">ללא משתתף נבחר</option>
+            {actors.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         מי יושב בכיסא?
         <input
@@ -677,6 +760,7 @@ function ChairPanel({ room, send }: Panel) {
           void send(
             direct('chair', {
               visible: true,
+              actor: actorId,
               name,
               ...(!chair.visible && spaceOnStage(room, true)),
             }),
@@ -710,11 +794,24 @@ export function CreativePanel({
   section: Section
 }) {
   const d = room.director
+  const [paint, setPaint] = useState(false)
+  const paintingAllowed =
+    section === 'background' &&
+    d?.stageOpen &&
+    room.status === 'active' &&
+    !d.activityPaused &&
+    (room.isHost || (can(d, room.selfId, 'draw') && can(d, room.selfId, 'background')))
+  useEffect(() => {
+    if (!paintingAllowed) setPaint(false)
+  }, [paintingAllowed])
   if (!d) return null
   const key = section === 'drawing' ? 'draw' : section
   const allowed = room.isHost || (key !== 'chair' && can(d, room.selfId, key))
   return (
-    <section className="creative-panel" aria-label={labels[section]}>
+    <section
+      className={'creative-panel' + (paint && paintingAllowed ? ' is-painting' : '')}
+      aria-label={labels[section]}
+    >
       {!room.isHost && <h3>{labels[section]}</h3>}
       {!allowed ? (
         <p>הכלי זמין באישור המנחה.</p>
@@ -737,7 +834,7 @@ export function CreativePanel({
       ) : section === 'chair' ? (
         <ChairPanel room={room} send={send} />
       ) : section === 'background' ? (
-        <Background room={room} send={send} />
+        <Background room={room} send={send} paint={paint} setPaint={setPaint} />
       ) : (
         <DrawEditor room={room} send={send} />
       )}

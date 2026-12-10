@@ -125,7 +125,7 @@ export function Menu({ r, go, end, canEnd }: Panels & { end: () => void; canEnd:
   );
 }
 type Media = ReturnType<typeof useStageMedia>;
-function Devices({ media }: { media: Media }) {
+export function Devices({ media }: { media: Media }) {
   const [list, update] = useState<MediaDeviceInfo[]>([]),
     [choices, set] = useState(readDeviceChoice);
   useEffect(() => {
@@ -211,6 +211,10 @@ export function Detail(
           ))}
           {!r.waiting.length &&
             !d.activityPaused &&
+            !d.hands?.length &&
+            !d.sceneReady &&
+            !d.skipId &&
+            !d.chairRequest &&
             !d.roleInvites?.length &&
             !d.swap &&
             !(d.double && !(d.double.approved && d.double.accepted)) &&
@@ -286,6 +290,7 @@ export function Detail(
               ניקוי הציור המשותף
             </button>
           )}
+          {k === 'chair' && d.chairRequest && <Requests r={r} send={send} />}
           <CreativePanel room={r} send={send} section={k} />
         </>
       );

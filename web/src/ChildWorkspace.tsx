@@ -1,0 +1,634 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { RoomAudio, VideoFace, useStageMedia } from '@stage/media/react';
+import { Icon, Mark } from './Art';
+import { Glyph } from './Glyph';
+import { palette } from './Workshop';
+import { Stage } from './StudioStage';
+import { getName, labels, Modal, type Base, type Session } from './RoomKit';
+import { Devices } from './MeetingMenu';
+import { PersonalTools, RoleTools } from './ParticipantTools';
+import { childActions } from './childActions';
+import { can, direct } from './director';
+import { readDeviceChoice } from './devices';
+import { lostMedia, notifyMedia, type Snapshot } from './room';
+import './therapist.css';
+import './child.css';
+
+const shades = [
+  ['#cf4267', 'ורוד'],
+  ['#e77735', 'כתום'],
+  ['#efbc27', 'צהוב'],
+  ['#269276', 'ירוק'],
+  ['#296eba', 'כחול'],
+  ['#814aac', 'סגול'],
+];
+const titles = {
+  role: 'השתתפות',
+  move: 'תנועה',
+  tools: 'הכלים שלי',
+  settings: 'הגדרות',
+  help: 'עזרה',
+  color: 'בחירת צבע',
+  object: 'החפץ שלי',
+};
+type Panel = keyof typeof titles;
+function Colors({ value, choose }: { value: string; choose: (v: string) => void }) {
+  return (
+    <div className="child-colors">
+      {shades.map(([hex, n]) => (
+        <button
+          key={hex}
+          aria-pressed={hex === value}
+          aria-label={n}
+          style={{ backgroundColor: hex }}
+          onClick={() => choose(hex)}
+        />
+      ))}
+    </div>
+  );
+}
+function ObjectTools({ r, send }: Base) {
+  const look = r.director.objectLook;
+  const change = (v: Partial<typeof look>) => send(direct('objectLook', { ...look, ...v }));
+  return (
+    <>
+      <h3>איזו צורה תהיה לחפץ?</h3>
+      <div className="child-toolgrid">
+        {Object.entries({ ball: 'כדור', heart: 'לב', star: 'כוכב', cube: 'קובייה' }).map(
+          ([shape, title]) => (
+            <button
+              key={shape}
+              aria-pressed={shape === look.shape}
+              onClick={() => change({ shape: shape as typeof look.shape })}
+            >
+              {title}
+            </button>
+          ),
+        )}
+      </div>
+      <h3>צבע</h3>
+      <Colors value={look.color} choose={(color) => change({ color })} />
+      <h3>גודל</h3>
+      <div className="dt-row">
+        {([0.75, 1, 1.25] as const).map((size, i) => (
+          <button key={size} aria-pressed={look.size === size} onClick={() => change({ size })}>
+            {['קטן', 'רגיל', 'גדול'][i]}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+function Movement({
+  r,
+  send,
+  layout,
+}: Base & { layout: { current: Record<string, [number, number]> } }) {
+  const d = r.director,
+    id = r.selfId,
+    me = r.people.find((p) => p.id === id)!;
+  function nudge(dx: number, dy: number) {
+    const [x, y] = layout.current[id] || d.positions[id] || [50, 50];
+    const within = (v: number) => Math.max(0, Math.min(100, v));
+    void send(direct('position', { id, x: within(x + dx), y: within(y + dy) }));
+  }
+  return (
+    <>
+      {!d.stageOpen && (!d.centerId || d.centerId === id) && (
+        <button
+          className="primary"
+          onClick={() => send(direct('center', { id: d.centerId === id ? '' : id }))}
+        >
+          {d.centerId === id ? 'חזרה למקום שלי' : 'מעבר למרכז המעגל'}
+        </button>
+      )}
+      {d.stageOpen &&
+        !r.exercise &&
+        !me.stage &&
+        can(d, id, 'role') &&
+        r.people.filter((p) => p.stage).length < 2 && (
+          <button onClick={() => send({ op: 'stage', id })}>עלייה לבמה</button>
+        )}
+      {d.movement === 'free' && (
+        <>
+          <p>אפשר לגרור את הדמות שלך או להזיז אותה בעזרת החצים.</p>
+          <div className="child-arrows" dir="ltr">
+            {(
+              [
+                ['שמאלה', '←', -5, 0],
+                ['למעלה', '↑', 0, -5],
+                ['למטה', '↓', 0, 5],
+                ['ימינה', '→', 5, 0],
+              ] as const
+            ).map(([name, symbol, x, y]) => (
+              <button key={name} aria-label={name} onClick={() => nudge(x, y)}>
+                {symbol}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+const warmupNames = {
+  ball: 'משחק כדור',
+  object: 'חפץ דמיוני',
+  theatre: 'תרגיל תיאטרון',
+  motion: 'תנועה והבעות',
+};
+function cue(r: Snapshot) {
+  const { director: d, selfId: id } = r,
+    a = childActions(r);
+  if (!a.play) return 'הפעילות בהפסקה קצרה';
+  if (a.round)
+    return d.turn
+      ? d.turn === id
+        ? 'עכשיו תורך לשתף'
+        : 'עכשיו התור של ' + getName(r, d.turn)
+      : 'אפשר לשתף כשרוצים';
+  if (a.passing) {
+    const what = d.warmup === 'ball' ? 'הכדור' : 'החפץ';
+    if (!d.turn) return 'עוד רגע מתחילים';
+    if (d.turn !== id) return what + ' אצל ' + getName(r, d.turn);
+    return what + ' אצלך' + (a.pass ? '! למי למסור?' : '');
+  }
+  if (d.phase === 'warmup') return d.instruction || 'אפשר להצטרף לתרגיל עם הקבוצה';
+  if (a.shadow) return 'בתפקיד הכפיל לצד ' + getName(r, d.double!.target);
+  if (a.actor) return 'בתפקיד ' + a.actor.role;
+  if (d.stageOpen) return 'צופים יחד בסצנה';
+  return d.centerId === id ? 'עכשיו במרכז המעגל' : 'כולנו במעגל';
+}
+function useNotice(r: Snapshot) {
+  const prev = useRef(r),
+    [note, set] = useState('');
+  useEffect(() => {
+    const last = prev.current,
+      before = last.director,
+      d = r.director,
+      a = childActions(r),
+      b = childActions(last);
+    prev.current = r;
+    const text =
+      d.phase !== before.phase
+        ? d.phase === 'open'
+          ? 'חוזרים למעגל'
+          : ''
+        : a.actor?.role !== b.actor?.role && a.actor
+          ? before.swap && !d.swap
+            ? 'התפקידים התחלפו'
+            : 'התפקיד שלך הוא ' + a.actor.role
+          : before.swap && !d.swap && [before.swap.from, before.swap.to].includes(r.selfId)
+            ? 'הבקשה נסגרה. התפקיד נשאר כמו שהיה'
+            : a.shadow && !b.shadow
+              ? 'אפשר להצטרף לבמה'
+              : a.draw && !b.draw
+                ? 'אפשר להתחיל לצייר'
+                : a.play && b.play && a.move !== b.move
+                  ? a.move
+                    ? 'עכשיו אפשר לזוז במרחב'
+                    : 'כרגע נשארים במקום'
+                  : '';
+    if (d.lead !== before.lead || !a.play) set('');
+    else if (text || d.phase !== before.phase || a.actor?.role !== b.actor?.role) set(text);
+  }, [r]);
+  useEffect(() => {
+    if (note) {
+      const t = setTimeout(() => set(''), 3200);
+      return () => clearTimeout(t);
+    }
+  }, [note]);
+  return note;
+}
+export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
+  const d = r.director,
+    id = r.selfId,
+    send = s.command,
+    a = childActions(r);
+  const frozen = r.status !== 'active' || !s.online;
+  const media = useStageMedia(
+    s.ticket,
+    !frozen && r.started,
+    notifyMedia,
+    lostMedia,
+    readDeviceChoice(),
+  );
+  const connected = media.status === 'connected',
+    me = r.people.find((p) => p.id === id);
+  const [panel, setPanel] = useState<Panel | null>(null),
+    [leave, ask] = useState(false),
+    [large, scale] = useState(false),
+    [still, reduce] = useState(false);
+  const [recipient, pick] = useState('');
+  const layout = useRef<Record<string, [number, number]>>({}),
+    side = useRef<HTMLElement>(null);
+  const note = useNotice(r);
+  const pending = !!(
+    d.avRequest ||
+    d.roleInvites.some((q) => q.id === id && !q.accepted) ||
+    (d.swap?.to === id && !d.swap.accepted) ||
+    (d.double && d.lead === id && !d.double.accepted)
+  );
+  const roleLabel = pending
+    ? 'בקשה שממתינה לאישור שלך'
+    : a.directing
+      ? 'הסצנה שלי'
+      : a.actor
+        ? 'התפקיד שלי'
+        : a.double
+          ? 'הצטרפות ככפיל'
+          : a.shadow
+            ? 'כפיל פעיל'
+            : 'השתתפות';
+  const available: Record<Panel, boolean> = {
+    settings: true,
+    help: true,
+    move: a.move,
+    tools: a.pose || a.size || a.props || a.draw || a.background,
+    object: a.play && a.passing && d.turn === id && d.warmup === 'object' && can(d, id, 'warmup'),
+    color: a.round && a.play && d.expressionEnabled,
+    role:
+      a.active &&
+      !!(
+        pending ||
+        a.actor ||
+        a.double ||
+        d.double?.id === id ||
+        d.double?.target === id ||
+        d.roleInvites.some((q) => q.id === id) ||
+        r.workshop?.enabled ||
+        me?.stage
+      ),
+  };
+  const current = panel && available[panel] && !frozen ? panel : null;
+  const [pen, setPen] = useState(false),
+    [ink, setInk] = useState<string>(palette[0][0]);
+  const quick = a.draw && me?.stage && !frozen;
+  const drawing = quick && pen && !current;
+  const full = r.workshop.strokes.length >= 60;
+  useEffect(() => {
+    if (!quick || current) setPen(false);
+  }, [quick, current]);
+  const target = a.pass && d.passTargets.includes(recipient) ? recipient : '';
+  useEffect(() => {
+    if (!current) setPanel(null);
+    else {
+      side.current?.scrollTo(0, 0);
+      side.current?.focus({ preventScroll: true });
+    }
+  }, [current]);
+  useEffect(() => pick(''), [d.turn, d.warmup, a.pass]);
+  const hand = d.hands.includes(id);
+  function tab(key: Panel, icon: ReactNode, label = titles[key]) {
+    return (
+      available[key] && (
+        <button
+          aria-expanded={current === key}
+          aria-controls={current === key ? 'child-panel' : undefined}
+          onClick={() => setPanel(current === key ? null : key)}
+        >
+          {icon}
+          <span>{label}</span>
+        </button>
+      )
+    );
+  }
+  const exit = (
+    <button className="child-exit" aria-label="יציאה מהמפגש" onClick={() => ask(true)}>
+      <Icon name="exit" />
+      <span>יציאה</span>
+    </button>
+  );
+  return (
+    <main
+      className="dt-workspace child-room"
+      dir="rtl"
+      data-still={still}
+      data-large={large}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !leave && !e.defaultPrevented) {
+          setPanel(null);
+          setPen(false);
+        }
+      }}
+    >
+      <header className="child-header">
+        <div className="child-wordmark" dir="ltr">
+          <Mark />
+          <span>
+            <b>Drama</b>therapy
+          </span>
+        </div>
+        <h1>
+          <bdi>{d.title}</bdi>
+        </h1>
+        <span className="child-connection" data-live={!frozen}>
+          <i />
+          {!s.online
+            ? 'מתחברים מחדש'
+            : frozen
+              ? 'בהפסקה'
+              : r.seeded
+                ? 'בהדגמה'
+                : connected
+                  ? 'מחוברים לשיחה'
+                  : media.status === 'connecting'
+                    ? 'מתחברים לשיחה'
+                    : 'בחדר ללא וידאו'}
+        </span>
+      </header>
+      {frozen ? (
+        <section className="dt-frozen child-pause">
+          <div role="status">
+            <Icon name="pause" />
+            <h2>{s.online ? 'המפגש בהפסקה קצרה' : 'מנסים להתחבר מחדש'}</h2>
+            <p>
+              {!s.online
+                ? 'נחזור לחדר כשהחיבור יתחדש.'
+                : r.people.some((p) => p.supervising)
+                  ? 'השיחה והפעילות נעצרו לרגע. נמשיך יחד כשהמטפלת תחדש את המפגש.'
+                  : 'החיבור למטפלת נותק כרגע. השיחה והפעילות נעצרו עד שנוכל להמשיך יחד.'}
+            </p>
+            {!s.online && <button onClick={s.retry}>ניסיון חוזר</button>}
+            {exit}
+          </div>
+        </section>
+      ) : (
+        <>
+          <section className="child-cue" aria-label="הנחיה לפעילות">
+            {drawing ? (
+              <>
+                <strong role="status">
+                  {full ? 'אין מקום לקו נוסף. אפשר לבטל קו.' : 'כולם רואים כל קו מיד בסיום שלו'}
+                </strong>
+                <div className="child-colors">
+                  {palette.map(([hex, name]) => (
+                    <button
+                      key={hex}
+                      aria-label={name}
+                      aria-pressed={ink === hex}
+                      style={{ backgroundColor: hex }}
+                      onClick={() => setInk(hex)}
+                    />
+                  ))}
+                </div>
+                <button
+                  disabled={!r.workshop.strokes.some((x) => x.author === id)}
+                  onClick={() => send({ op: 'workshop', action: 'undoStroke', artist: id })}
+                >
+                  ביטול הקו שלי
+                </button>
+                <button className="primary" onClick={() => setPen(false)}>
+                  סיום ציור
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="child-phase">
+                  {d.phase === 'warmup'
+                    ? warmupNames[d.warmup]
+                    : d.phase === 'sharing'
+                      ? 'מעגל שיתוף'
+                      : labels[d.phase]}
+                </span>
+                <strong role="status" dir="auto">
+                  {note || cue(r)}
+                </strong>
+                {available.role && (
+                  <button
+                    className="child-invite"
+                    data-pending={pending}
+                    onClick={() => setPanel('role')}
+                  >
+                    <Glyph name={pending ? 'bell' : 'masks'} />
+                    {roleLabel}
+                  </button>
+                )}
+                {a.round && a.play && d.turn === id && (
+                  <button onClick={() => send(direct('skip', { value: d.skipId !== id }))}>
+                    {d.skipId === id ? 'ביטול הדילוג' : 'אני רוצה לדלג'}
+                  </button>
+                )}
+                {quick && (
+                  <button
+                    onClick={() => {
+                      setPanel(null);
+                      setPen(true);
+                    }}
+                  >
+                    עיפרון משותף
+                  </button>
+                )}
+                {available.color && <button onClick={() => setPanel('color')}>בחירת צבע</button>}
+                {available.object && <button onClick={() => setPanel('object')}>עיצוב החפץ</button>}
+                {target && (
+                  <>
+                    <button className="primary" onClick={() => send(direct('turn', { id: target }))}>
+                      {d.warmup === 'ball' ? 'מסירת הכדור' : 'העברת החפץ'} ל{getName(r, target)}
+                    </button>
+                    <button onClick={() => pick('')}>ביטול בחירה</button>
+                  </>
+                )}
+              </>
+            )}
+          </section>
+          <div className="child-space">
+            <section className="dt-stage" aria-label="מרחב המפגש">
+              <Stage
+                room={r}
+                send={send}
+                mediaRoom={media.room}
+                people={r.people}
+                scene={r.scene}
+                workshop={r.workshop}
+                drawing={
+                  drawing && !full
+                    ? {
+                        color: ink,
+                        commit: (points) =>
+                          void send({
+                            op: 'workshop',
+                            action: 'stroke',
+                            artist: id,
+                            color: ink,
+                            points,
+                          }),
+                      }
+                    : undefined
+                }
+                movement={{
+                  layout,
+                  host: false,
+                  selfId: id,
+                  commit: (who, [x, y]) => void send(direct('position', { id: who, x, y })),
+                }}
+                onChooseRecipient={a.pass ? pick : undefined}
+                recipientId={target}
+                video={(who) => (media.room ? <VideoFace room={media.room} identity={who} /> : null)}
+              />
+              {media.room && <RoomAudio room={media.room} />}
+            </section>
+            {current && (
+              <aside
+                id="child-panel"
+                ref={side}
+                tabIndex={-1}
+                className="dt-side"
+                aria-label={titles[current]}
+              >
+                <div className="child-heading">
+                  <h2>{current === 'role' && a.directing ? 'הסצנה שלי' : titles[current]}</h2>
+                  <button aria-label="סגירת החלונית" onClick={() => setPanel(null)}>
+                    <Icon name="close" />
+                  </button>
+                </div>
+                <div className="dt-stack dt-detail" key={current}>
+                  {current === 'role' && (
+                    <>
+                      {me?.stage && !a.actor && (
+                        <button onClick={() => send(direct('declineRole'))}>חזרה לקהל</button>
+                      )}
+                      <RoleTools
+                        r={r}
+                        send={send}
+                        connected={connected}
+                        camera={media.camera}
+                        microphone={media.microphone}
+                        toggleCamera={media.toggleCamera}
+                        toggleMicrophone={media.toggleMicrophone}
+                      />
+                    </>
+                  )}
+                  {current === 'move' && <Movement r={r} send={send} layout={layout} />}
+                  {current === 'tools' && <PersonalTools r={r} send={send} />}
+                  {current === 'object' && <ObjectTools r={r} send={send} />}
+                  {current === 'color' && (
+                    <>
+                      <p>איזה צבע מתאים לך עכשיו? רק צוות ההנחיה יראה מה בחרת.</p>
+                      <Colors
+                        value={d.expressions[id]}
+                        choose={(value) => send(direct('expression', { value }))}
+                      />
+                      {d.expressions[id] && (
+                        <button onClick={() => send(direct('expression', { value: '' }))}>
+                          הסרת הצבע
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {current === 'settings' && (
+                    <>
+                      <label className="dt-check">
+                        טקסט גדול
+                        <input
+                          type="checkbox"
+                          checked={large}
+                          onChange={(e) => scale(e.target.checked)}
+                        />
+                      </label>
+                      <label className="dt-check">
+                        פחות תנועה
+                        <input
+                          type="checkbox"
+                          checked={still}
+                          onChange={(e) => reduce(e.target.checked)}
+                        />
+                      </label>
+                      <button
+                        onClick={async () => {
+                          try {
+                            if (document.fullscreenElement) await document.exitFullscreen();
+                            else await document.documentElement.requestFullscreen();
+                          } catch {
+                            s.setError('אי אפשר לעבור למסך מלא בדפדפן הזה.');
+                          }
+                        }}
+                      >
+                        מסך מלא
+                      </button>
+                      {connected ? (
+                        <Devices media={media} />
+                      ) : (
+                        <p>
+                          {r.seeded
+                            ? 'בחדר ההדגמה אין שידור של קול או וידאו.'
+                            : 'בחירת ציוד תופיע אחרי החיבור לשיחה.'}
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {current === 'help' && (
+                    <>
+                      <h3>איפה אני?</h3>
+                      <p>ליד השם שלך כתוב ״אני״. אפשר לדבר עם הקבוצה כשהמיקרופון פתוח.</p>
+                      <h3>איך משתתפים?</h3>
+                      <p>
+                        {a.pass
+                          ? 'בוחרים למי למסור בלחיצה על הדמות במעגל, ואז מאשרים את המסירה.'
+                          : a.actor
+                            ? 'בתפקיד שלי אפשר לבקש הפסקה או לחזור לקהל. לא חייבים להסכים להצעות.'
+                            : a.double
+                              ? 'אפשר לצפות בסיפור או לבקש להצטרף ככפיל.'
+                              : 'המטפלת תלווה אותנו. בכל פעילות יופיעו הכפתורים שמתאימים לה.'}
+                      </p>
+                      <p>אפשר לצאת מהמפגש בכל רגע. אם רוצים לחזור, צריך לבקש שוב להיכנס.</p>
+                    </>
+                  )}
+                </div>
+              </aside>
+            )}
+          </div>
+          <footer className="child-footer">
+            {media.error && <div role="alert">{media.error}</div>}
+            {media.audioBlocked && <button onClick={media.startAudio}>הפעלת שמע</button>}
+            {me?.mediaLost && (
+              <button onClick={() => send({ op: 'recoverMedia' })}>חיבור מחדש לשיחה</button>
+            )}
+            <div className="child-dock" role="group" aria-label="הפעולות שלי">
+              <button
+                aria-label={media.microphone ? 'השתקת מיקרופון' : 'הפעלת מיקרופון'}
+                disabled={!connected}
+                aria-pressed={media.microphone}
+                onClick={media.toggleMicrophone}
+              >
+                <Icon name="mic" />
+                <span>{media.microphone ? 'השתקה' : 'מיקרופון'}</span>
+              </button>
+              <button
+                aria-label={media.camera ? 'כיבוי מצלמה' : 'הפעלת מצלמה'}
+                disabled={!connected}
+                aria-pressed={media.camera}
+                onClick={media.toggleCamera}
+              >
+                <Icon name="camera" />
+                <span>{media.camera ? 'כיבוי מצלמה' : 'מצלמה'}</span>
+              </button>
+              {a.active && d.handEnabled && (
+                <button aria-pressed={hand} onClick={() => send(direct('hand', { value: !hand }))}>
+                  <Icon name="hand" />
+                  <span>{hand ? 'הורדת יד' : 'הרמת יד'}</span>
+                </button>
+              )}
+              {tab('move', <Glyph name="move" />)}
+              {tab('tools', <Glyph name="kit" />)}
+              {tab('settings', <Glyph name="gear" />)}
+              {tab('help', <Icon name="guide" />)}
+              {exit}
+            </div>
+          </footer>
+        </>
+      )}
+      {leave && (
+        <Modal title="רוצה לצאת מהמפגש?" close={() => ask(false)}>
+          <p>הקבוצה תישאר בחדר. כדי לחזור צריך לבקש שוב להיכנס.</p>
+          <div className="dt-row">
+            <button onClick={() => ask(false)}>להישאר במפגש</button>
+            <button className="danger" disabled={s.busy} onClick={() => void s.exitChild()}>
+              יציאה
+            </button>
+          </div>
+        </Modal>
+      )}
+    </main>
+  );
+}

@@ -32,7 +32,7 @@ export type Room = {
   exercise: boolean
   members: Map<string, Persona>
   movement: boolean
-  scene: 'studio' | 'classroom' | 'garden'
+  scene: 'studio' | 'classroom' | 'garden' | 'home'
   swap: string | null
   manualPause: boolean
   lostAt: number | null
@@ -222,14 +222,47 @@ export class Rooms {
     this.returning(r, host)
     return this.bind(s, r, host)
   }
+  checkInvite(roomId: unknown): 'ready' | 'early' | 'ended' | 'invalid' {
+    const r = typeof roomId === 'string' && roomId.length === 36 ? this.rooms.get(roomId) : undefined
+    if (!r) return 'invalid'
+    const status = this.status(r)
+    if (status === 'ended') return 'ended'
+    return status === 'active' && !r.recovering ? 'ready' : 'early'
+  }
   join(s: string, roomId: unknown, name: string) {
     this.free(s)
+    if (this.checkInvite(roomId) !== 'ready') fail('המפגש אינו זמין להצטרפות כרגע')
     const r = this.live(roomId)
     for (const [id, p] of r.members) if (p.membership === 'removed' && !p.socket) r.members.delete(id)
     if (r.members.size >= 32) fail('החדר מלא')
     const p = this.make(name)
     r.members.set(p.id, p)
     return this.bind(s, r, p)
+  }
+  withdraw(roomId: unknown, credential: unknown) {
+    const r = this.live(roomId)
+    if (typeof credential !== 'string' || credential.length !== 43) return fail('הבקשה אינה בתוקף')
+    const p = [...r.members.values()].find(
+      (q) =>
+        !q.isHost &&
+        !q.simulated &&
+        !q.online &&
+        !q.socket &&
+        q.membership !== 'removed' &&
+        q.token === credential,
+    )
+    if (!p) return fail('הבקשה אינה בתוקף')
+    this.removeParticipant(r, p)
+    return r.id
+  }
+  private removeParticipant(r: Room, p: Persona) {
+    r.direction.lost(p)
+    if (p.stage && !r.direction.data.cast.length) this.resetCast(r)
+    p.membership = 'removed'
+    p.online = false
+    p.token = ''
+    p.stage = false
+    this.reconcileWorkshop(r)
   }
   resume(s: string, roomId: unknown, credential: unknown) {
     this.free(s)
@@ -333,7 +366,7 @@ export class Rooms {
     return {
       roomId: r.id,
       seeded: visible && r.seeded,
-      director: visible ? r.direction.view(p, this.now()) : undefined,
+      director: visible ? r.direction.view(r, p, this.now()) : undefined,
       hostInvite: visible && p.isHost ? r.hostInvite : undefined,
       mode: visible ? r.mode : 'group',
       started: visible && r.started,
@@ -384,17 +417,12 @@ export class Rooms {
       if (p.isHost) {
         this.disconnect(s)
       } else {
-        r.direction.lost(p)
-        if (p.stage && !r.direction.data.cast.length) this.resetCast(r)
-        p.membership = 'removed'
-        p.online = false
-        this.reconcileWorkshop(r)
-        p.token = ''
-        p.stage = false
+        this.removeParticipant(r, p)
       }
       return
     }
     if (p.membership !== 'admitted') fail('נדרש אישור מהמנחה')
+    if (!p.isHost && r.started && !this.hasSupervisor(r)) fail('ממתינים לחיבור של המנחה')
     if (op === 'end') {
       host()
       if (p.id !== r.host && !r.direction.data.canEnd) fail('רק המנחה הראשי יכול לסיים את המפגש')
@@ -414,13 +442,7 @@ export class Rooms {
         host()
         const q = typeof c.id === 'string' ? r.members.get(c.id) : undefined
         if (!q || q.isHost || q.membership !== 'admitted') return fail('לא ניתן להסיר את המשתתף')
-        r.direction.lost(q)
-        if (q.stage && !r.direction.data.cast.length) this.resetCast(r)
-        q.membership = 'removed'
-        q.token = ''
-        q.stage = false
-        q.online = false
-        this.reconcileWorkshop(r)
+        this.removeParticipant(r, q)
         return
       }
       const leavingStage = r.direction.data.stageOpen || r.direction.data.phase === 'stage'
@@ -501,7 +523,7 @@ export class Rooms {
       return
     }
     if (op === 'scene') {
-      if (c.value !== 'studio' && c.value !== 'classroom' && c.value !== 'garden')
+      if (c.value !== 'studio' && c.value !== 'classroom' && c.value !== 'garden' && c.value !== 'home')
         return fail('רקע לא מוכר')
       r.scene = c.value
       return

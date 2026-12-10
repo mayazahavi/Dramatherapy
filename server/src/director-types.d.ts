@@ -50,7 +50,18 @@ export type Director = {
   centerId: string
   movement: Movement
   question: string
+  hands: string[]
+  handEnabled: boolean
+  skipId: string
+  expressionEnabled: boolean
+  expressions: Record<string, string>
   object: string
+  objectLook: {
+    shape: 'auto' | 'ball' | 'star' | 'heart' | 'cube'
+    color: string
+    size: 0.75 | 1 | 1.25
+  }
+  passTargets: string[]
   turn: string
   warmup: Warmup
   instruction: string
@@ -59,12 +70,16 @@ export type Director = {
   poses: Record<string, string>
   lead: string
   leadDirecting: boolean
-  roleInvites: (Role & { ref: string })[]
+  roleInvites: (Role & { ref: string; approved: boolean; accepted: boolean })[]
+  sceneReady: boolean
   pausedBy: string[]
   artConsent: string[]
   cast: Role[]
   originalCast: Role[]
   activityPaused: boolean
+  // View-only availability flags. Pending request identities are private.
+  swapBusy?: boolean
+  doubleBusy?: boolean
   swap: { ref: string; from: string; to: string; approved: boolean; accepted: boolean } | null
   double: {
     ref: string
@@ -74,7 +89,8 @@ export type Director = {
     accepted: boolean
     body: boolean
   } | null
-  chair: { visible: boolean; name: string; x: number; y: number }
+  chair: { visible: boolean; name: string; x: number; y: number; actor: string }
+  chairRequest: { id: string; ref: string; kind: 'swap' | 'name' | 'return'; name: string } | null
   drawings: Drawing[]
   props: Prop[]
   positions: Record<string, [number, number]>

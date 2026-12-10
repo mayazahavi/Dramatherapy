@@ -1087,3 +1087,4 @@ dialog::backdrop {
     padding-inline: 5px;
   }
 }
+.shared-studio .backdrop.home,.creation-preview.home,.creation-scenes .home{background-image:url('./assets/study.webp')}

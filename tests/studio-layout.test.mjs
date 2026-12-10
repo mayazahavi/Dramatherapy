@@ -51,6 +51,16 @@ test('drag matches shared normalized position and refuses overlapping drops', ()
   const [x, y] = project([18, 40], box, 1000, 600)
   assert.deepEqual(unproject([x, y], box, 1000, 600), [18, 40])
 })
+test('the holder can resize the object, including on a narrow phone', () => {
+  for (const [w, h] of [
+    [360, 500],
+    [1030, 615],
+  ]) {
+    const people = check([w, h], 10, 0, false, '')
+    const size = (n) => handoffPoint(w, h, people, people[0], true, n).width
+    assert.equal(size(1.25) / size(0.75), 1.25 / 0.75)
+  }
+})
 test('passing a ball or an imaginary object never covers a participant or a label', () => {
   for (const [w, h] of [
     [360, 500],
@@ -60,19 +70,20 @@ test('passing a ball or an imaginary object never covers a participant or a labe
   ]) {
     for (let count = 1; count <= 10; count++) {
       const actors = check([w, h], count, 0, false, '')
-      for (const person of actors) {
-        const { x, y, width } = handoffPoint(w, h, actors, person, true)
-        assert.ok(
-          x >= width * 0.75 && x <= w - width * 0.75 && y >= width / 2 && y < h - width / 2 - 20,
-        )
-        for (const slot of actors) {
+      for (const person of actors)
+        for (const scale of [0.75, 1, 1.25]) {
+          const { x, y, width } = handoffPoint(w, h, actors, person, true, scale)
           assert.ok(
-            Math.abs(slot.x - x) >= (slot.w + width * 1.5) / 2 ||
-              Math.abs(slot.y - (y + 10)) >= (slot.h + width + 20) / 2,
-            JSON.stringify([w, h, person, slot, x, y, width]),
+            x >= width * 0.75 && x <= w - width * 0.75 && y >= width / 2 && y < h - width / 2 - 20,
           )
+          for (const slot of actors) {
+            assert.ok(
+              Math.abs(slot.x - x) >= (slot.w + width * 1.5) / 2 ||
+                Math.abs(slot.y - (y + 10)) >= (slot.h + width + 20) / 2,
+              JSON.stringify([w, h, person, slot, x, y, width]),
+            )
+          }
         }
-      }
     }
   }
 })

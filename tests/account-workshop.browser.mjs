@@ -1,3 +1,4 @@
+import { joinChild } from './join-child.mjs';
 // The browser uses the QA frontend only. Socket traffic goes to a new in-memory
 // backend with generated credentials, no database connection and no media provider.
 import { chromium } from 'playwright';
@@ -194,8 +195,7 @@ async function run() {
       const p = await page();
       guests.push(p);
       await p.goto(guestLink);
-      await p.getByLabel('כינוי').fill('משתתף ' + (i + 1));
-      await click(p, 'בקשת כניסה');
+      await joinChild(p, 'משתתף ' + (i + 1));
       await p.getByRole('heading', { name: 'ממתינים לאישור' }).waitFor();
       assert.equal(await p.locator('.actor').count(), 0);
       await click(i % 2 ? co : host, 'אישור כניסה');
@@ -207,7 +207,7 @@ async function run() {
     const [lead, helper, shadow] = guests;
     for (const page of [lead, helper, shadow]) {
       await page.locator('.shared-studio').waitFor();
-      if (!(await page.locator('.dt-side').isVisible())) await click(page, 'כלי השתתפות');
+      assert.equal(await page.locator('.dt-side,.dt-time,.dt-menu').count(), 0);
     }
     step = 'warm-up and shared ball';
     const warmup = await panel(host, 'פעילויות חימום');
@@ -220,12 +220,19 @@ async function run() {
     await practice.getByText('התנדבות לסיפור וכלי תרגול', { exact: true }).click();
     await click(practice, 'פתיחת כלי המפגש');
     await practice.locator('.workshop-panel select').first().selectOption('scene');
+    await click(lead, 'השתתפות');
     await click(lead, 'אני רוצה להציע סיפור');
     const volunteers = practice.getByText(/התנדבו.*משתתף 1/);
     await volunteers.waitFor();
     assert.equal(await button(practice, 'בחירת מספר הסיפור').count(), 0);
     assert.equal(await button(lead, 'בחירת שחקן מסייע').count(), 0);
-    assert.equal(await helper.locator('.workshop-panel').getByText(/התנדבו/).count(), 0);
+    assert.equal(
+      await helper
+        .locator('.workshop-panel')
+        .getByText(/התנדבו/)
+        .count(),
+      0,
+    );
     await click(lead, 'ביטול ההתנדבות');
     await volunteers.waitFor({ state: 'hidden' });
     await click(lead, 'אני רוצה להציע סיפור');
@@ -240,6 +247,8 @@ async function run() {
     await co.locator('.actor.onstage').nth(1).waitFor();
     await lead.locator('.workshop-panel').waitFor({ state: 'hidden' });
     await checkFaces(host, 9);
+    for (const p of [lead, helper])
+      if (!(await p.locator('.dt-side').isVisible())) await click(p, 'התפקיד שלי');
     step = 'role swap requires participant and host consent';
     await click(lead, 'בקשת החלפת תפקידים');
     await button(roles, 'אישור החלפה').waitFor();
@@ -250,6 +259,7 @@ async function run() {
     await click(helper, 'כן, להחליף');
     await actor(co, 'משתתף 1').getByText('תלמידה', { exact: true }).waitFor();
     step = 'double consent';
+    await click(shadow, 'הצטרפות ככפיל');
     await click(shadow, 'בקשה להצטרף ככפיל');
     await button(roles, 'אישור כפיל').waitFor();
     await click(lead, 'לא לצרף');
@@ -265,6 +275,7 @@ async function run() {
     await lead.getByLabel('למי להציע?').selectOption({ label: 'משתתף 3' });
     await lead.getByLabel('התפקיד המוצע').fill('חבר');
     await click(lead, 'שליחת הצעה');
+    if (!(await shadow.locator('.dt-side').isVisible())) await click(shadow, 'בקשה שממתינה לאישור שלך');
     await button(shadow, 'כן, להצטרף').waitFor();
     await click(lead, 'ביטול ההצעה');
     await button(shadow, 'כן, להצטרף').waitFor({ state: 'hidden' });

@@ -175,6 +175,9 @@
 .creative-panel .scenery-garden {
   background-image: url('./assets/garden.webp');
 }
+.creative-panel .scenery-home {
+  background-image: url('./assets/study.webp');
+}
 .creative-panel .creation-pad {
   cursor: crosshair;
   background-image: radial-gradient(#ebdef4 0.9px, transparent 0.9px);
@@ -222,7 +225,7 @@
   height: 21px;
 }
 .creative-panel .creation-scenes {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 .creative-panel .creation-scenes button {
@@ -301,10 +304,12 @@
   background-size: 13px 13px;
   box-shadow: inset 0 2px 6px #4a30530c;
 }
+.direct-stage-pad .ink-cursor,
 .creative-panel .ink-cursor,
 .creative-panel .ink-hint {
   display: none;
 }
+.direct-stage-pad:focus-visible .ink-cursor,
 .creative-panel .creation-pad:focus-visible .ink-cursor {
   display: block;
   position: absolute;
@@ -343,4 +348,76 @@
   line-height: 1;
   padding: 6px;
   min-height: 38px;
+}
+
+/* Draft replaces the local artwork only. Live video and captions stay above it. */
+.shared-studio .scene-inset .direct-stage-pad {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  pointer-events: auto;
+  user-select: none;
+  touch-action: none;
+  cursor: crosshair;
+  outline: 2px dashed #6d418a;
+  box-shadow:
+    0 0 0 3px #fffb,
+    inset 0 0 5px #fff9;
+  background: #fff5ed2b;
+  z-index: 2;
+}
+.shared-studio .scene-inset .direct-stage-pad:focus-visible {
+  outline: 3px solid #532879;
+}
+.shared-studio .scene-inset:has(.direct-stage-pad) > .applied-drawing {
+  visibility: hidden;
+}
+.shared-studio:has(.direct-stage-pad) :is(.studio-field, .scene-inset) :is(.movable, .actor-name) {
+  pointer-events: none;
+}
+.creative-panel.is-painting {
+  gap: 9px;
+}
+.creative-panel .creation-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 6px;
+}
+.child-room .creative-panel .creation-swatches :is(button.creation-color, input[type='color']) {
+  width: clamp(25px, 8vw, 32px);
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 1;
+}
+@media (max-width: 690px) and (orientation: portrait) {
+  .child-room .dt-detail:has(.is-painting) > .child-toolgrid,
+  .child-room .creative-panel.is-painting > :is(h3, .pad-note) {
+    display: none;
+  }
+  .child-room .creative-panel.is-painting {
+    gap: 7px;
+  }
+  .child-room .creative-panel.is-painting label {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    gap: 12px;
+    font-size: 13px;
+  }
+  .child-room
+    .creative-panel.is-painting
+    :is(.creation-tools, .creation-row, .creation-actions)
+    button {
+    min-height: 36px;
+    padding: 4px 2px;
+    gap: 2px;
+  }
+  .child-room .creative-panel.is-painting :is(.creation-row, .creation-actions) button {
+    font-size: 13px;
+  }
+}
+.creative-panel .creation-paint {
+  background: linear-gradient(135deg, #f4edff, #ffefdf);
+  font-weight: 600;
+  min-height: 42px;
 }
