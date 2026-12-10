@@ -33,7 +33,11 @@
     "cloud:check": "node scripts/check-cloud.mjs",
     "test:cloud": "node tests/cloud.browser.mjs",
     "test:account": "node tests/account-workshop.browser.mjs",
-    "test:dual": "node --test server/test/dual-session.mjs"
+    "test:dual": "node --test server/test/dual-session.mjs",
+    "test:therapist": "npm run build && node scripts/test-therapist.mjs",
+    "test:layout": "node --test tests/studio-layout.test.mjs",
+    "test:checklist": "node tests/checklist.browser.mjs",
+    "checklist": "python3 scripts/checklist.py"
   },
   "devDependencies": {
     "axe-core": "^4.14.1",

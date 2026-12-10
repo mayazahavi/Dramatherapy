@@ -8,11 +8,12 @@ allowed = {'.md','.mjs','.js','.ts','.tsx','.css','.json','.sql','.py'}
 for d in dirs:
     sources += [p for p in (root/d).rglob('*') if p.is_file() and p.suffix in allowed]
 sources.append(root/'server/README.md')
+sources += [root/'docs'/f for f in ('therapist-gallery.html','POC-checklist-he.html')]
 # Enumerate only authored assets and previews from synthetic sessions.
 sources += [root/'docs/preview'/(name+'.png') for name in
             ('home','login','circle','classroom','garden-drawing','mobile-home','mobile-stage')]
 sources += [root/'web/src/assets'/(name+'.webp') for name in
-            ('foyer','mobile','studio','stage','garden','classroom')]
+            ('foyer','mobile','studio','stage','garden','classroom','portal','study','lounge','playhouse')]
 sources += [root/'web/src/assets'/name for name in
             ('rubik-he.woff2','rubik-latin.woff2','Rubik-OFL.txt')]
 assert all(p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(root) for p in sources)

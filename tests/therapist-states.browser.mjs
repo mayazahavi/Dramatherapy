@@ -1,0 +1,260 @@
+// Reproducible reference gallery of synthetic sessions. Use only the isolated local QA stack.
+import { chromium } from 'playwright';
+import { readFileSync, existsSync, mkdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
+const findings = [];
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({
+  executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),
+  args: ['--use-fake-device-for-media-stream'],
+});
+const base = 'http://127.0.0.1:4312/';
+const dir = 'test-results/therapist-states/';
+mkdirSync(dir, { recursive: true });
+const captured = new Set(),
+  errors = [];
+async function open(url) {
+  assert.equal(new URL(url).origin, new URL(base).origin);
+  const p = await browser.newPage({
+    viewport: { width: 1366, height: 768 },
+    locale: 'he-IL',
+    reducedMotion: 'reduce',
+  });
+  p.setDefaultTimeout(6700);
+  p.on('pageerror', (e) => errors.push(e.name));
+  await p.addInitScript(() => {
+    const WS = window.WebSocket;
+    window.WebSocket = class extends WS {
+      constructor(url, ...args) {
+        if (new URL(url, location.href).hostname !== '127.0.0.1') throw Error('Local tests only');
+        super(url, ...args);
+      }
+    };
+  });
+  await p.goto(url);
+  return p;
+}
+const b = (p, name) => p.getByRole('button', { name, exact: typeof name === 'string' });
+const press = (p, name) => b(p, name).click();
+async function shot(n, page) {
+  const label = String(n).padStart(2, '0');
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(120);
+  assert.equal(await page.locator('.alert').count(), 0);
+  assert.equal(
+    await page
+      .locator('input[value*="joinHost="],input[value*="join="],input[type=password],video')
+      .count(),
+    0,
+  );
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.screenshot({
+    path: dir + label + '.jpg',
+    type: 'jpeg',
+    quality: 85,
+    animations: 'disabled',
+  });
+  captured.add(n);
+  if (!(await page.evaluate(() => !!window.axe))) await page.addScriptTag({ path: axePath });
+  const results = await page.evaluate(async () =>
+    (
+      await window.axe.run(document, {
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
+      })
+    ).violations.map((v) => ({ rule: v.id, targets: v.nodes.map((node) => node.target.join(' ')) })),
+  );
+  if (results.length) findings.push({ state: n, results });
+}
+async function secondary() {
+  const host = await open(base + '#dev-key');
+  const key = (n) =>
+    (n ? process.env.STAGE_TEST_KEY_2 : process.env.STAGE_TEST_KEY) ||
+    readFileSync(new URL('../.local/staff-key' + n, import.meta.url), 'utf8').trim();
+  await host.getByLabel('מפתח מנחה מקומי').fill(key(''));
+  await press(host, 'התחברות');
+  await press(host, /יצירת מפגש טיפולי חדש/);
+  await host.getByLabel('כינוי').fill('מטפלת א');
+  await press(host, 'שתי מטפלות');
+  await press(host, 'המשך להרשאות');
+  await press(host, 'יצירת מפגש');
+  await press(host, /הזמנת מטפלת נוספת/);
+  await press(host, 'שיתוף קישור למטפלת');
+  const second = await open(
+    await host.getByRole('link', { name: 'פתיחת חלון למטפלת נוספת' }).getAttribute('href'),
+  );
+  await host.keyboard.press('Escape');
+  await host.keyboard.press('Escape');
+  await press(host, 'המשך להכנת המפגש');
+  await second.getByText('כלי פיתוח', { exact: true }).click();
+  await press(second, 'כניסה עם מפתח');
+  await second.getByLabel('כינוי').fill('מטפלת ב');
+  await second.getByLabel('מפתח מנחה מקומי').fill(key('-2'));
+  await press(second, 'כניסה כמטפלת נוספת');
+  await second.getByRole('heading', { name: 'הכנה למפגש' }).waitFor();
+  await press(host, 'התחלת המפגש');
+  await press(host.locator('.dt-side'), 'מטפלת נוספת');
+  await host
+    .locator('.dt-side')
+    .getByText(/מחוברת למפגש/)
+    .waitFor();
+  await shot(22, host);
+  await host.locator('.dt-side').getByRole('checkbox').click();
+  await b(second, 'סיום המפגש').waitFor({ state: 'hidden' });
+  await press(host, /העברת הניהול אל/);
+  await b(second, 'סיום המפגש').waitFor();
+  await press(host, 'יציאה מהמפגש');
+  await press(host, 'אישור יציאה');
+  await host.getByRole('heading', { name: 'יצאת מהחדר' }).waitFor();
+  assert.equal(await second.locator('.dt-frozen').count(), 0);
+  await press(second, 'סיום המפגש');
+  await press(second, 'סיום לכולם');
+  await second.getByRole('heading', { name: 'המפגש הסתיים' }).waitFor();
+}
+try {
+  const h = await open(base),
+    side = h.locator('.dt-side');
+  const c = (name) => press(h, name),
+    panel = async (name) => {
+      if (await b(side, 'חזרה לתפריט').isVisible()) await press(side, 'חזרה לתפריט');
+      await press(side, name);
+    };
+  const save = (n) => shot(n, h);
+  await c('פתיחת הדגמה');
+  await side.waitFor();
+  await save(1);
+  await c('הזמנה למפגש');
+  const g = await open(await h.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href'));
+  await g.getByLabel('כינוי').fill('יעל');
+  await press(g, 'בקשת כניסה');
+  await c('משתתפים במפגש');
+  await b(side, 'אישור כניסה').waitFor();
+  await save(2);
+  await c(/התראות/);
+  await save(23);
+  await c('אישור כניסה');
+  await g.locator('.shared-studio.circle').waitFor();
+  await panel('סבב דופק');
+  await c('התחלת סבב');
+  await c('הבא בתור');
+  await save(3);
+  await c('סיום הסבב');
+  await panel('פעילויות חימום');
+  await save(4);
+  await c('משחק כדור');
+  await c('מסירת הכדור');
+  await save(5);
+  await c('העברת חפץ דמיוני');
+  await c('העברת החפץ');
+  await save(6);
+  await c('תנועה והבעות');
+  await side.getByLabel('הנחיה לתרגיל').fill('נעשה תנועה וכולם יחזרו אחרינו');
+  await c('הצגת הנחיה');
+  await c('הפעלת תנועה');
+  await h.locator('[data-pose=handsUp]').first().waitFor();
+  await save(7);
+  await c('סיום החימום');
+  await panel('משחקי תפקידים');
+  await side.getByLabel('תפקיד בסצנה 1').fill('תלמידה');
+  await side.getByLabel('תפקיד בסצנה 2').fill('מורה');
+  await save(8);
+  await c('התחלת משחק ופתיחת במה');
+  await h.locator('.onstage').nth(1).waitFor();
+  await save(9);
+  await c('חילופי תפקידים');
+  await c('בקשת החלפה');
+  await b(h, 'אישור החלפה').waitFor();
+  await save(10);
+  await c('אישור החלפה');
+  await g.locator('.onstage').filter({ hasText: 'אור' }).filter({ hasText: 'מורה' }).waitFor();
+  await save(11);
+  await panel('שינוי גודל הגוף');
+  await side.getByLabel('גודל הדמות של אור').selectOption('1.5');
+  await save(12);
+  await c('איפוס כל הגופים');
+  await panel('הכפיל');
+  await c('הדגמת בקשת כפיל');
+  await b(side, 'אישור כפיל').waitFor();
+  await save(13);
+  await c('אישור כפיל');
+  await g.locator('.double-player').waitFor();
+  await save(14);
+  await c('סיום הכפיל');
+  await panel('הכיסא הריק');
+  await side.getByLabel('מי יושב בכיסא?').fill('חבר מהכיתה');
+  await c('הוספת כיסא');
+  await g.locator('.physical-chair').waitFor();
+  await save(15);
+  await c('הסרת הכיסא');
+  await panel('שליטה במרחב');
+  await c('ימינה');
+  await save(16);
+  await c('איפוס מיקומים');
+  await panel('אביזרים ותחפושות');
+  await c('כתר');
+  await side.getByLabel('יעד האביזר').selectOption({ index: 1 });
+  await c('הצמדה לגוף');
+  await g.locator('.attached-prop').first().waitFor();
+  await save(17);
+  await panel('ציור ויצירה');
+  await side.getByLabel('אזור הציור').selectOption({ index: 1 });
+  async function sketch() {
+    const pad = side.getByLabel('משטח יצירה');
+    await pad.scrollIntoViewIfNeeded();
+    const box = await pad.boundingBox();
+    const point = (x, y) => h.mouse.move(box.x + x * box.width, box.y + y * box.height, { steps: 5 });
+    await point(0.28, 0.48);
+    await h.mouse.down();
+    await point(0.51, 0.73);
+    await point(0.72, 0.48);
+    await h.mouse.up();
+  }
+  await sketch();
+  await c('החלה על הדמות');
+  await save(18);
+  await panel('רקעים ותפאורה');
+  await c('פארק');
+  await c('החלת הרקע');
+  await g.locator('.backdrop.garden').waitFor();
+  await save(19);
+  await c('יצירת רקע');
+  await sketch();
+  await c('החלה על הבמה');
+  await save(20);
+  await panel('הרשאות');
+  await side.getByLabel('ההרשאות של').selectOption({ label: 'יעל' });
+  await side.getByRole('checkbox', { name: 'ציור', exact: true }).click();
+  await side.getByText('הגדרה אישית').waitFor();
+  await save(21);
+  await panel('הגדרות');
+  await save(24);
+  await panel('שיתוף וסגירה');
+  await c('מעבר לשיתוף');
+  await g.locator('.shared-studio.circle').waitFor();
+  assert.equal(await g.locator('.attached-prop,.onstage,.physical-chair,.backdrop').count(), 0);
+  await save(25);
+  await c('השהיה');
+  await b(h, 'המשך המפגש').waitFor();
+  await save(28);
+  await c('המשך המפגש');
+  await c('סיום המפגש');
+  await save(26);
+  await c('סיום לכולם');
+  await h.getByRole('heading', { name: 'המפגש הסתיים' }).waitFor();
+  await save(27);
+  await secondary();
+  assert.equal(captured.size, 28);
+  if (findings.length) console.log(JSON.stringify(findings));
+  assert.equal(findings.length, 0, 'Accessibility findings in room states');
+  console.log('PASS automated accessibility scan across all 28 states');
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS all 28 reference states, two independent staff accounts, privilege transfer and continued supervision',
+  );
+} catch (e) {
+  console.error('Completed states', Array.from(captured), errors);
+  throw e;
+} finally {
+  await browser.close();
+}

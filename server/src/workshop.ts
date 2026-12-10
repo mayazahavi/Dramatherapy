@@ -1,4 +1,5 @@
 type Actor = { id: string; isHost: boolean; simulated: boolean };
+type Allowed = (id: string, key: "role" | "double" | "props") => boolean;
 type Member = Actor & { online: boolean; stage?: boolean };
 type Mode = "checkin" | "warmup" | "scene" | "chair" | "sharing";
 type Stroke = { author: string; color: string; points: [number, number][] };
@@ -21,18 +22,48 @@ const empty = () => ({
   free: false,
 });
 type State = ReturnType<typeof empty>;
+function clearDouble(s: State) {
+  s.double = s.doubleRequest = s.doubleTarget = "";
+  s.doubleApproved = false;
+}
 const reject = (): never => {
   throw Error("הפעולה אינה זמינה במצב זה");
 };
 export class Workshops {
   private states = new Map<string, State>();
-  view(id: string): State {
-    return this.states.get(id) ?? empty();
+  view(id: string, viewer?: Actor): State {
+    const s = this.states.get(id) ?? empty();
+    return viewer && !viewer.isHost
+      ? { ...s, volunteers: s.volunteers.filter((v) => v === viewer.id) }
+      : s;
+  }
+  reconcile(id: string, allowed: Allowed) {
+    const s = this.states.get(id);
+    if (!s) return;
+    s.volunteers = s.volunteers.filter((v) => allowed(v, "role"));
+    if (s.lead && !allowed(s.lead, "role")) s.lead = "";
+    s.cast = s.lead ? s.cast.filter((v) => allowed(v, "role")) : [];
+    const requester = s.doubleRequest || s.double;
+    if (
+      requester &&
+      (!s.lead ||
+        !allowed(requester, "double") ||
+        ![s.lead, ...s.cast].includes(s.doubleTarget))
+    )
+      clearDouble(s);
+    for (const target of Object.keys(s.cloth))
+      if (!allowed(target, "props")) delete s.cloth[target];
   }
   close(id: string) {
     this.states.delete(id);
   }
-  act(id: string, actor: Actor, people: Member[], a: Record<string, unknown>) {
+  act(
+    id: string,
+    actor: Actor,
+    people: Member[],
+    a: Record<string, unknown>,
+    allowed: Allowed = () => true,
+  ) {
     const op = a.action,
       host = () => {
         if (!actor.isHost) reject();
@@ -62,20 +93,22 @@ export class Workshops {
     }
     const artist = actor.isHost ? found(a.artist) : found(actor.id);
     if (op === "undoStroke" || op === "stroke") {
-      if (!artist || artist.isHost || (actor.isHost && !artist.simulated)) return reject();
-      const inScene = s.enabled && s.mode === "scene" &&
-        (s.lead === artist.id || s.cast.includes(artist.id) || s.double === artist.id);
+      if (!artist || artist.isHost || (actor.isHost && !artist.simulated))
+        return reject();
+      const inScene =
+        s.enabled &&
+        s.mode === "scene" &&
+        (s.lead === artist.id ||
+          s.cast.includes(artist.id) ||
+          s.double === artist.id);
       if (!artist.stage && !inScene) reject();
       if (op === "undoStroke") {
-        const i = s.strokes.map(line => line.author).lastIndexOf(artist.id);
+        const i = s.strokes.map((line) => line.author).lastIndexOf(artist.id);
         if (i < 0) return reject();
         s.strokes.splice(i, 1);
         return;
       }
     } else if (!s.enabled) reject();
-    const lead = () => {
-      if (!actor.isHost && s.lead !== actor.id) reject();
-    };
     if (op === "mode") {
       host();
       if (
@@ -84,6 +117,11 @@ export class Workshops {
         )
       )
         reject();
+      if (a.value !== s.mode) {
+        s.volunteers = [];
+        s.cast = [];
+        s.lead = "";
+      }
       s.mode = a.value as Mode;
       s.turn = "";
       s.double = s.doubleRequest = s.doubleTarget = "";
@@ -91,7 +129,8 @@ export class Workshops {
       return;
     }
     if (op === "volunteer") {
-      if (actor.isHost || s.mode !== "scene") reject();
+      if (actor.isHost || s.mode !== "scene" || !allowed(actor.id, "role"))
+        reject();
       s.volunteers = s.volunteers.includes(actor.id)
         ? s.volunteers.filter((v) => v !== actor.id)
         : [...s.volunteers, actor.id];
@@ -99,8 +138,10 @@ export class Workshops {
     }
     if (op === "lead") {
       host();
-      const next = child(a.id).id;
-      s.lead = next;
+      const next = child(a.id);
+      if (s.mode !== "scene" || !next.simulated || !allowed(next.id, "role"))
+        reject();
+      s.lead = next.id;
       s.volunteers = s.volunteers.filter((v) => v !== s.lead);
       s.cast = [];
       s.double = s.doubleRequest = s.doubleTarget = "";
@@ -108,10 +149,18 @@ export class Workshops {
       return;
     }
     if (op === "cast") {
-      lead();
+      host();
       if (s.mode !== "scene" || !s.lead) reject();
       const p = child(a.id);
-      if (p.id === s.lead) reject();
+      if (
+        !p.simulated ||
+        !allowed(p.id, "role") ||
+        p.id === s.lead ||
+        p.id === s.double ||
+        p.id === s.doubleRequest
+      )
+        reject();
+      if (s.doubleTarget === p.id) clearDouble(s);
       s.cast = s.cast.includes(p.id)
         ? s.cast.filter((x) => x !== p.id)
         : [...s.cast, p.id];
@@ -127,8 +176,9 @@ export class Workshops {
     if (op === "doubleRequest") {
       if (s.mode !== "scene" || !s.lead || s.double || s.doubleRequest)
         reject();
-      const requester = actor.isHost ? child(a.requester) : child(actor.id);
-      if (actor.isHost && !requester.simulated) reject();
+      host();
+      const requester = child(a.requester);
+      if (!requester.simulated || !allowed(requester.id, "double")) reject();
       const target = child(a.id);
       if (
         ![s.lead, ...s.cast].includes(target.id) ||
@@ -144,13 +194,23 @@ export class Workshops {
     }
     if (op === "doubleApprove") {
       host();
-      if (!s.doubleRequest) reject();
+      if (
+        !s.doubleRequest ||
+        s.doubleApproved ||
+        !allowed(s.doubleRequest, "double")
+      )
+        reject();
       s.doubleApproved = true;
       return;
     }
     if (op === "doubleAccept") {
-      if (!s.doubleApproved || !s.doubleRequest) reject();
-      if (actor.id !== s.lead && !(actor.isHost && found(s.lead)?.simulated))
+      host();
+      if (
+        !s.doubleApproved ||
+        !s.doubleRequest ||
+        !allowed(s.doubleRequest, "double") ||
+        !found(s.lead)?.simulated
+      )
         reject();
       s.double = s.doubleRequest;
       s.doubleRequest = "";
@@ -198,7 +258,11 @@ export class Workshops {
     if (op === "cloth") {
       if (!s.decorate) reject();
       const p = child(a.id);
-      if (!actor.isHost && actor.id !== p.id && actor.id !== s.lead) reject();
+      if (
+        !allowed(p.id, "props") ||
+        (actor.isHost ? !p.simulated : actor.id !== p.id)
+      )
+        reject();
       if (!["", ...palette].includes(String(a.value))) reject();
       s.cloth[p.id] = String(a.value);
       return;
@@ -210,10 +274,7 @@ export class Workshops {
       return;
     }
     if (op === "stroke") {
-      if (
-        s.strokes.length >= 60 ||
-        !palette.includes(String(a.color))
-      )
+      if (s.strokes.length >= 60 || !palette.includes(String(a.color)))
         reject();
       const pts = a.points;
       if (

@@ -304,7 +304,7 @@ async function checkRetired(page) {
 async function dualHost() {
   const key2 = readFileSync(local + 'staff-key-2', 'utf8').trim()
   assert.ok(key !== key2, 'Independent facilitator keys required')
-  const size = process.argv.includes('--large') ? 9 : 4
+  const size = process.argv.includes('--ten') ? 10 : process.argv.includes('--large') ? 9 : 4
   const peers = await Promise.all(Array.from({ length: size }, participant))
   const complete = (s) => receives(s, size - 1)
   const stillSupervised = (s) => receives(s, size - 2)
@@ -336,7 +336,7 @@ async function dualHost() {
       2,
     )
   const sampleStart = performance.now()
-  await delay(size === 9 ? 5000 : 1500)
+  await delay(size >= 9 ? 5000 : 1500)
   const full = await sample(peers)
   assert.ok(full.every(complete))
   for (const [i, peer] of full.entries())
@@ -407,7 +407,7 @@ async function dualHost() {
   log('PASS dual-host supervision, recovery, retirement and final closure')
 }
 try {
-  if (process.argv.includes('--dual') || process.argv.includes('--large')) await dualHost()
+  if (process.argv.includes('--dual') || process.argv.includes('--large') || process.argv.includes('--ten')) await dualHost()
   else await singleHost()
 } finally {
   await browser.close()

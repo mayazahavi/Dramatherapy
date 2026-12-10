@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { readFile } from "node:fs/promises";
 import { io } from "socket.io-client";
-const base = process.env.STAGE_PORT==="4313"?"http://127.0.0.1:4313":"http://127.0.0.1:4311";
+const testPort = Number(process.env.STAGE_ISOLATED_PORT);
+const isolated =
+  Number.isInteger(testPort) && testPort > 1023 && testPort < 65536;
+const base =
+  "http://127.0.0.1:" +
+  (isolated ? testPort : process.env.STAGE_PORT === "4313" ? 4313 : 4311);
 const clients = [];
 async function client() {
   const s = io(base, {
@@ -37,9 +42,12 @@ async function until(fn) {
   }
   assert.fail("Timed out waiting for synchronized state");
 }
-const key = (
-  await readFile(new URL("../.local/staff-key", import.meta.url), "utf8")
-).trim();
+const key = isolated
+  ? process.env.STAGE_ISOLATED_KEY
+  : (
+      await readFile(new URL("../.local/staff-key", import.meta.url), "utf8")
+    ).trim();
+assert.ok(key, "An isolated run requires a synthetic staff key");
 test("group admission, stage, role reversal, seat controls, session isolation, supervision and ending", async () => {
   try {
     const [h, a, b, c, rejected, other] = await Promise.all(
@@ -91,23 +99,41 @@ test("group admission, stage, role reversal, seat controls, session isolation, s
     assert.equal((await a.cmd("end")).ok, false);
     assert.equal((await a.cmd("stage", { id: ids[0].selfId })).ok, false);
     await h.ok("movement", { value: true });
+    assert.equal((await a.cmd("stage", { id: ids[0].selfId })).ok, false);
+    await h.ok("director", { action: "stageOpen", value: true });
     await a.ok("stage", { id: ids[0].selfId });
     await b.ok("stage", { id: ids[1].selfId });
     await h.ok("exercise", { value: true });
-    await h.ok("role", { id: ids[0].selfId, value: "מורה" });
-    await h.ok("role", { id: ids[1].selfId, value: "תלמיד" });
+    assert.equal((await a.cmd("requestSwap")).ok, false);
+    assert.equal((await h.cmd("approveSwap")).ok, false);
+    await h.ok("exercise", { value: false });
+    await h.ok("director", {
+      action: "launch",
+      lead: ids[0].selfId,
+      cast: [
+        { id: ids[0].selfId, role: "מורה" },
+        { id: ids[1].selfId, role: "תלמיד" },
+      ],
+    });
     await a.ok("size", { id: ids[0].selfId, value: 1.5 });
     assert.equal(
       (await b.cmd("size", { id: ids[0].selfId, value: 1.5 })).ok,
       false,
     );
-    await a.ok("requestSwap");
-    await h.ok("approveSwap");
+    await a.ok("director", {
+      action: "swap",
+      from: ids[0].selfId,
+      to: ids[1].selfId,
+    });
+    const ref = a.state.director.swap.ref;
+    await h.ok("director", { action: "approveSwap", ref });
+    assert.equal(h.state.director.cast[0].role, "מורה");
+    await b.ok("director", { action: "acceptSwap", ref });
     await until(
       () =>
         c.state.people.find((p) => p.id === ids[0].selfId)?.role === "תלמיד",
     );
-    await h.ok("exercise", { value: false });
+    await h.ok("director", { action: "endActivity", value: "stage" });
     await until(() => c.state.people.every((p) => p.size === 1));
     c.s.disconnect();
     await until(
@@ -124,8 +150,8 @@ test("group admission, stage, role reversal, seat controls, session isolation, s
     if (h2.state.status === "paused") await h2.ok("continue");
     // These are control-only clients. A media-enabled room must keep the children
     // paused until the returning facilitator has actually connected to the SFU.
-    await until(() => h2.state.people?.some(p=>p.isHost&&p.online));
-    assert.ok(["paused","active"].includes(a.state.status));
+    await until(() => h2.state.people?.some((p) => p.isHost && p.online));
+    assert.ok(["paused", "active"].includes(a.state.status));
     const t = performance.now();
     await h2.ok("end");
     await until(() => [a, b, c2].every((x) => x.state.status === "ended"));

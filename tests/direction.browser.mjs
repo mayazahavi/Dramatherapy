@@ -1,0 +1,171 @@
+// Four isolated browser contexts in an ephemeral local demonstration. No patient data.
+import { chromium } from 'playwright';
+import { existsSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({
+  executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),
+});
+const origin = 'http://127.0.0.1:' + (process.env.STAGE_TEST_WEB === '4312' ? 4312 : 4310);
+const btn = (p, name) => p.getByRole('button', { name, exact: true });
+const click = (p, name) => btn(p, name).click();
+const errors = [];
+async function page(phone = false) {
+  const p = await browser.newPage({
+    locale: 'he-IL',
+    reducedMotion: 'reduce',
+    viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 800 },
+  });
+  p.setDefaultTimeout(6500);
+  p.on('pageerror', (e) => errors.push(e.message));
+  return p;
+}
+try {
+  const h = await page();
+  const side = h.locator('.dt-side');
+  await h.goto(origin);
+  await click(h, 'פתיחת הדגמה');
+  await click(h, 'הזמנה למפגש');
+  const url = await h.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href');
+  assert.equal(new URL(url).origin, origin);
+  await click(h, 'משתתפים במפגש');
+  async function join(name, phone) {
+    const p = await page(phone);
+    await p.goto(url);
+    await p.getByLabel('כינוי').fill(name);
+    await click(p, 'בקשת כניסה');
+    await click(side, 'אישור כניסה');
+    await p.locator('.shared-studio.circle').waitFor();
+    return p;
+  }
+  const lead = await join('ים');
+  const helper = await join('שחר', true);
+  const audience = await join('נחל');
+  await click(side, 'חזרה לתפריט');
+  await click(side, 'משחקי תפקידים');
+  await side.getByLabel('פרוטגוניסט · בעל הסיפור').selectOption({ label: 'ים' });
+  await side.getByLabel('אגו מסייע 1').selectOption({ label: 'שחר' });
+  await side.getByLabel('תפקיד בסצנה 1').fill('נוסע');
+  await side.getByLabel('תפקיד בסצנה 2').fill('נהג');
+  await click(side, 'התחלת משחק ופתיחת במה');
+  const grant = side.getByLabel('בימוי בידי בעל הסיפור');
+  await grant.waitFor();
+  assert.equal(await grant.isChecked(), false);
+  await grant.click();
+  await side.locator('.dt-direction input:checked').waitFor();
+  await click(lead, 'כלי השתתפות');
+  await click(helper, 'כלי השתתפות');
+  const directing = lead.getByRole('region', { name: 'בימוי הסצנה' });
+  const openHostTool = async (title) => {
+    await click(side, 'חזרה לתפריט');
+    await click(side, title);
+  };
+  await openHostTool('ציור ויצירה');
+  const grantDraw = side.getByLabel('לאפשר ציור למשתתפים');
+  if (!(await grantDraw.isChecked())) await grantDraw.click();
+  await side.locator('.creation-access input:checked').waitFor();
+  await openHostTool('שליטה במרחב');
+  const grantMove = side.getByLabel('לאפשר תנועה לקבוצה');
+  if (!(await grantMove.isChecked())) await grantMove.click();
+  await side.getByLabel('מצב תנועה').selectOption('guided');
+  const target = (page) => page.locator('.onstage').filter({ hasText: 'שחר' });
+  await target(lead).locator('.face').waitFor();
+  await lead.waitForFunction(() =>
+    [...document.querySelectorAll('.actor.movable')].some((el) => el.innerText.includes('שחר')),
+  );
+  const left = await target(h).evaluate((el) => el.style.left);
+  await target(lead).press('ArrowRight');
+  await h.waitForFunction(
+    (left) =>
+      [...document.querySelectorAll('.onstage')].some(
+        (q) => q.innerText.includes('שחר') && q.style.left !== left,
+      ),
+    left,
+  );
+  await openHostTool('משחקי תפקידים');
+  const leadPanel = lead.locator('.dt-side');
+  await click(leadPanel, 'אביזרים');
+  const prop = leadPanel.getByLabel('יעד האביזר');
+  assert.ok(!(await prop.textContent()).includes('שחר'));
+  const consent = helper.getByRole('checkbox', { name: /לצייר על הדמות שלי/ });
+  await consent.click();
+  await side.getByText(/אישור ליצירה/).waitFor();
+  await prop.selectOption({ label: 'שחר · נהג' });
+  await click(leadPanel, 'כתר');
+  await click(leadPanel, 'הצמדה לגוף');
+  await target(h).locator('.attached-prop').waitFor();
+  await target(lead).locator('.attached-prop.movable').waitFor();
+  await click(leadPanel, 'ציור');
+  const draw = leadPanel.getByLabel('אזור הציור');
+  await draw.selectOption({ label: 'שחר · נהג' });
+  const pad = leadPanel.getByLabel('משטח יצירה');
+  await pad.focus();
+  await pad.press('Space');
+  await pad.press('ArrowRight');
+  await pad.press('ArrowDown');
+  await pad.press('Space');
+  await click(leadPanel, 'החלה על הדמות');
+  await target(h).locator('canvas').waitFor();
+  await consent.click();
+  await lead.waitForFunction(
+    () => !document.querySelector('.creative-panel select')?.textContent.includes('שחר'),
+  );
+  await target(lead).locator('.attached-prop.movable').waitFor({ state: 'detached' });
+  await click(leadPanel, 'אביזרים');
+  assert.ok(!(await prop.textContent()).includes('שחר'));
+  await click(leadPanel, 'אביזרים');
+  const proposal = async (name, role) => {
+    await directing.getByLabel('למי להציע?').selectOption({ label: name });
+    await directing.getByLabel('התפקיד המוצע').fill(role);
+    await click(directing, 'שליחת הצעה');
+    await btn(side, 'ביטול הצעת התפקיד').waitFor();
+  };
+  await proposal('נחל', 'כרטיסן');
+  await click(audience, 'בקשה שממתינה לאישור שלך');
+  await click(audience, 'לא עכשיו');
+  await btn(side, 'ביטול הצעת התפקיד').waitFor({ state: 'detached' });
+  assert.equal(await h.locator('.onstage').count(), 2);
+  await proposal('נחל', 'תחנה');
+  await click(side, 'ביטול הצעת התפקיד');
+  await btn(audience, 'כן, להצטרף').waitFor({ state: 'detached' });
+  await proposal('נחל', 'נוסע נוסף');
+  await click(audience, 'כן, להצטרף');
+  await side.getByLabel('פעולות עבור נחל').waitFor();
+  await h.locator('.onstage').nth(2).waitFor();
+  await proposal('שחר · נהג', 'נהגת');
+  await click(helper, 'כן, לשנות');
+  await side.getByText('נהגת', { exact: true }).waitFor();
+  await consent.click();
+  await side.getByText(/אישור ליצירה/).waitFor();
+  await consent.click();
+  await side.getByText(/אישור ליצירה/).waitFor({ state: 'hidden' });
+  await click(helper, 'אני רוצה הפסקה');
+  await side.getByText(/בהפסקה לבקשת שחר/).waitFor();
+  assert.ok(await btn(side, 'המשך הפעילות').isDisabled());
+  await click(helper, 'אפשר להמשיך מבחינתי');
+  await click(side, 'המשך הפעילות');
+  await btn(side, 'השהיית הפעילות').waitFor();
+  await audience.getByText('יציאה מהתפקיד', { exact: true }).click();
+  await click(audience, 'חזרה לקהל');
+  await side.getByLabel('פעולות עבור נחל').waitFor({ state: 'hidden' });
+  await audience.locator('.shared-studio').waitFor();
+  await proposal('נחל', 'מבקר');
+  await grant.click();
+  await directing.waitFor({ state: 'detached' });
+  await btn(audience, 'כן, להצטרף').waitFor({ state: 'detached' });
+  await consent.waitFor({ state: 'detached' });
+  await side.getByLabel('פעולות עבור שחר').click();
+  await side.getByLabel('תפקיד של שחר').fill('מדריכה');
+  await click(side, 'שמירת תפקיד');
+  await helper.locator('.onstage').getByText('מדריכה', { exact: true }).waitFor();
+  await click(side, 'סיום וחזרה למעגל');
+  for (const p of [h, lead, helper, audience]) await p.locator('.shared-studio.circle').waitFor();
+  assert.deepEqual(errors, []);
+  await click(h, 'סיום המפגש');
+  await click(h, 'סיום לכולם');
+  console.log(
+    'PASS delegated direction, consent-gated props and drawing, keyboard movement, revocation and role changes in four windows',
+  );
+} finally {
+  await browser.close();
+}

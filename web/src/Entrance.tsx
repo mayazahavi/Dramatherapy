@@ -1,60 +1,80 @@
-import { useState, useEffect, type FormEvent } from 'react';
-import { invitation, secureDeployment, type useRoom } from './room';
-import { Mark, Icon, Preview } from './Art';
-type View = 'home' | 'login' | 'register' | 'new' | 'guide' | 'invite';
-type Session = ReturnType<typeof useRoom>;
-const allowed: View[] = ['home', 'login', 'register', 'new', 'guide', 'invite'];
-function route(): View {
-  const name = location.hash.slice(1) as View;
-  return allowed.includes(name) ? name : 'home';
+import { lazy, Suspense, useState, useEffect, type FormEvent } from 'react';
+import { Icon } from './Art';
+import { invitation, secureDeployment } from './room';
+import { DramaLogo, SymbolIcon, Profile, Popup, type Session } from './FoyerParts';
+import { MeetingSetup, type Screen } from './MeetingSetup';
+import { resetDevices } from './devices';
+import './entrance.css';
+const Preview = lazy(() =>
+  import('./Preview').catch(() => ({
+    default: () => <p role="status">התצוגה לא נטענה. אפשר להמשיך להשתמש בעזרה או לרענן את הדף.</p>,
+  })),
+);
+
+type Front = 'home' | 'login' | 'invite' | 'key' | 'activate';
+type Dialog = 'help' | 'privacy' | 'profile' | 'cancel' | 'logout' | 'guide' | null;
+function front(): Front {
+  const hash = location.hash.slice(1);
+  if (!secureDeployment && hash === 'dev-key') return 'key';
+  if (!secureDeployment && hash === 'dev-activate') return 'activate';
+  return hash === 'login' || hash === 'invite' ? hash : 'home';
 }
-export function Entrance({ session: s }: { session: Session }) {
-  const [page, setPage] = useState<View>(route),
-    [link, setLink] = useState(''),
+function Start({
+  session: s,
+  open,
+  ready,
+}: {
+  session: Session;
+  open: (d: Dialog) => void;
+  ready: (secondary: boolean) => void;
+}) {
+  const [page, setPage] = useState(front);
+  const [reset, setReset] = useState(false),
+    [changed, setChanged] = useState(false);
+  const [name, setName] = useState(''),
     [username, setUsername] = useState(''),
     [password, setPassword] = useState(''),
     [key, setKey] = useState(''),
-    [keyMode, setKeyMode] = useState(false),
-    [name, setName] = useState(''),
-    [mode, setMode] = useState('group'),
+    [link, setLink] = useState('');
+  const [visible, show] = useState(false),
     [created, setCreated] = useState(false);
   const inv = invitation(),
-    guest = inv.roomId && !inv.host,
-    host = inv.host;
-  const view = guest
-    ? 'guest'
-    : host && page !== 'register'
-      ? 'cohost'
-      : page === 'new' && !s.signedIn
-        ? 'login'
-        : page;
+    host = inv.host,
+    guest = !!inv.roomId && !inv.host;
+  const view = guest ? 'guest' : host && page !== 'activate' && page !== 'key' ? 'cohost' : page;
   const disabled = !s.online || s.busy;
   const clear = () => {
     setPassword('');
     setKey('');
-    setKeyMode(false);
+    show(false);
     setLink('');
+    setCreated(false);
+    setReset(false);
+    setChanged(false);
     s.setError('');
   };
-  function navigate(next: View) {
+  function navigate(page: Front) {
     clear();
-    setCreated(false);
-    if (!host || (next === 'home' && !inv.roomId))
+    if (page === 'home') {
+      setName('');
+      setUsername('');
+    }
+    if (!host)
       history.pushState(
         null,
         '',
-        location.pathname + location.search + (next !== 'home' ? '#' + next : ''),
+        location.pathname +
+          location.search +
+          { login: '#login', invite: '#invite', home: '', key: '#dev-key', activate: '#dev-activate' }[
+            page
+          ],
       );
-    setPage(next);
+    setPage(page);
   }
   useEffect(() => {
     const onHash = () => {
-      setPassword('');
-      setKey('');
-      setCreated(false);
-      setKeyMode(false);
-      setLink('');
-      setPage(route());
+      clear();
+      setPage(front());
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -62,7 +82,6 @@ export function Entrance({ session: s }: { session: Session }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (disabled) return;
-    const credential = keyMode ? key.trim() : { username: username.trim(), password };
     if (view === 'invite') {
       try {
         const url = new URL(link.trim());
@@ -74,297 +93,569 @@ export function Entrance({ session: s }: { session: Session }) {
           url.search ||
           !/^#join=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(url.hash)
         )
-          throw new Error();
-        s.setError('');
-        setLink('');
+          throw Error();
+        clear();
         location.hash = url.hash;
       } catch {
-        s.setError('צריך להדביק קישור משתתף שקיבלתם ממנחה בסטודיו הזה.');
+        s.setError('קישור ההזמנה אינו תקין. יש להדביק את קישור המשתתפים המלא שקיבלתם מהמטפלת.');
       }
       return;
     }
-    if (view === 'register') {
+    if (view === 'guest') {
+      if (name.trim()) await s.command({ op: 'join', roomId: inv.roomId, name: name.trim() });
+      return;
+    }
+    if (view === 'activate') {
       if (
         await s.command({
           op: 'registerStaff',
-          credential: {
-            invitation: key.trim(),
-            username: username.trim(),
-            password,
-          },
+          credential: { invitation: key.trim(), username: username.trim(), password },
         })
       ) {
         navigate('login');
         setCreated(true);
       }
-    } else if (view === 'login') {
-      if (await s.command({ op: 'signIn', credential })) navigate('home');
-    } else if (view === 'cohost') {
-      if (
-        await s.command({
-          op: 'joinHost',
-          roomId: inv.roomId,
-          invitation: inv.code,
-          name,
-          credential,
-        })
-      )
-        clear();
-    } else if (view === 'guest') await s.command({ op: 'join', roomId: inv.roomId, name });
-    else if (view === 'new') {
-      if (await s.command({ op: 'create', name, mode, seed: false }))
-        history.replaceState(null, '', location.pathname);
+      return;
+    }
+    const credential = view === 'key' ? key.trim() : { username: username.trim(), password };
+    if (host && !name.trim()) return;
+    const ok = await s.command(
+      host
+        ? { op: 'joinHost', roomId: inv.roomId, invitation: inv.code, name: name.trim(), credential }
+        : { op: 'signIn', credential },
+    );
+    show(false);
+    setPassword('');
+    setKey('');
+    if (ok) {
+      clear();
+      history.replaceState(null, '', location.pathname);
+      ready(host);
     }
   }
-  const login = view === 'login' || view === 'cohost',
-    account = view === 'register';
-  const submitText =
-    view === 'invite'
-      ? 'המשך לבחירת כינוי'
-      : account
-        ? 'הפעלת חשבון'
-        : view === 'guest'
-          ? 'בקשת כניסה'
-          : view === 'cohost'
-            ? 'כניסה כמנחה נוסף'
-            : view === 'new'
-              ? 'פתיחת חדר'
-              : 'התחברות';
-  const title =
-    view === 'invite'
-      ? 'הצטרפות למפגש'
-      : account
+  const activating = view === 'activate',
+    useKey = view === 'key',
+    isInvite = view === 'invite';
+  const title = isInvite
+    ? 'הצטרפות למפגש'
+    : guest
+      ? 'הזמנה למפגש'
+      : activating
         ? 'הפעלת חשבון מנחה'
-        : view === 'guest'
-          ? 'הזמנה למפגש'
-          : view === 'cohost'
-            ? 'הצטרפות כמנחה נוסף'
-            : view === 'new'
-              ? 'מפגש חדש'
-              : 'התחברות למנחים';
+        : host
+          ? 'הצטרפות כמטפלת נוספת'
+          : useKey
+            ? 'כניסה עם מפתח'
+            : 'כניסת מטפלת';
+  const action = isInvite
+    ? 'המשך לבחירת כינוי'
+    : guest
+      ? 'בקשת כניסה'
+      : activating
+        ? 'הפעלת חשבון'
+        : host
+          ? 'כניסה כמטפלת נוספת'
+          : 'התחברות';
+  const back = () => {
+    if (guest || (host && !activating && !useKey)) {
+      clear();
+      setName('');
+      setUsername('');
+      s.home();
+      setPage('home');
+    } else navigate(useKey || activating ? 'login' : 'home');
+  };
   return (
-    <>
-      <main className={'landing view-' + view}>
-        {!guest && !host && view !== 'home' && (
-          <nav className="return-nav" aria-label="תפריט ראשי">
-            <button onClick={() => navigate('home')}>
-              <Icon name="left" />
-              חזרה לסטודיו
-            </button>
-          </nav>
-        )}
-        <section className="entrance">
-          {view !== 'guide' && <Mark />}
-          {view === 'home' ? (
-            <>
-              <h1>{s.signedIn ? 'המפגשים שלי' : 'במה משותפת'}</h1>
-              <p>
-                {s.signedIn ? 'מפגש פרטני או קבוצתי, עם מנחה אחד או שניים' : 'מרחב לפסיכודרמה מרחוק'}
-              </p>
-              <div className="home-actions">
-                <button className="primary wide" onClick={() => navigate(s.signedIn ? 'new' : 'login')}>
-                  <Icon name={s.signedIn ? 'plus' : 'people'} />
-                  {s.signedIn ? 'מפגש חדש' : 'כניסת מנחים'}
-                </button>
-                <button className="wide join-action" onClick={() => navigate('invite')}>
+    <main className={'foyer-start foyer-portal ' + (view === 'home' ? 'foyer-home' : 'foyer-entry')}>
+      {view === 'home' ? (
+        <>
+          <div className="foyer-language" lang="he">
+            <span>עברית</span>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <ellipse cx="12" cy="12" rx="4" ry="9" />
+              <path d="M3 12h18" />
+            </svg>
+          </div>
+          <div className="foyer-welcome">
+            <DramaLogo />
+            <h1>מרחב משותף ליצירה, משחק וביטוי</h1>
+            <p>מערכת למפגשי טיפול בדרמה מרחוק</p>
+            <div className="foyer-branches">
+              <button className="foyer-primary" onClick={() => navigate('login')}>
+                <SymbolIcon name="user" />
+                כניסת מטפלות
+                <Icon name="left" />
+              </button>
+              <button className="foyer-secondary" onClick={() => navigate('invite')}>
+                <Icon name="people" />
+                הצטרפות למפגש
+              </button>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <button className="foyer-back" onClick={back}>
+            חזרה
+            <Icon name="left" />
+          </button>
+          <div className="foyer-entry-content">
+            <DramaLogo />
+            <h1>{title}</h1>
+            <p>
+              {isInvite
+                ? 'הדביקו את הקישור שהמטפלת שלחה לכם'
+                : guest
+                  ? 'בוחרים כינוי וממתינים לאישור המטפלת'
+                  : activating
+                    ? 'להפעלה נדרש קוד אישי מצוות הפיתוח'
+                    : host
+                      ? 'נדרש חשבון נפרד מהמטפלת שפתחה את החדר'
+                      : useKey
+                        ? 'לצוות הפיתוח בלבד'
+                        : 'גישה למרחב הניהול ולמפגשים הטיפוליים'}
+            </p>
+            <form className="foyer-form" onSubmit={submit} aria-busy={s.busy}>
+              {created && <p role="status">החשבון הופעל. אפשר להתחבר.</p>}
+              {changed && <p role="status">הסיסמה עודכנה. אפשר להתחבר עם הסיסמה החדשה.</p>}
+              {isInvite ? (
+                <label className="foyer-field">
                   <Icon name="link" />
-                  הצטרפות למפגש
-                </button>
-              </div>
-              <nav className="quick-links" aria-label="תפריט ראשי">
-                {!secureDeployment && (
-                  <button
-                    disabled={disabled}
-                    onClick={() => s.command({ op: 'create', name: 'מנחה', seed: true })}
-                  >
-                    <Icon name="play" />
-                    פתיחת הדגמה
-                  </button>
-                )}
-                <button onClick={() => navigate('guide')}>
-                  <Icon name="guide" />
-                  מדריך למפגש
-                </button>
-                {s.signedIn && (
-                  <button
-                    onClick={async () => {
-                      if (await s.command({ op: 'signOut' })) navigate('home');
-                    }}
-                  >
-                    התנתקות
-                  </button>
-                )}
-              </nav>
-            </>
-          ) : view === 'guide' ? (
-            <>
-              <h1>ניהול מפגש</h1>
-              <div className="guide">
-                <h2>לפני הכניסה</h2>
-                <p>
-                  נכנסים לחשבון, פותחים חדר ושולחים קישור למשתתפים. למנחה נוסף יש קישור נפרד וחשבון משלו.
-                </p>
-                <h2>מהמעגל לבמה</h2>
-                <p>
-                  מאשרים כל משתתף בנפרד. במפגש קבוצתי מעלים שני משתתפים לבמה ולוחצים על התחלת תרגיל. אפשר
-                  לשנות את התפקידים ולאשר בקשת חילוף.
-                </p>
-                <h2>יציאה והשהיה</h2>
-                <p>
-                  כל עוד יש מנחה פעיל, הקבוצה יכולה להמשיך. ביציאת המנחה האחרון המפגש מושהה. סיום המפגש
-                  סוגר את החדר לכולם.
-                </p>
-              </div>
-              {!secureDeployment && (
-                <p className="guide-note">
-                  בהדגמה אפשר להציג את הפנים על אחת משלוש הדמויות. המצלמה כבויה בכניסה והתמונה נשארת
-                  אצלך, בלי שמע או שידור.
-                </p>
-              )}
-            </>
-          ) : (
-            <form onSubmit={submit}>
-              <h1>{title}</h1>
-              {view === 'invite' && (
-                <label>
-                  קישור ההזמנה מהמנחה
                   <input
                     dir="ltr"
                     required
                     autoComplete="off"
-                    spellCheck={false}
                     maxLength={512}
+                    spellCheck={false}
+                    placeholder="קישור ההזמנה מהמנחה"
+                    aria-label="קישור ההזמנה מהמנחה"
                     value={link}
                     onChange={(e) => setLink(e.target.value)}
-                    placeholder="הדביקו כאן את הקישור"
                   />
                 </label>
-              )}
-              {view === 'guest' && <p>בוחרים כינוי וממתינים לאישור של המנחה.</p>}
-              {account && <p>להפעלה ראשונה צריך קוד הזמנה אישי מצוות הפרויקט.</p>}
-              {host && login && <p>כדי להנחות יחד יש להתחבר לחשבון נפרד מהמנחה שפתח את החדר.</p>}
-              {created && (
-                <p role="status" className="success">
-                  החשבון הופעל. אפשר להתחבר.
-                </p>
-              )}
-              {(view === 'new' || view === 'guest' || view === 'cohost') && (
-                <label>
-                  כינוי
-                  <input
-                    dir="auto"
-                    required
-                    autoComplete="off"
-                    maxLength={32}
-                    placeholder="שם להצגה במפגש"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </label>
-              )}
-              {view === 'new' && (
-                <label>
-                  סוג מפגש
-                  <select value={mode} onChange={(e) => setMode(e.target.value)}>
-                    <option value="group">קבוצתי</option>
-                    <option value="individual">פרטני</option>
-                  </select>
-                </label>
-              )}
-              {(account || (login && keyMode)) && (
-                <label>
-                  {account ? 'קוד הזמנה' : 'מפתח מנחה מקומי'}
-                  <input
-                    dir="auto"
-                    type="password"
-                    autoComplete="off"
-                    required
-                    value={key}
-                    onChange={(e) => setKey(e.target.value)}
-                  />
-                </label>
-              )}
-              {(account || (login && !keyMode)) && (
+              ) : (
                 <>
-                  <label>
-                    שם משתמש
-                    <input
-                      dir="auto"
-                      required
-                      autoComplete="username"
-                      maxLength={48}
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    סיסמה
-                    <input
-                      dir="auto"
-                      type="password"
-                      maxLength={128}
-                      minLength={account ? 12 : undefined}
-                      required
-                      autoComplete={account ? 'new-password' : 'current-password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                  </label>
-                  {account && (
-                    <small>שם משתמש בן 3 עד 48 תווים ללא רווחים. לסיסמה דרושים לפחות 12 תווים.</small>
+                  {(guest || (host && !activating)) && (
+                    <label className="foyer-field">
+                      <SymbolIcon name="user" />
+                      <input
+                        required
+                        maxLength={32}
+                        placeholder="כינוי"
+                        aria-label="כינוי"
+                        autoComplete="off"
+                        dir="auto"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </label>
+                  )}
+                  {(useKey || activating) && (
+                    <label className="foyer-field">
+                      <Icon name="lock" />
+                      <input
+                        aria-label={activating ? 'קוד הזמנה' : 'מפתח מנחה מקומי'}
+                        placeholder={activating ? 'קוד הזמנה' : 'מפתח מנחה מקומי'}
+                        type="password"
+                        required
+                        dir="ltr"
+                        autoComplete="off"
+                        value={key}
+                        onChange={(e) => setKey(e.target.value)}
+                      />
+                    </label>
+                  )}
+                  {!useKey && !guest && (
+                    <>
+                      <label className="foyer-field">
+                        <SymbolIcon name="mail" />
+                        <input
+                          dir="auto"
+                          aria-label="כתובת דוא״ל"
+                          placeholder="כתובת דוא״ל"
+                          type="text"
+                          inputMode="email"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          required
+                          autoComplete="username"
+                          maxLength={254}
+                          value={username}
+                          onChange={(e) => setUsername(e.target.value)}
+                        />
+                      </label>
+                      <div className="foyer-field">
+                        <Icon name="lock" />
+                        <input
+                          aria-label="סיסמה"
+                          placeholder="סיסמה"
+                          dir="auto"
+                          type={visible ? 'text' : 'password'}
+                          required
+                          minLength={activating ? 12 : undefined}
+                          maxLength={128}
+                          autoComplete={activating ? 'new-password' : 'current-password'}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="foyer-reveal"
+                          aria-label={visible ? 'הסתרת סיסמה' : 'הצגת סיסמה'}
+                          aria-pressed={visible}
+                          onClick={() => show(!visible)}
+                        >
+                          <SymbolIcon name={visible ? 'hidden' : 'eye'} />
+                        </button>
+                      </div>
+                      {activating && <small>יש לבחור סיסמה באורך 12 תווים לפחות.</small>}
+                    </>
                   )}
                 </>
               )}
-              <button className="primary wide" disabled={disabled}>
-                {submitText}
+              {(view === 'login' || view === 'cohost') && (
+                <button
+                  type="button"
+                  className="foyer-forgot"
+                  onClick={() => {
+                    clear();
+                    setReset(true);
+                  }}
+                >
+                  שכחתי סיסמה
+                </button>
+              )}
+              <button
+                className="foyer-primary"
+                disabled={disabled || ((guest || (host && !activating)) && !name.trim())}
+              >
+                {s.busy ? 'רק רגע…' : action}
                 <Icon name="left" />
               </button>
-              <div className="form-links">
-                {login && (
-                  <button className="plain" type="button" onClick={() => navigate('register')}>
-                    הפעלת חשבון מנחה
-                  </button>
-                )}
-                {login && (
-                  <button
-                    type="button"
-                    className="plain"
-                    onClick={() => {
-                      setKeyMode(!keyMode);
-                      setPassword('');
-                      setKey('');
-                      s.setError('');
-                    }}
-                  >
-                    {keyMode ? 'כניסה עם סיסמה' : 'כניסה עם מפתח'}
-                  </button>
-                )}
-                {!login && (guest || account) && (
-                  <button
-                    type="button"
-                    className="plain"
-                    onClick={() => {
-                      if (guest) {
-                        s.home();
-                      } else navigate(account ? 'login' : 'home');
-                    }}
-                  >
-                    חזרה
-                  </button>
-                )}
-              </div>
             </form>
+            {reset && (
+              <Popup title="שחזור סיסמה" close={clear}>
+                {!s.localRecovery ? (
+                  <p>
+                    בחשבון צוות יש לפנות למנהל המערכת לאימות הזהות. שחזור עצמי עדיין אינו זמין בסביבה
+                    הזו. אין לשלוח סיסמה או קוד בקבוצה.
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      לשחזור בסביבת הפיתוח המקומית נדרש קוד חד פעמי ממנהל המערכת לאחר אימות זהות. הקוד
+                      תקף לעשר דקות.
+                    </p>
+                    <form
+                      className="foyer-recovery"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (disabled) return;
+                        const data = new FormData(e.currentTarget);
+                        if (
+                          await s.command({
+                            op: 'resetPassword',
+                            credential: {
+                              username: username.trim(),
+                              code: String(data.get('code')).trim(),
+                              password: String(data.get('newPassword')),
+                            },
+                          })
+                        ) {
+                          clear();
+                          setChanged(true);
+                        }
+                      }}
+                    >
+                      <label>
+                        כתובת דוא״ל
+                        <input
+                          required
+                          value={username}
+                          maxLength={254}
+                          autoComplete="username"
+                          dir="auto"
+                          onChange={(e) => setUsername(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        קוד שחזור
+                        <input
+                          name="code"
+                          type="password"
+                          dir="ltr"
+                          maxLength={256}
+                          required
+                          autoComplete="one-time-code"
+                        />
+                      </label>
+                      <label>
+                        סיסמה חדשה
+                        <input
+                          name="newPassword"
+                          type="password"
+                          minLength={12}
+                          maxLength={128}
+                          required
+                          dir="ltr"
+                          autoComplete="new-password"
+                        />
+                      </label>
+                      <small>יש לבחור סיסמה באורך 12 תווים לפחות.</small>
+                      {s.error && <p role="alert">{s.error}</p>}
+                      <button className="foyer-primary" disabled={disabled}>
+                        עדכון סיסמה
+                      </button>
+                    </form>
+                  </>
+                )}
+              </Popup>
+            )}
+          </div>
+        </>
+      )}
+      <footer className="foyer-footer">
+        <button onClick={() => open('help')}>
+          <SymbolIcon name="help" />
+          עזרה
+        </button>
+        <button onClick={() => open('privacy')}>
+          <SymbolIcon name="privacy" />
+          מדיניות פרטיות
+        </button>
+        {!secureDeployment && view === 'home' && (
+          <button
+            disabled={disabled}
+            onClick={() => void s.command({ op: 'create', seed: true, name: 'מנחה' })}
+          >
+            <Icon name="play" />
+            פתיחת הדגמה
+          </button>
+        )}
+        {!secureDeployment && (view === 'login' || view === 'cohost') && (
+          <details className="foyer-devtools">
+            <summary>כלי פיתוח</summary>
+            <div>
+              <button onClick={() => navigate('key')}>כניסה עם מפתח</button>
+              <button onClick={() => navigate('activate')}>הפעלת חשבון מנחה</button>
+            </div>
+          </details>
+        )}
+      </footer>
+    </main>
+  );
+}
+
+export function Entrance({ session: s }: { session: Session }) {
+  const room = s.state;
+  const [view, setView] = useState<Screen>(() => (room?.isHost ? 'invitation' : 'dashboard'));
+  const [popup, open] = useState<Dialog>(null),
+    [alias, setAlias] = useState(() => room?.people.find((p) => p.id === room.selfId)?.name || 'מטפלת');
+  const allowed = s.signedIn || !!room?.isHost;
+  useEffect(() => {
+    const me = room?.people.find((p) => p.id === room.selfId);
+    if (me) setAlias(me.name);
+  }, [room?.roomId]);
+  const processing = !!room && room.isHost && !room.started;
+  const go = (page: Screen) => {
+    s.setError('');
+    setView(page);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+  const logout = async () => {
+    if (processing && !(await s.command({ op: 'leave' }))) return;
+    if (!processing && !(await s.command({ op: 'signOut' }))) return;
+    resetDevices();
+    s.home();
+    setAlias('מטפלת');
+    go('dashboard');
+    open(null);
+  };
+  const cancel = async () => {
+    if (!(await s.command({ op: 'end' }))) return;
+    s.home();
+    go('dashboard');
+    open(null);
+  };
+  useEffect(() => {
+    if (!allowed) {
+      setView('dashboard');
+      setAlias('מטפלת');
+      open(null);
+      resetDevices();
+    }
+  }, [allowed]);
+  return (
+    <>
+      {!allowed ? (
+        <Start
+          session={s}
+          open={open}
+          ready={(secondary) => go(secondary ? 'equipment' : 'dashboard')}
+        />
+      ) : (
+        <main
+          className={
+            'foyer-start foyer-admin ' + (view === 'dashboard' ? 'foyer-overview' : 'foyer-setup')
+          }
+        >
+          <aside className="foyer-sidebar">
+            <DramaLogo />
+            <nav aria-label="תפריט מטפלת">
+              <button
+                aria-current={view === 'dashboard' ? 'page' : undefined}
+                onClick={() => go('dashboard')}
+              >
+                <SymbolIcon name="home" />
+                עמוד הבית
+              </button>
+              <button
+                aria-current={view === 'details' || view === 'permissions' ? 'page' : undefined}
+                onClick={() => go('details')}
+              >
+                <Icon name="plus" />
+                {processing ? 'עריכת מפגש' : 'יצירת מפגש חדש'}
+              </button>
+              {processing && (
+                <button
+                  aria-current={view === 'invitation' || view === 'equipment' ? 'page' : undefined}
+                  onClick={() => go('invitation')}
+                >
+                  <SymbolIcon name="calendar" />
+                  המפגש שלי
+                </button>
+              )}
+              <button onClick={() => open('profile')}>
+                <SymbolIcon name="gear" />
+                הגדרות אישיות
+              </button>
+              <button onClick={() => open('guide')}>
+                <SymbolIcon name="help" />
+                עזרה והדרכה
+              </button>
+              <button onClick={() => (processing ? open('logout') : void logout())}>
+                <Icon name="exit" />
+                התנתקות
+              </button>
+            </nav>
+          </aside>
+          <div className="foyer-admin-work">
+            {view !== 'dashboard' ? (
+              <button className="foyer-back" onClick={() => go('dashboard')}>
+                חזרה לעמוד הבית
+                <Icon name="left" />
+              </button>
+            ) : (
+              <button className="foyer-account" onClick={() => open('profile')}>
+                <SymbolIcon name="user" />
+                <bdi>{alias}</bdi>
+                <SymbolIcon name="chevron" />
+              </button>
+            )}
+            <MeetingSetup
+              key={
+                (room?.roomId || 'new') +
+                (view === 'details' || view === 'permissions' ? '-edit' : '-view')
+              }
+              session={s}
+              page={view}
+              go={go}
+              alias={alias}
+              setAlias={setAlias}
+              cancel={() => open('cancel')}
+            />
+          </div>
+        </main>
+      )}
+      {popup === 'profile' && (
+        <Profile initial={alias} set={setAlias} close={() => open(null)} session={s} />
+      )}
+      {popup && popup !== 'profile' && (
+        <Popup
+          close={() => open(null)}
+          title={
+            {
+              help: 'עזרה',
+              guide: 'עזרה והדרכה',
+              privacy: 'מדיניות פרטיות',
+              logout: 'יציאה מהחדר והתנתקות',
+              cancel: 'ביטול המפגש',
+            }[popup]
+          }
+        >
+          {(popup === 'help' || popup === 'guide') && (
+            <Suspense fallback={<p role="status">טוענים תצוגה מקדימה…</p>}>
+              <Preview />
+            </Suspense>
           )}
-        </section>
-        {view === 'guide' && <Preview />}
-        <div className="dev">
-          <Icon name="lock" />
-          סביבת תרגול לצוות בלבד. אין להזין פרטי מטופלים.
-          {view !== 'home' && s.mediaProfile === 'cloud' && (
-            <span>האודיו והווידאו בחדר צוות עוברים דרך LiveKit Cloud.</span>
+          {popup === 'help' ? (
+            <>
+              <p>
+                מטפלות מורשות נכנסות עם כתובת דוא״ל וסיסמה. משתתפים נכנסים דרך קישור וממתינים לאישור
+                המטפלת.
+              </p>
+              <p>
+                בדיקת המצלמה והמיקרופון מתחילה רק בלחיצה. אם הדפדפן חסם אותם, אפשר לבדוק את הרשאות האתר
+                ליד שורת הכתובת.
+              </p>
+              <p>בגרסת ההדגמה משתמשים בדמויות מדומות בלבד.</p>
+            </>
+          ) : popup === 'guide' ? (
+            <>
+              <p>
+                בחרי מפגש אישי או קבוצתי. הגדירי מה יוכלו המשתתפים לעשות ושלחי את הקישור בערוץ מורשה.
+              </p>
+              <p>
+                אפשר להזמין מטפלת נוספת דרך קישור נפרד. לכל מטפלת חשבון משלה. הכניסה של כל ילד מחייבת
+                אישור.
+              </p>
+              <p>במפגש ניתן להפעיל חימום, להזמין ילדים לבמה, להחליף תפקידים ולסיים במעגל שיתוף.</p>
+            </>
+          ) : popup === 'privacy' ? (
+            <>
+              <p>זו סביבת פיתוח לצוות בלבד. אין להזין פרטי מטופלים או להשתמש בה לטיפול אמיתי.</p>
+              <p>
+                המערכת אינה מקליטה את החדר. כינויים ופעילות משותפת משמשים לסנכרון המפגש. קישורים ואסימוני
+                כניסה מיועדים רק למי שקיבל אותם.
+              </p>
+              <p>
+                {s.mediaProfile === 'cloud'
+                  ? 'בחדר צוות השמע והתמונה עוברים דרך LiveKit Cloud.'
+                  : 'השמע והתמונה מופעלים רק אחרי אישור כניסה ובחירה מפורשת במכשיר.'}{' '}
+                בדיקת הציוד לפני הכניסה נשארת במכשיר הזה.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>
+                {popup === 'logout'
+                  ? 'תצאי מהחדר ומהחשבון. בהיעדר מטפלת נוספת החדר ייסגר אחרי פרק ההמתנה.'
+                  : 'המפגש ייסגר לכל המשתתפים וקישור ההזמנה יפסיק לפעול.'}
+              </p>
+              {s.error && <p role="alert">{s.error}</p>}
+              <div className="foyer-actions">
+                <button onClick={() => open(null)} className="foyer-quiet">
+                  חזרה
+                </button>
+                <button
+                  className="foyer-delete"
+                  disabled={s.busy}
+                  onClick={() => void (popup === 'logout' ? logout() : cancel())}
+                >
+                  {popup === 'logout' ? 'יציאה והתנתקות' : 'כן, לבטל את המפגש'}
+                </button>
+              </div>
+            </>
           )}
-        </div>
-      </main>
+        </Popup>
+      )}
     </>
   );
 }

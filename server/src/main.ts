@@ -4,7 +4,7 @@ import { NestFactory } from '@nestjs/core'
 import { Server, type Socket } from 'socket.io'
 import { StageMedia } from '@stage/media/server'
 import { Rooms } from './rooms.js'
-import { authenticateFacilitator, registerFacilitator } from './facilitator.js'
+import { authenticateFacilitator, registerFacilitator, resetFacilitatorPassword } from './facilitator.js'
 import { readFileSync } from 'node:fs'
 import { allowSocket, previewHandler, previewSettings } from './secure.js'
 
@@ -24,7 +24,7 @@ const port = Number(process.env.STAGE_PORT ?? 4311)
 const io = new Server(app.getHttpServer(), {
   serveClient: false,
   ...(preview ? { transports: ['websocket' as const] } : {}),
-  maxHttpBufferSize: 16_384,
+  maxHttpBufferSize: 48_000,
   pingInterval: 2000,
   pingTimeout: 3000,
   allowRequest(req, done) {
@@ -152,6 +152,7 @@ function publish(id: string) {
   }
 }
 const badLogins: number[] = []
+const resetAttempts: number[] = []
 function requireBudget(times: number[], limit: number, windowMs: number) {
   const now = Date.now()
   while (times.length && times[0] < now - windowMs) times.shift()
@@ -165,7 +166,7 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   if (
     previous &&
     rooms.roomStatus(previous) === 'ended' &&
-    ['signIn', 'signOut', 'registerStaff'].includes(String(c.op))
+    ['signIn', 'signOut', 'registerStaff', 'resetPassword'].includes(String(c.op))
   ) {
     rooms.disconnect(s)
   }
@@ -181,6 +182,13 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   }
   let session
   switch (c.op) {
+    case 'resetPassword':
+      if (rooms.roomOf(s)) throw Error('חיבור זה כבר נמצא בחדר')
+      requireBudget(resetAttempts, 8, 60_000)
+      if (!(await resetFacilitatorPassword(c.credential)))
+        throw Error('האיפוס לא הושלם. יש לבדוק את הפרטים ואת תוקף הקוד')
+      delete socket.data.staff
+      return
     case 'registerStaff':
       if (rooms.roomOf(s)) throw Error('חיבור זה כבר נמצא בחדר')
       requireBudget(badLogins, 12, 60_000)
@@ -201,7 +209,7 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       if (preview && c.seed === true) throw Error('חדר הדגמה זמין בפיתוח מקומי בלבד')
       const staff = c.seed === true ? undefined : await login()
       if (!socket.connected) return
-      session = rooms.create(s, String(c.name ?? ''), c.seed === true, c.mode, staff)
+      session = rooms.create(s, String(c.name ?? ''), c.seed === true, c.mode, staff, c)
       break
     }
     case 'joinHost': {
@@ -230,8 +238,12 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   return session
 }
 io.on('connection', (socket) => {
-  const endpoint=process.env.LIVEKIT_URL;
-  socket.emit('media:profile',!endpoint?'off':new URL(endpoint).hostname.endsWith('.livekit.cloud')?'cloud':'self-hosted');
+  socket.emit('staff:localRecovery', !preview && process.env.STAGE_SHARED_DB !== 'yes' && (!process.env.DATABASE_URL || new URL(process.env.DATABASE_URL).hostname === '127.0.0.1'))
+  const endpoint = process.env.LIVEKIT_URL
+  socket.emit(
+    'media:profile',
+    !endpoint ? 'off' : new URL(endpoint).hostname.endsWith('.livekit.cloud') ? 'cloud' : 'self-hosted',
+  )
   const times: number[] = []
   let busy = false
   socket.on('command', async (input, cb) => {
@@ -318,7 +330,7 @@ setInterval(() => {
 setInterval(() => {
   rooms.sweep()
   for (const [id, last] of current) {
-    if (rooms.roomStatus(id) !== last) publish(id)
+    if (rooms.roomStatus(id) !== last || rooms.expirePrompts(id)) publish(id)
     if (rooms.roomStatus(id) === 'ended' && !rooms.roomSockets(id).length) current.delete(id)
   }
 }, 1000).unref()

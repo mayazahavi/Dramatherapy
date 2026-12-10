@@ -7,7 +7,7 @@ const browser = await chromium.launch({
   executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),
   args: ['--use-fake-device-for-media-stream'],
 });
-const base = 'http://127.0.0.1:4310/';
+const base = 'http://127.0.0.1:' + (process.env.STAGE_TEST_WEB === '4312' ? 4312 : 4310) + '/';
 const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
 async function demo() {
   const p = await browser.newPage({ permissions: ['camera'], locale: 'he-IL' });
@@ -50,16 +50,18 @@ async function stopped(p) {
 }
 async function closeRoom(p) {
   await click(p, 'סיום המפגש');
-  await click(p, 'כן, לסיים');
+  await click(p, 'סיום לכולם');
   await p.getByRole('heading', { name: 'המפגש הסתיים' }).waitFor();
 }
 try {
   const p = await demo();
   const guest = await browser.newPage();
   guest.setDefaultTimeout(4500);
+  await click(p, 'הזמנה למפגש');
   await guest.goto(await p.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href'));
   await guest.getByLabel('כינוי').fill('צופה');
   await click(guest, 'בקשת כניסה');
+  await click(p, 'משתתפים במפגש');
   await click(p, 'אישור כניסה');
   await guest.locator('.actor.facilitator').waitFor();
   await p.evaluate(() => (window.deny = true));
@@ -71,7 +73,8 @@ try {
   const target = p.getByLabel('הצגת הווידאו על');
   assert.equal(await target.locator('option').count(), 4);
   await target.selectOption({ label: 'אור' });
-  await click(p.locator('.person').filter({ hasText: 'אור' }), 'לבמה');
+  await click(p, 'פעולות עבור אור');
+  await click(p, 'העברה לבמה');
   await frames(p, '.onstage');
   await guest.locator('.onstage').waitFor();
   assert.equal(await guest.locator('.actor video').count(), 0);

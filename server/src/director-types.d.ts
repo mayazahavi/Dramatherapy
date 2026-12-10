@@ -1,0 +1,82 @@
+export type Permission = [
+  'move',
+  'role',
+  'swap',
+  'double',
+  'size',
+  'props',
+  'draw',
+  'background',
+  'warmup',
+][number]
+export type Permissions = Record<Permission, boolean>
+export type Phase = 'open' | 'checkin' | 'warmup' | 'stage' | 'sharing'
+export type Movement = 'guided' | 'free' | 'locked'
+export type Warmup = 'ball' | 'object' | 'theatre' | 'motion'
+export type Role = { id: string; role: string }
+export type DrawStroke = {
+  tool: 'brush' | 'eraser' | 'rect' | 'oval' | 'line'
+  color: string
+  width: number
+  points: [number, number][]
+}
+export type Drawing = { target: string; strokes: DrawStroke[] }
+export type Prop = {
+  target: string
+  id: string
+  kind: string
+  x: number
+  y: number
+  scale: number
+  color: string
+  owner: string
+  label: string
+  rotation: number
+}
+export type Director = {
+  title: string
+  duration: number
+  hosts: 1 | 2
+  startsAt: string
+  capacity: number
+  startedAt: number | null
+  primaryId: string
+  canEnd: boolean
+  permissions: Permissions
+  original: Permissions
+  overrides: Record<string, Partial<Permissions>>
+  phase: Phase
+  stageOpen: boolean
+  centerId: string
+  movement: Movement
+  question: string
+  object: string
+  turn: string
+  warmup: Warmup
+  instruction: string
+  pass: 'guided' | 'free'
+  warmupPaused: boolean
+  poses: Record<string, string>
+  lead: string
+  leadDirecting: boolean
+  roleInvites: (Role & { ref: string })[]
+  pausedBy: string[]
+  artConsent: string[]
+  cast: Role[]
+  originalCast: Role[]
+  activityPaused: boolean
+  swap: { ref: string; from: string; to: string; approved: boolean; accepted: boolean } | null
+  double: {
+    ref: string
+    id: string
+    target: string
+    approved: boolean
+    accepted: boolean
+    body: boolean
+  } | null
+  chair: { visible: boolean; name: string; x: number; y: number }
+  drawings: Drawing[]
+  props: Prop[]
+  positions: Record<string, [number, number]>
+  avRequest: { device: 'camera' | 'mic'; on: boolean; at: number } | null
+}

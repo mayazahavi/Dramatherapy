@@ -1,50 +1,96 @@
-import {chromium} from 'playwright';
-import {existsSync} from 'node:fs';
+// Public demo flow only. All participants are synthetic.
+import { chromium } from 'playwright';
+import { existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
-const bin='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const browser = await chromium.launch({executablePath:process.env.STAGE_BROWSER_BIN || (existsSync(bin)?bin:undefined)});
-const btn=(page,name)=>page.getByRole('button',{name,exact:true});
-const click=(page,name)=>btn(page,name).click();
-const base='http://127.0.0.1:4310/';
+const bin = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({
+  executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(bin) ? bin : undefined),
+});
+const btn = (page, name) => page.getByRole('button', { name, exact: true });
+const click = (page, name) => btn(page, name).click();
+const base = 'http://127.0.0.1:' + (process.env.STAGE_TEST_WEB === '4312' ? 4312 : 4310) + '/';
 try {
- const h=await browser.newPage({locale:'he-IL'});
- h.setDefaultTimeout(5500);
- await h.goto(base);
- await click(h,'מדריך למפגש');
- await click(h,'מעגל');
- assert.equal(await h.locator('.preview-person.onstage').count(),0);
- await click(h,'הצגת תרגיל');
- await h.waitForFunction(()=>document.querySelectorAll('.preview-person.onstage').length===2);
- await h.getByRole('heading',{name:'ניהול מפגש'}).waitFor();
- await click(h,'חזרה לסטודיו');
- await click(h,'פתיחת הדגמה');
- const url=await h.getByRole('link',{name:/פתיחת חלון משתתף/}).getAttribute('href');
- await click(h,'העתקת קישור');
- await h.locator('button:has-text("הקישור הועתק"), input[aria-label="קישור להזמנה"]').first().waitFor();
- const join=async(name)=>{
-   const p=await browser.newPage({locale:'he-IL'});p.setDefaultTimeout(5500);
-   await p.goto(url);await p.getByLabel('כינוי').fill(name);await click(p,'בקשת כניסה');
-   await p.getByRole('heading',{name:'ממתינים לאישור'}).waitFor();
-   return p;
- };
- const a=await join('בדיקה א');await click(a,'ביטול הבקשה');
- await btn(a,'פתיחת הדגמה').waitFor();
- await h.locator('.waiting').waitFor({state:'hidden'});
- const b=await join('בדיקה ב');await click(h,'דחייה');
- await b.getByRole('heading',{name:'הכניסה לא אושרה'}).waitFor();await click(b,'חזרה למסך הבית');
- await click(h,'העלאה לבמה'); await click(h,'סגירה');
- await click(h,'העלאה לבמה');await click(h.getByRole('dialog'),'אור');
- await h.locator('.person').filter({hasText:'גל'}).getByRole('button',{name:'לבמה'}).click();
- await click(h,'התחלת תרגיל');await click(h,'בקשת החלפה לדוגמה');await click(h,'ביטול');
- await btn(h,'בקשת החלפה לדוגמה').waitFor();
- await h.getByLabel('רקע להדגמה').selectOption('garden');
- await click(h,'איפוס התרגיל');await click(h,'ביטול');assert.equal(await h.locator('.actor.onstage').count(),2);
- await click(h,'איפוס התרגיל');await click(h,'חזרה למעגל');
- await h.waitForFunction(()=>!document.querySelector('.actor.onstage, .backdrop'));
- await click(h,'כלי במה');await click(h,'פתיחת כלי המפגש');await click(h,'סגירת הכלים');
- await btn(h,'פתיחת כלי המפגש').waitFor();
- await click(h,'סיום המפגש');await click(h,'ביטול');await click(h,'סיום המפגש');await click(h,'כן, לסיים');
- await click(h,'חזרה למסך הבית');
- await btn(h,'פתיחת הדגמה').waitFor();
- console.log('PASS: preview, guide, copy or fallback, guest cancellation and rejection, picker, swap cancellation, reset, tool closing, cancel end and return home.');
-}finally{await browser.close();}
+  const h = await browser.newPage({ locale: 'he-IL' });
+  h.setDefaultTimeout(6800);
+  const side = h.locator('.dt-side');
+  const nav = async (n) => {
+    await click(side, 'חזרה לתפריט');
+    await click(side, n);
+  };
+  await h.goto(base);
+  await click(h, 'עזרה');
+  await h.getByRole('dialog').waitFor();
+  const guide = h.getByRole('dialog');
+  await click(guide, 'תרגיל בזוג');
+  await guide.locator('.preview-person.onstage').nth(1).waitFor();
+  await click(guide, 'מעגל');
+  assert.equal(await guide.locator('.onstage').count(), 0);
+  assert.equal(await guide.locator('video').count(), 0);
+  await click(h, 'סגירה');
+  await click(h, 'פתיחת הדגמה');
+  const character = h.locator('.actor').filter({ hasText: 'גל' }).first();
+  await character.locator('.face').click();
+  await btn(side, 'בחירה לתפקיד').waitFor();
+  await click(side, 'חזרה לתפריט');
+  await character.press('Enter');
+  await click(side, 'בחירה לתפקיד');
+  assert.equal(
+    await side.getByLabel('פרוטגוניסט · בעל הסיפור').locator('option:checked').textContent(),
+    'גל',
+  );
+  await click(h, 'עזרה');
+  await h.getByText('איך מעלים סצנה?').waitFor();
+  await click(side, 'הזמנה למפגש');
+  const url = await h.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href');
+  await click(h, 'העתקת קישור');
+  await h.locator('button:has-text("הקישור הועתק"), input[aria-label="קישור להזמנה"]').first().waitFor();
+  const join = async (name) => {
+    const p = await browser.newPage({ locale: 'he-IL' });
+    p.setDefaultTimeout(5500);
+    await p.goto(url);
+    await p.getByLabel('כינוי').fill(name);
+    await click(p, 'בקשת כניסה');
+    await p.getByRole('heading', { name: 'ממתינים לאישור' }).waitFor();
+    return p;
+  };
+  await click(h, 'משתתפים במפגש');
+  const a = await join('בדיקה א');
+  await click(a, 'ביטול הבקשה');
+  await btn(a, 'פתיחת הדגמה').waitFor();
+  await btn(side, 'אישור כניסה').waitFor({ state: 'hidden' });
+  const b = await join('בדיקה ב');
+  await click(side, 'דחייה');
+  await b.getByRole('heading', { name: 'הכניסה לחדר נסגרה' }).waitFor();
+  await click(b, 'חזרה למסך הבית');
+  await nav('משחקי תפקידים');
+  await side.getByLabel('תפקיד בסצנה 1').fill('מורה');
+  await side.getByLabel('תפקיד בסצנה 2').fill('תלמיד');
+  await click(side, 'התחלת משחק ופתיחת במה');
+  await click(side, 'חילופי תפקידים');
+  await click(side, 'בקשת החלפה');
+  await click(side, 'דחיית החלפה');
+  await btn(side, 'בקשת החלפה').waitFor();
+  await click(side, 'חזרה למשחק');
+  assert.equal(await side.getByLabel('תפקיד של אור').inputValue(), 'מורה');
+  await click(side, 'סיום והשארת הבמה פתוחה');
+  await h.locator('.theater.performing').waitFor();
+  await nav('עבודה על הבמה');
+  await side.getByText('בחירת שחקנים בהובלת משתתף', { exact: true }).click();
+  await click(side, 'פתיחת כלי המפגש');
+  await click(side, 'סגירת הכלים');
+  await btn(side, 'סגירת הכלים').waitFor({ state: 'detached' });
+  assert.equal(await side.locator('details[open]').count(), 0);
+  await click(side, 'סיום וחזרה למעגל');
+  await h.locator('.theater.circle').waitFor();
+  await click(h, 'סיום המפגש');
+  await click(h, 'חזרה למפגש');
+  await click(h, 'סיום המפגש');
+  await click(h, 'סיום לכולם');
+  await click(h, 'חזרה למסך הבית');
+  await btn(h, 'פתיחת הדגמה').waitFor();
+  console.log(
+    'PASS guide, invites, admission cancellation, rejection, swap refusal, end to open stage, workshop, close and return home.',
+  );
+} finally {
+  await browser.close();
+}

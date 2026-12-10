@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual, scrypt, randomBytes } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual, scrypt, randomBytes } from "node:crypto";
 import { promisify } from "node:util";
 import pg from "pg";
 const derive = promisify(scrypt);
@@ -7,11 +7,12 @@ const raw = (s: unknown): s is string =>
   typeof s === "string" && /^[A-Za-z0-9_-]{43}$/.test(s);
 const obj = (x: unknown): x is Record<string, unknown> =>
   !!x && typeof x === "object";
-const name = (s: unknown) =>
-  typeof s === "string" &&
-  /^[\p{L}\p{N}_.-]{3,48}$/u.test(s.trim().normalize("NFKC"))
-    ? s.trim().normalize("NFKC").toLowerCase()
-    : "";
+const name = (s: unknown) => {
+  if(typeof s!=='string')return ''
+  const user=s.trim().normalize('NFKC').toLowerCase()
+  if(/^[\p{L}\p{N}_.-]{3,48}$/u.test(user))return user
+  return user.length<=254 && /^[^\s@]{1,64}@[a-z0-9.-]+\.[a-z]{2,63}$/i.test(user)?user:''
+}
 const safePassword = (p: unknown): p is string =>
   typeof p === "string" && p.length >= 12 && p.length <= 128;
 let pool: pg.Pool | undefined;
@@ -36,6 +37,84 @@ const localStaff = (h: Buffer) =>
   [process.env.STAGE_STAFF_KEY, process.env.STAGE_STAFF_KEY_2].some(
     (k) => raw(k) && timingSafeEqual(h, digest(k)),
   );
+
+type ResetRow = {
+  key_hash: Buffer;
+  password_hash: Buffer;
+  password_salt: Buffer;
+};
+
+async function recoveryAccount(user: string): Promise<ResetRow | undefined> {
+  if (!user || process.env.STAGE_SHARED_DB === "yes") return;
+  if (process.env.DATABASE_URL) {
+    const url = new URL(process.env.DATABASE_URL);
+    if (url.hostname !== "127.0.0.1" || url.search) return;
+    return (await db().query<ResetRow>(
+      "SELECT key_hash,password_hash,password_salt FROM public.stage_facilitators WHERE username=$1 AND enabled AND password_hash IS NOT NULL",
+      [user],
+    )).rows[0];
+  }
+  const row = testRegistry.get(user);
+  return row && localStaff(row.key_hash) ? row : undefined;
+}
+
+// A new password salt/hash invalidates all codes for this account, including
+// simultaneous operator-issued codes. Neither the code nor its MAC is stored.
+function resetMac(user: string, prefix: string, row: ResetRow) {
+  return createHmac("sha256", row.password_hash)
+    .update("stage:staff-password-reset:v1\0")
+    .update(row.key_hash)
+    .update(row.password_salt)
+    .update(JSON.stringify([user, prefix]))
+    .digest("base64url");
+}
+
+// Operator CLI only. This function must never be dispatched over the socket.
+export async function issueStaffResetCode(username: unknown, clock = Date.now) {
+  const user = name(username);
+  const row = await recoveryAccount(user);
+  if (!row) return null;
+  const prefix = "R1." + clock() + "." + randomBytes(16).toString("base64url");
+  return prefix + "." + resetMac(user, prefix, row);
+}
+
+export async function resetFacilitatorPassword(c: unknown, clock = Date.now) {
+  if (!obj(c) || !safePassword(c.password) || typeof c.code !== "string") return false;
+  const user = name(c.username);
+  const parsed = /^(R1\.(\d{13})\.[A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/.exec(c.code);
+  if (!parsed || !user) return false;
+  const issued = Number(parsed[2]);
+  const valid = () => {
+    const age = clock() - issued;
+    return age >= 0 && age < 600_000;
+  };
+  if (!valid()) return false;
+  try {
+    const row = await recoveryAccount(user);
+    const expected = resetMac(user, parsed[1], row ?? {
+      key_hash: Buffer.alloc(32), password_hash: Buffer.alloc(64), password_salt: Buffer.alloc(16),
+    });
+    if (!timingSafeEqual(Buffer.from(parsed[3]), Buffer.from(expected)) || !row) return false;
+    const salt = randomBytes(16);
+    const hash = (await derive(c.password, salt, 64)) as Buffer;
+    if (!valid()) return false;
+    if (process.env.DATABASE_URL) {
+      const result = await db().query(
+        `UPDATE public.stage_facilitators SET password_salt=$1, password_hash=$2
+          WHERE username=$3 AND enabled AND key_hash=$4 AND password_hash=$5 AND password_salt=$6
+          AND clock_timestamp() < to_timestamp($7::double precision / 1000.0)`,
+        [salt, hash, user, row.key_hash, row.password_hash, row.password_salt, issued + 600_000],
+      );
+      return result.rowCount === 1;
+    }
+    if (!localStaff(row.key_hash) || testRegistry.get(user) !== row) return false;
+    testRegistry.set(user, { ...row, username: user, password_salt: salt, password_hash: hash });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function authenticateFacilitator(
   c: unknown,
 ): Promise<string | null> {

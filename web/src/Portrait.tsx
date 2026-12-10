@@ -1,4 +1,4 @@
-// Only used for named synthetic characters. A real camera-off state keeps its initial.
+// Synthetic characters only. Camera-off participants use a neutral silhouette.
 const models = [
   ['#e5ac80', '#443045', '#af709f', '#f7dec4'],
   ['#b97854', '#3e2530', '#37837b', '#f7c996'],
@@ -6,14 +6,20 @@ const models = [
   ['#efb483', '#352339', '#c75843', '#d5e6d2'],
   ['#edbc9c', '#724330', '#5863a7', '#f5d0dc'],
   ['#ac684b', '#392637', '#a65287', '#fbe7ac'],
-];
+  ['#edc1a0', '#583e40', '#35766f', '#e3c8ee'],
+  ['#f2bf99', '#a5662c', '#5b468c', '#bfe1df'],
+  ['#a96442', '#322636', '#3c7188', '#f9d3cd'],
+  ['#d39775', '#884638', '#954371', '#dfe0ff'],
+]
 export function Portrait({ index }: { index: number }) {
-  const [skin, hair, shirt, sky] = models[index % models.length];
-  const style = index % 4;
+  const [skin, hair, shirt, sky] = models[index % models.length]
+  const style = index % 4
   return (
     <svg viewBox="0 0 100 100" className="portrait" aria-hidden="true">
       <path fill={sky} d="M0 0h100v100H0z" />
-      {style === 0 && <path fill={hair} d="M15 90C10 74 18 62 16 43C10 1 82-8 85 36Q85 63 92 83Z" />}
+      {style === 0 && (
+        <path fill={hair} d="M15 90C10 74 18 62 16 43C10 1 82-8 85 36Q85 63 92 83Z" />
+      )}
       <path fill={shirt} d="M9 105Q14 82 39 79H61Q87 81 92 105Z" />
       <path fill={skin} d="M40 67V82Q50 95 60 82V67" />
       <path fill="#703834" opacity=".18" d="M40 69V79Q52 85 60 76V67Z" />
@@ -47,6 +53,31 @@ export function Portrait({ index }: { index: number }) {
           <path d="M23 53Q4 10 50 9Q91 6 78 52L70 32L66 37 51 29 53 35 40 32 35 36 30 32Z" />
         )}
       </g>
+      {index === 4 && (
+        <path
+          d="M19 42Q28-7 74 23"
+          fill="none"
+          stroke="#f4bb45"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+      )}
+      {index === 8 && (
+        <path
+          d="M68 27l8 7m-13-3 7 7"
+          fill="none"
+          stroke="#b0e2ef"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+      )}
+      {index === 7 && (
+        <g fill="#6e539a">
+          <path d="M15 48C10-2 90-2 85 48" fill="none" stroke="#6e539a" strokeWidth="5" />
+          <rect x="9" y="41" width="13" height="22" rx="6" />
+          <rect x="78" y="41" width="13" height="22" rx="6" />
+        </g>
+      )}
       <g fill="none" stroke={hair} strokeLinecap="round" strokeWidth="2.4">
         <path d="M30 44q5-4 11-2m18 0q6-2 11 2" />
         <path stroke="#723830" d="M42 64Q50 71 58 64" />
@@ -68,5 +99,5 @@ export function Portrait({ index }: { index: number }) {
       )}
       <path fill="none" stroke="white" strokeWidth="3" opacity=".75" d="M37 81Q49 98 63 81" />
     </svg>
-  );
+  )
 }

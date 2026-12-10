@@ -1,0 +1,760 @@
+import { useEffect, useState, useRef, type PointerEvent, type KeyboardEvent } from 'react'
+import { PropArt, ChairArt, catalog, Ink, type Kind } from './CreativeArt'
+import type { Scene, Snapshot, useRoom } from './room'
+import { can, direct, directs, type DrawStroke, type Prop } from './director'
+import type { Point } from './stageLayout'
+import './creative.css'
+type Send = ReturnType<typeof useRoom>['command']
+type Panel = { room: Snapshot; send: Send }
+type Section = 'props' | 'drawing' | 'background' | 'chair'
+const colors = ['#743eb2', '#c33f76', '#ea7748', '#edb43b', '#428669', '#2974b4', '#352a4b']
+const scenes = { studio: 'חדר ניטרלי', garden: 'פארק', classroom: 'כיתה' }
+const labels = {
+  props: 'אביזרים ותחפושות',
+  drawing: 'ציור חופשי',
+  chair: 'הכיסא הריק',
+  background: 'רקעים ותפאורה',
+}
+const tools = { brush: 'מברשת', eraser: 'מחק', line: 'קו', rect: 'מלבן', oval: 'אליפסה' }
+const toolPaths = {
+  brush: 'M10 14 18 4q3-3 3 1L14 16M9 14c-5 0-3 5-7 6 9 2 12-4 7-6Z',
+  eraser: 'M3 14 14 3l7 7-11 11H7Zm5-5 7 7m-5 5h11',
+  line: 'M5 18 19 5M5 18v1m14-15v1',
+  rect: 'M4 5h16v14H4Z',
+  oval: 'M21 12a9 7 0 1 1-18 0 9 7 0 1 1 18 0',
+}
+const display = (p: Prop) => catalog[p.kind as Kind] || 'אביזר'
+const choices = (room: Snapshot, key: 'props' | 'draw' = 'props') =>
+  room.people.filter(
+    (p) =>
+      p.online &&
+      !p.isHost &&
+      (room.isHost || room.selfId === p.id || directs(room.director, room.selfId, p.id, key)) &&
+      (p.stage ||
+        room.director.cast.some((a) => a.id === p.id) ||
+        (room.director.double?.id === p.id &&
+          room.director.double.approved &&
+          room.director.double.accepted &&
+          room.director.double.body)),
+  )
+function Palette({ color, onColor }: { color: string; onColor: (value: string) => void }) {
+  return (
+    <div className="creation-swatches" role="group" aria-label="בחירת צבע">
+      {colors.map((v, i) => (
+        <button
+          key={v}
+          aria-label={['סגול כהה', 'ורוד', 'כתום', 'צהוב', 'ירוק יער', 'כחול כהה', 'סגול שחור'][i]}
+          aria-pressed={v === color}
+          style={{ background: v }}
+          onClick={() => onColor(v)}
+        />
+      ))}
+      <input
+        type="color"
+        aria-label="צבע מותאם אישית"
+        value={color}
+        onChange={(e) => onColor(e.target.value)}
+      />
+    </div>
+  )
+}
+function Target({
+  id,
+  change,
+  room,
+  label,
+  scene = true,
+  purpose = 'props',
+  fixed = false,
+}: {
+  id: string
+  change: (v: string) => void
+  room: Snapshot
+  label: string
+  scene?: boolean
+  purpose?: 'props' | 'draw'
+  fixed?: boolean
+}) {
+  return (
+    <label>
+      {label}
+      <select
+        aria-label={label}
+        disabled={fixed}
+        value={id}
+        onChange={(e) => change(e.target.value)}
+      >
+        {scene && <option value="">על הבמה</option>}
+        {choices(room, purpose).map((q) => (
+          <option key={q.id} value={q.id}>
+            {q.name}
+            {q.role ? ' · ' + q.role : ''}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+// Start in a gap between actors so the therapist can grab a new item immediately.
+function spaceOnStage(room: Snapshot, chair = false) {
+  const actors = choices(room).length
+  if (chair) return { x: actors % 2 ? 75 : 50, y: 63 }
+  const occupied = room.director.props.filter((p) => !p.target).length
+  const lanes = actors % 2 ? [30, 70, 10, 90] : [50, 18, 82, 36, 64]
+  if (room.director.chair.visible)
+    lanes.sort(
+      (a, b) =>
+        Number(Math.abs(a - room.director.chair.x) < 17) -
+        Number(Math.abs(b - room.director.chair.x) < 17),
+    )
+  return {
+    x: lanes[occupied % lanes.length],
+    y: [54, 28, 79][Math.floor(occupied / lanes.length) % 3],
+  }
+}
+function updateXY(kind: Kind, target: string, room: Snapshot): { x: number; y: number } {
+  if (!target) return spaceOnStage(room)
+  if (['crown', 'hat'].includes(kind)) return { x: 50, y: 5 }
+  if (['wand', 'balloon', 'star'].includes(kind)) return { x: 83, y: 40 }
+  return { x: 50, y: 48 }
+}
+function Nudge({ item, send }: { item: { x: number; y: number; id?: string }; send: Send }) {
+  const name = item.id ? 'הזזת האביזר' : 'הזזת הכיסא'
+  const limit = (v: number) => Math.max(0, Math.min(100, v))
+  return (
+    <div className="creation-move" role="group" aria-label={name}>
+      {(
+        [
+          ['שמאלה', '←', -8, 0],
+          ['למעלה', '↑', 0, -8],
+          ['למטה', '↓', 0, 8],
+          ['ימינה', '→', 8, 0],
+        ] as const
+      ).map(([direction, arrow, dx, dy]) => {
+        const x = limit(item.x + dx),
+          y = limit(item.y + dy)
+        return (
+          <button
+            key={direction}
+            aria-label={name + ' ' + direction}
+            title={name + ' ' + direction}
+            disabled={x === item.x && y === item.y}
+            onClick={() =>
+              void send(
+                item.id ? direct('editProp', { id: item.id, x, y }) : direct('chair', { x, y }),
+              )
+            }
+          >
+            {arrow}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
+  const d = room.director
+  const [kind, setKind] = useState<Kind>('cloth'),
+    [color, setColor] = useState('#743eb2'),
+    [to, setTo] = useState(''),
+    [current, setCurrent] = useState('')
+  const target = choices(room).some((p) => p.id === to) ? to : ''
+  const editable = d.props.filter(
+    (item) =>
+      room.isHost ||
+      item.target === room.selfId ||
+      (item.owner === room.selfId &&
+        (!item.target || directs(d, room.selfId, item.target, 'props'))),
+  )
+  const selected = editable.find((q) => q.id === current)
+  const peerItem = !!selected?.target && !room.isHost && selected.target !== room.selfId
+  const targetExpired = (!!to && !target) || (!!current && !selected)
+  const [size, setSize] = useState(1),
+    [angle, setAngle] = useState(0),
+    [label, setLabel] = useState('')
+  useEffect(() => {
+    setSize(selected?.scale ?? 1)
+    setAngle(selected?.rotation ?? 0)
+    setLabel(selected?.label ?? '')
+  }, [selected?.id, selected?.scale, selected?.rotation, selected?.label])
+  function choose(prop: Prop) {
+    setCurrent(prop.id)
+    setKind(prop.kind as Kind)
+    setColor(prop.color)
+    setTo(prop.target)
+  }
+  const submit = async () => {
+    const payload = {
+      kind,
+      color,
+      target,
+      scale: size,
+      rotation: angle,
+      label,
+      ...(selected && selected.target === target ? {} : updateXY(kind, target, room)),
+    }
+    const done = await send(
+      selected ? direct('editProp', { id: selected.id, ...payload }) : direct('prop', payload),
+    )
+    if (done) {
+      setCurrent('')
+      setLabel('')
+      setSize(1)
+      setAngle(0)
+    }
+  }
+  return (
+    <>
+      <div className="creation-catalog" role="group" aria-label="ארגז האביזרים">
+        {(['cloth', 'crown', 'hat', 'wand', 'balloon', 'ball'] as const).map((k) => (
+          <button key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
+            <PropArt
+              kind={k}
+              color={
+                k === kind
+                  ? color
+                  : (
+                      {
+                        crown: '#f9b831',
+                        hat: '#8358ba',
+                        wand: '#3955c3',
+                        balloon: '#e86087',
+                        cloth: '#418b90',
+                        ball: '#dc6c44',
+                      } as Record<string, string>
+                    )[k]
+              }
+            />
+            {catalog[k]}
+          </button>
+        ))}
+      </div>
+      <Palette color={color} onColor={setColor} />
+      <Target label="יעד האביזר" room={room} id={target} change={setTo} fixed={peerItem} />
+      {targetExpired && (
+        <>
+          <small role="status">הבחירה כבר אינה זמינה. בחרו יעד חדש.</small>
+          <button
+            onClick={() => {
+              setCurrent('')
+              setTo('')
+            }}
+          >
+            חזרה לבחירת אביזר
+          </button>
+        </>
+      )}
+      <details open={!!selected || undefined}>
+        <summary>גודל, סיבוב ותווית</summary>
+        {selected && <Nudge item={selected} send={send} />}
+        <label>
+          גודל · {Math.round(size * 100)}%
+          <input
+            aria-label="גודל האביזר"
+            type="range"
+            min=".5"
+            max="2"
+            step=".1"
+            value={size}
+            onChange={(e) => setSize(+e.target.value)}
+          />
+        </label>
+        <label>
+          סיבוב · {angle}°
+          <input
+            aria-label="זווית האביזר"
+            type="range"
+            min="-180"
+            max="180"
+            step="5"
+            value={angle}
+            onChange={(e) => setAngle(+e.target.value)}
+          />
+        </label>
+        <label>
+          תווית לאביזר
+          <input maxLength={36} value={label} onChange={(e) => setLabel(e.target.value)} />
+        </label>
+      </details>
+      <button className="creation-apply" disabled={targetExpired} onClick={submit}>
+        {selected ? 'שמירת האביזר' : target ? 'הצמדה לגוף' : 'הוספה למרחב'}
+      </button>
+      {selected && (
+        <button
+          onClick={() => {
+            setCurrent('')
+            setTo('')
+            setLabel('')
+          }}
+        >
+          ביטול העריכה
+        </button>
+      )}
+      {!!editable.length && (
+        <>
+          <p>אפשר לגרור אביזר למקום חדש או לבחור בו לעריכה.</p>
+          {editable.map((prop) => (
+            <div className="creation-row" key={prop.id}>
+              <button
+                aria-pressed={prop.id === current}
+                aria-label={'עריכת ' + display(prop)}
+                onClick={() => choose(prop)}
+              >
+                <PropArt color={prop.color} kind={prop.kind} />
+                {prop.label || display(prop)} ·{' '}
+                {room.people.find((p) => p.id === prop.target)?.name || 'במה'}
+              </button>
+              <button
+                aria-label={'הסרת ' + display(prop)}
+                onClick={() => void send(direct('removeProp', { id: prop.id }))}
+              >
+                הסרה
+              </button>
+            </div>
+          ))}
+          {room.isHost && (
+            <button onClick={() => void send(direct('clearProps'))}>ניקוי כל האביזרים</button>
+          )}
+        </>
+      )}
+    </>
+  )
+}
+function Sketch({
+  room,
+  send,
+  target,
+  saved,
+}: {
+  room: Snapshot
+  send: Send
+  target: string
+  saved: DrawStroke[]
+}) {
+  const [past, setPast] = useState<DrawStroke[][]>([]),
+    [future, setFuture] = useState<DrawStroke[][]>([]),
+    [strokes, setStrokes] = useState(saved)
+  const [tool, setTool] = useState<DrawStroke['tool']>('brush'),
+    [color, setColor] = useState(colors[0]),
+    [width, setWidth] = useState(5)
+  const [draft, setDraft] = useState<DrawStroke | null>(null),
+    [notice, setNotice] = useState('')
+  const pen = useRef<{ id: number; stroke: DrawStroke } | null>(null)
+  const [cursor, moveCursor] = useState<Point>([50, 50])
+  const previous = useRef(JSON.stringify(saved))
+  const incoming = JSON.stringify(saved)
+  useEffect(() => {
+    if (incoming === previous.current) return
+    const original = previous.current
+    previous.current = incoming
+    if (incoming === JSON.stringify(strokes)) return
+    if (pen.current || original !== JSON.stringify(strokes)) {
+      setNotice('הציור המשותף השתנה. ביטול יטען את הגרסה העדכנית, והחלה תחליף אותה בציור שלך.')
+    } else {
+      setStrokes(saved)
+      setPast([])
+      setFuture([])
+      setNotice('הציור עודכן במפגש.')
+    }
+  }, [incoming, saved, strokes])
+  const used = strokes.reduce((sum, s) => sum + s.points.length, 0)
+  const full = used >= 899 || strokes.length >= 32
+  const point = (e: PointerEvent<HTMLDivElement>): Point => {
+    const box = e.currentTarget.getBoundingClientRect()
+    const n = (x: number) => Math.max(0, Math.min(100, Math.round(x * 100)))
+    return [n((e.clientX - box.left) / box.width), n((e.clientY - box.top) / box.height)]
+  }
+  const put = (next: DrawStroke[]) => {
+    setPast((p) => [...p.slice(-39), strokes])
+    setStrokes(next)
+    setFuture([])
+    setNotice('')
+  }
+  function start(e: PointerEvent<HTMLDivElement>) {
+    if (full || e.button !== 0 || !e.isPrimary || pen.current) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const stroke = { tool, color, width, points: [point(e)] }
+    pen.current = { id: e.pointerId, stroke }
+    setDraft(stroke)
+  }
+  function add(e: PointerEvent<HTMLDivElement>) {
+    if (!pen.current || pen.current.id !== e.pointerId) return
+    extend(point(e))
+  }
+  function extend(p: Point) {
+    if (!pen.current) return
+    const stroke = pen.current.stroke
+    if (stroke.tool !== 'brush' && stroke.tool !== 'eraser') stroke.points = [stroke.points[0], p]
+    else if (String(stroke.points.at(-1)) !== String(p)) stroke.points.push(p)
+    if (stroke.points.length > 512) stroke.points = stroke.points.filter((_, i) => i % 2 === 0)
+    setDraft({ ...stroke })
+  }
+  const abort = () => {
+    pen.current = null
+    setDraft(null)
+  }
+  function finish(e: PointerEvent<HTMLDivElement>) {
+    if (!pen.current || pen.current.id !== e.pointerId) return
+    add(e)
+    commit()
+  }
+  function commit() {
+    if (!pen.current) return
+    const stroke = pen.current.stroke,
+      n = Math.min(36, 900 - used),
+      points = stroke.points
+    if (points.length > n)
+      stroke.points = Array.from(
+        { length: n },
+        (_, i) => points[Math.round((i * (points.length - 1)) / (n - 1))],
+      )
+    put([...strokes, stroke])
+    abort()
+  }
+  function keyboard(e: KeyboardEvent<HTMLDivElement>) {
+    if (pen.current && pen.current.id !== -1) return
+    const directions: Record<string, Point> = {
+      ArrowRight: [1, 0],
+      ArrowLeft: [-1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    }
+    const step = directions[e.key]
+    if (!step && !['Escape', ' ', 'Enter'].includes(e.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.key === 'Escape') {
+      abort()
+      return
+    }
+    if (step) {
+      const next = cursor.map((v, i) =>
+        Math.max(0, Math.min(100, v + step[i] * (e.shiftKey ? 1 : 4))),
+      ) as Point
+      moveCursor(next)
+      extend(next)
+    } else if (!e.repeat && !full) {
+      if (pen.current) commit()
+      else {
+        const stroke = { tool, color, width, points: [cursor] }
+        pen.current = { id: -1, stroke }
+        setDraft(stroke)
+      }
+    }
+  }
+  const undo = () => {
+    if (past.length) {
+      setStrokes(past[past.length - 1])
+      setPast(past.slice(0, -1))
+      setFuture([...future, strokes])
+      setNotice('')
+    }
+  }
+  const redo = () => {
+    if (future.length) {
+      setStrokes(future[future.length - 1])
+      setFuture(future.slice(0, -1))
+      setPast([...past, strokes])
+      setNotice('')
+    }
+  }
+  return (
+    <>
+      <div className="creation-toolbar creation-tools" role="group" aria-label="כלי ציור">
+        {(Object.keys(tools) as DrawStroke['tool'][]).map((k) => (
+          <button key={k} aria-pressed={k === tool} onClick={() => setTool(k)}>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d={toolPaths[k]} />
+            </svg>
+            {tools[k]}
+          </button>
+        ))}
+      </div>
+      <Palette color={color} onColor={setColor} />
+      <label>
+        עובי מברשת · {width}
+        <input
+          type="range"
+          aria-label="עובי מברשת"
+          min={1}
+          max={14}
+          value={width}
+          onChange={(e) => setWidth(+e.target.value)}
+        />
+      </label>
+      <div
+        aria-label="משטח יצירה"
+        aria-description="הזיזו את הסמן בחצים. לחצו על רווח להתחלה ולסיום ועל Escape לביטול."
+        role="group"
+        tabIndex={0}
+        onKeyDown={keyboard}
+        onBlur={() => {
+          if (pen.current?.id === -1) abort()
+        }}
+        className={'creation-pad ' + (target ? 'body-pad' : '')}
+        onPointerDown={start}
+        onPointerMove={add}
+        onPointerUp={finish}
+        onPointerCancel={abort}
+        onLostPointerCapture={abort}
+      >
+        {target && (
+          <svg viewBox="0 0 100 110" className="body-guide" aria-hidden="true">
+            <path
+              d="M50 0V58M16 42L50 16 84 42M24 104 50 58 76 104"
+              stroke="#b4a2c9"
+              fill="none"
+              strokeWidth="5"
+              strokeLinecap="round"
+            />
+          </svg>
+        )}
+        <Ink strokes={draft ? [...strokes, draft] : strokes} body={!!target} />
+        <span
+          className="ink-cursor"
+          style={{ left: cursor[0] + '%', top: cursor[1] + '%', background: color }}
+        />
+      </div>
+      <small className="ink-hint">הזזה בחצים, רווח להתחלה ולסיום, Escape לביטול.</small>
+      <small>
+        {full
+          ? 'המשטח מלא. אפשר לבטל פעולה או לנקות את הציור.'
+          : target
+            ? 'הציור יוצמד לגוף בלבד. הפנים נשארות גלויות.'
+            : 'הציור יופיע מאחורי הדמויות באזור הבמה.'}
+      </small>
+      <div className="creation-row">
+        <button disabled={!past.length} onClick={undo}>
+          ביטול פעולה
+        </button>
+        <button disabled={!future.length} onClick={redo}>
+          ביצוע מחדש
+        </button>
+        <button disabled={!strokes.length} onClick={() => put([])}>
+          ניקוי
+        </button>
+      </div>
+      <button
+        className="creation-apply"
+        onClick={async () => {
+          if (await send(direct('drawing', { target, strokes }))) {
+            setPast([])
+            setFuture([])
+            setNotice('הציור עודכן אצל כל המשתתפים.')
+          }
+        }}
+      >
+        {target ? 'החלה על הדמות' : 'החלה על הבמה'}
+      </button>
+      <button
+        onClick={() => {
+          abort()
+          setStrokes(saved)
+          setPast([])
+          setFuture([])
+          setNotice('השינויים שלא הוחלו בוטלו.')
+        }}
+      >
+        ביטול
+      </button>
+      {notice && <small role="status">{notice}</small>}
+    </>
+  )
+}
+function DrawEditor({ room, send }: Panel) {
+  const [chosen, setChosen] = useState('')
+  const target =
+    choices(room, 'draw').find((p) => p.id === chosen)?.id || (!room.isHost ? room.selfId : '')
+  const saved = room.director.drawings.find((q) => q.target === target)?.strokes || []
+  if (!room.isHost && !choices(room, 'draw').length)
+    return <p>ציור על הגוף זמין לדמויות שעל הבמה.</p>
+  return (
+    <>
+      <Target
+        label="אזור הציור"
+        room={room}
+        id={target}
+        change={setChosen}
+        scene={room.isHost}
+        purpose="draw"
+      />
+      <Sketch key={target} room={room} send={send} target={target} saved={saved} />
+    </>
+  )
+}
+function Background({ room, send }: Panel) {
+  const [scene, setScene] = useState<Scene>(room.scene),
+    [paint, setPaint] = useState(false)
+  const mayPaint =
+    room.isHost ||
+    (can(room.director, room.selfId, 'draw') && can(room.director, room.selfId, 'background'))
+  useEffect(() => {
+    setScene(room.scene)
+  }, [room.scene])
+  return (
+    <>
+      <div
+        className={'creation-preview scenery-' + scene}
+        role="img"
+        aria-label={'תצוגה מקדימה של ' + scenes[scene]}
+      />
+      <div className="creation-toolbar creation-scenes">
+        {(Object.keys(scenes) as Scene[]).map((k) => (
+          <button key={k} aria-pressed={scene === k} onClick={() => setScene(k)}>
+            <span aria-hidden="true" className={'scene-sample scenery-' + k} />
+            {scenes[k]}
+          </button>
+        ))}
+      </div>
+      <small role="status">
+        {room.scene === scene
+          ? 'הרקע הנוכחי הוא ' + scenes[scene]
+          : 'תצוגה מקדימה בלבד. הרקע יתחלף לאחר ההחלה.'}
+      </small>
+      <button className="creation-apply" onClick={() => void send({ op: 'scene', value: scene })}>
+        החלת הרקע
+      </button>
+      <div className="creation-row">
+        <button
+          onClick={() => {
+            setPaint(false)
+            setScene(room.scene)
+          }}
+        >
+          ביטול
+        </button>
+        <button onClick={() => void send({ op: 'scene', value: 'studio' })}>איפוס רקע</button>
+      </div>
+      {mayPaint && (
+        <>
+          <button aria-expanded={paint} onClick={() => setPaint(!paint)}>
+            {paint ? 'סגירת משטח הציור' : 'יצירת רקע'}
+          </button>
+          {paint && (
+            <Sketch
+              target=""
+              room={room}
+              send={send}
+              saved={room.director.drawings.find((q) => !q.target)?.strokes || []}
+            />
+          )}
+        </>
+      )}
+    </>
+  )
+}
+function ChairPanel({ room, send }: Panel) {
+  const chair = room.director.chair
+  const [name, setName] = useState(chair.name)
+  useEffect(() => {
+    setName(chair.name)
+  }, [chair.name])
+  return (
+    <>
+      <div className="creation-chair">
+        <ChairArt />
+      </div>
+      <label>
+        מי יושב בכיסא?
+        <input
+          value={name}
+          maxLength={48}
+          placeholder="שם או תפקיד (לבחירה)"
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      <button
+        className="creation-apply"
+        onClick={() =>
+          void send(
+            direct('chair', {
+              visible: true,
+              name,
+              ...(!chair.visible && spaceOnStage(room, true)),
+            }),
+          )
+        }
+      >
+        {chair.visible ? 'עדכון הכיסא' : 'הוספת כיסא'}
+      </button>
+      {chair.visible && (
+        <>
+          <p>גררו את הכיסא או מקמו אותו במקשי החצים.</p>
+          <Nudge item={chair} send={send} />
+          <div className="creation-row">
+            <button onClick={() => void send(direct('chair', { x: 50, y: 55 }))}>מרכוז</button>
+            <button onClick={() => void send(direct('chair', { visible: false, name: '' }))}>
+              הסרת הכיסא
+            </button>
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+export function CreativePanel({
+  room,
+  send,
+  section,
+}: {
+  room: Snapshot
+  send: Send
+  section: Section
+}) {
+  const d = room.director
+  if (!d) return null
+  const key = section === 'drawing' ? 'draw' : section
+  const allowed = room.isHost || (key !== 'chair' && can(d, room.selfId, key))
+  return (
+    <section className="creative-panel" aria-label={labels[section]}>
+      {!room.isHost && <h3>{labels[section]}</h3>}
+      {!allowed ? (
+        <p>הכלי זמין באישור המנחה.</p>
+      ) : !d.stageOpen ? (
+        <>
+          <p>הכלי זמין כשהבמה פתוחה.</p>
+          {room.isHost && (
+            <button
+              className="creation-apply"
+              onClick={() => void send(direct('stageOpen', { value: true }))}
+            >
+              פתיחת הבמה
+            </button>
+          )}
+        </>
+      ) : d.activityPaused || room.status !== 'active' ? (
+        <p>הפעילות מושהית.</p>
+      ) : section === 'props' ? (
+        <PropEditor room={room} send={send} />
+      ) : section === 'chair' ? (
+        <ChairPanel room={room} send={send} />
+      ) : section === 'background' ? (
+        <Background room={room} send={send} />
+      ) : (
+        <DrawEditor room={room} send={send} />
+      )}
+      {room.isHost && key !== 'chair' && (
+        <label className="creation-access">
+          <input
+            type="checkbox"
+            checked={!!d.permissions[key]}
+            onChange={(e) => void send(direct('permission', { key, value: e.target.checked }))}
+          />
+          {section === 'props'
+            ? 'לאפשר שימוש באביזרים'
+            : section === 'drawing'
+              ? 'לאפשר ציור למשתתפים'
+              : 'לאפשר החלפת רקע למשתתפים'}
+        </label>
+      )}
+    </section>
+  )
+}

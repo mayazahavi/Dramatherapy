@@ -114,22 +114,41 @@ test(
     assert.ok(children.every((c) => c.view.waiting.length === 0))
     assert.equal(pending.view.people.length, 0)
     await first.cmd('movement', { value: true })
+    await second.cmd('director', { action: 'stageOpen', value: true })
     await guest.cmd('stage', { id: actor.selfId })
     await others[5].cmd('stage', { id: othersIds[5].selfId })
-    await second.cmd('exercise', { value: true })
-    await first.cmd('role', { id: actor.selfId, value: 'תפקיד א' })
-    await second.cmd('role', { id: othersIds[5].selfId, value: 'תפקיד ב' })
-    await guest.cmd('requestSwap')
-    await second.cmd('approveSwap')
+    await second.cmd('director', {
+      action: 'launch',
+      lead: actor.selfId,
+      cast: [
+        { id: actor.selfId, role: 'תפקיד א' },
+        { id: othersIds[5].selfId, role: 'תפקיד ב' },
+      ],
+    })
+    await guest.cmd('director', { action: 'swap', from: actor.selfId, to: othersIds[5].selfId })
+    const ref = guest.view.director.swap.ref
+    await second.cmd('director', { action: 'approveSwap', ref })
+    assert.equal(second.view.director.cast[0].role, 'תפקיד א')
+    await others[5].cmd('director', { action: 'acceptSwap', ref })
     await until(() =>
       members.every((c) => c.view.people.find((p) => p.id === actor.selfId)?.role === 'תפקיד ב'),
     )
-    await first.cmd('exercise', { value: false })
+    await first.cmd('director', { action: 'endActivity', value: 'stage' })
     await second.cmd('workshop', { action: 'enable', value: true })
-    await first.cmd('workshop', { action: 'lead', id: actor.selfId })
+    await first.cmd('workshop', { action: 'lead', id: actor.selfId }, false)
+    await first.cmd('director', {
+      action: 'launch',
+      lead: actor.selfId,
+      cast: [{ id: actor.selfId, role: 'תפקיד ראשי' }],
+    })
     await first.cmd('scene', { value: 'garden' })
     await until(() =>
-      members.every((c) => c.view?.workshop?.lead === actor.selfId && c.view?.scene === 'garden'),
+      members.every(
+        (c) =>
+          !c.view?.workshop?.enabled &&
+          c.view?.director?.lead === actor.selfId &&
+          c.view?.scene === 'garden',
+      ),
     )
     await pending.cmd('workshop', { action: 'enable', value: true }, false)
     assert.equal(pending.view.workshop, undefined)
@@ -155,7 +174,7 @@ test(
       ),
     )
     t.diagnostic(
-      'Two independent facilitators and seven approved actors agreed on reversal, backdrop and workshop actor. A tenth waiting client received none of the room contents.',
+      'Two independent facilitators and seven approved actors agreed on reversal, backdrop and lead actor. A tenth waiting client received none of the room contents.',
     )
     await second.cmd('pause')
     await first.cmd('continue')

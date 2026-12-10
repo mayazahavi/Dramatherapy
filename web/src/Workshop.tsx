@@ -1,5 +1,7 @@
 import { useRef, useState, type PointerEvent } from "react";
 import "./workshop.css";
+import { can } from "./director";
+import type { Snapshot } from "./room";
 export type WorkshopState = {
   enabled: boolean;
   mode: "checkin" | "warmup" | "scene" | "chair" | "sharing";
@@ -38,15 +40,10 @@ type P = {
   simulated: boolean;
   online: boolean;
 };
-type R = {
-  roomId: string;
-  selfId: string;
-  isHost: boolean;
-  people: P[];
-  workshop?: WorkshopState;
-  started: boolean;
-  status: string;
-};
+type R = Pick<
+  Snapshot,
+  "selfId" | "isHost" | "people" | "workshop" | "started" | "status" | "director" | "seeded"
+>;
 type Actions = { op: string; [key: string]: unknown };
 type Send = (action: Actions) => Promise<boolean>;
 const line = (points: [number, number][]) =>
@@ -147,13 +144,18 @@ export function Paper({ drawing }: { drawing: Drawing }) {
 }
 export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
   const s = r.workshop,
+    d = r.director,
     host = r.isHost,
     online = r.people.filter((p) => p.online),
-    kids = online.filter((p) => !p.isHost),
+    simulated = online.filter((p) => !p.isHost && p.simulated && host && r.seeded),
+    kids = simulated.filter((p) => can(d, p.id, "role")),
+    dressable = simulated.filter((p) => can(d, p.id, "props")),
     own = r.selfId;
   const [choice, setChoice] = useState(""),
+    [costume, setCostume] = useState(""),
     [who, setWho] = useState("");
   const id = kids.find((p) => p.id === choice)?.id || kids[0]?.id || "",
+    dressId = host ? dressable.find((p) => p.id === costume)?.id || dressable[0]?.id || "" : own,
     target = online.find((p) => p.id === who)?.id || online[0]?.id || "";
   const name = (i: string) => r.people.find((p) => p.id === i)?.name || "";
   const act = (action: string, extra: Record<string, unknown> = {}) =>
@@ -175,25 +177,28 @@ export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
       </select>
     </label>
   );
-  if (!r.started || r.status !== "active") return null;
+  if (!r.started || r.status !== "active" || d.cast.length) return null;
+  const acting = host || can(d, own, "role");
+  const canDress = host ? !!dressId : can(d, own, "props");
+  const canMove =
+    host || (can(d, own, "move") && d.movement !== "locked" && !d.warmupPaused);
+  const canPass = host || (can(d, own, "warmup") && !d.warmupPaused);
   if (!s?.enabled)
     return host ? (
       <section className="workshop-panel">
         <h2>כלים למפגש</h2>
         <p>
-          סבב דופק, חימום, כפיל, כיסא ריק ויצירת תפאורה. אפשר לפתוח ולסגור את
-          הכלים בכל שלב.
+          כאן אפשר לפתוח סבב, חימום או התנדבות לסיפור. להצעת תפקידים ולקבלת הסכמה בחרי
+          במשחקי תפקידים.
         </p>
-        <button onClick={() => act("enable", { value: true })}>
-          פתיחת כלי המפגש
-        </button>
+        <button onClick={() => act("enable", { value: true })}>פתיחת כלי המפגש</button>
       </section>
     ) : null;
-  const isLead = s.lead === own,
-    leadSim = host && kids.some((p) => p.id === s.lead && p.simulated);
+  const leadSim = host && kids.some((p) => p.id === s.lead);
+  const volunteered = s.volunteers?.includes(own);
   const turnLabel = s.mode === "warmup" ? "הכדור אצל" : "רשות הדיבור אצל";
-  const doubleCandidate = kids.find(
-      (p) => p.simulated && p.id !== s.lead && !s.cast.includes(p.id),
+  const doubleCandidate = simulated.find(
+      (p) => can(d, p.id, "double") && p.id !== s.lead && !s.cast.includes(p.id),
     ),
     doubleTarget = s.cast.includes(id) ? id : s.lead;
   const moving = host ? target : own;
@@ -203,18 +208,13 @@ export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
       <div className="wk-head">
         <h2>{host ? "כלי המפגש" : names[s.mode]}</h2>
         {host && (
-          <button onClick={() => act("enable", { value: false })}>
-            סגירת הכלים
-          </button>
+          <button onClick={() => act("enable", { value: false })}>סגירת הכלים</button>
         )}
       </div>
       {host && (
         <label>
           פעילות
-          <select
-            value={s.mode}
-            onChange={(e) => act("mode", { value: e.target.value })}
-          >
+          <select value={s.mode} onChange={(e) => act("mode", { value: e.target.value })}>
             {Object.entries(names).map(([v, n]) => (
               <option key={v} value={v}>
                 {n}
@@ -237,7 +237,7 @@ export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
               {turnLabel} {name(s.turn)}
             </strong>
           )}
-          {(host || s.turn === own) && (
+          {(host || (canPass && s.turn === own)) && (
             <div className="wk-row">
               {pick(target, setWho, online, "למי להעביר?")}
               <button onClick={() => act("turn", { id: target })}>
@@ -252,75 +252,71 @@ export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
           <strong>
             {s.lead ? "הסיפור של " + name(s.lead) : "מי רוצה לעבוד על סיפור?"}
           </strong>
-          {!host && !isLead && (
-            <button onClick={() => act("volunteer")}>
-              {s.volunteers?.includes(own)
-                ? "ביטול ההתנדבות"
-                : "אני רוצה להציע סיפור"}
+          {!host && (acting || volunteered) && (
+            <button aria-pressed={volunteered} onClick={() => act("volunteer")}>
+              {volunteered ? "ביטול ההתנדבות" : "אני רוצה להציע סיפור"}
             </button>
           )}
           {host && s.volunteers?.length > 0 && (
-            <p>התנדבו: {s.volunteers.map(name).join(", ")}</p>
+            <p aria-live="polite">התנדבו: {s.volunteers.map(name).join(", ")}</p>
           )}
-          {(host || isLead) &&
-            kids.length > 0 &&
-            pick(id, setChoice, kids, "משתתף בסצנה")}
+          {host && (
+            <p>
+              לחלוקת תפקידים למשתתפים, עברי למשחקי תפקידים. שם אפשר לתת לבעל הסיפור להציע
+              שחקנים לסצנה.
+            </p>
+          )}
+          {host && kids.length > 0 && (
+            <>
+              <strong>תרגול עם דמויות הדגמה בלבד</strong>
+              {pick(id, setChoice, kids, "משתתף בסצנה")}
+            </>
+          )}
           {host && id && (
-            <button onClick={() => act("lead", { id })}>
-              בחירת מספר הסיפור
-            </button>
+            <button onClick={() => act("lead", { id })}>בחירת מספר הסיפור</button>
           )}
-          {(host || isLead) && s.lead && id && id !== s.lead && (
+          {host && leadSim && id && ![s.lead, s.double, s.doubleRequest].includes(id) && (
             <button onClick={() => act("cast", { id })}>
               {s.cast.includes(id) ? "הסרה מהתפקיד המסייע" : "בחירת שחקן מסייע"}
             </button>
           )}
-          {s.cast.length > 0 && (
-            <p>שחקנים מסייעים: {s.cast.map(name).join(", ")}</p>
-          )}
+          {s.cast.length > 0 && <p>שחקנים מסייעים: {s.cast.map(name).join(", ")}</p>}
           {s.double ? (
             <div>
               <strong>
                 כפיל פעיל: {name(s.double)} לצד {name(s.doubleTarget)}
               </strong>
-              {(host || isLead || s.double === own) && (
+              {host && leadSim && (
                 <button onClick={() => act("doubleStop")}>סיום הכפיל</button>
               )}
             </div>
           ) : s.doubleRequest ? (
             <div aria-live="polite">
               <p>
-                {name(s.doubleRequest)} מבקש להצטרף ככפיל של{" "}
-                {name(s.doubleTarget)}.
+                {name(s.doubleRequest)} מבקש להצטרף ככפיל של {name(s.doubleTarget)}.
               </p>
-              {host && !s.doubleApproved && (
-                <button onClick={() => act("doubleApprove")}>
-                  אישור המנחה לכפיל
-                </button>
+              {host && leadSim && !s.doubleApproved && (
+                <button onClick={() => act("doubleApprove")}>אישור המנחה לכפיל</button>
               )}
-              {s.doubleApproved && (isLead || leadSim) && (
-                <button onClick={() => act("doubleAccept")}>
-                  הסכמה להצטרפות הכפיל
-                </button>
+              {s.doubleApproved && leadSim && (
+                <button onClick={() => act("doubleAccept")}>הסכמה להצטרפות הכפיל</button>
               )}
-              {(host || isLead || s.doubleRequest === own) && (
-                <button onClick={() => act("doubleStop")}>
-                  ביטול בקשת הכפיל
-                </button>
+              {host && leadSim && (
+                <button onClick={() => act("doubleStop")}>ביטול בקשת הכפיל</button>
               )}
             </div>
           ) : (
-            s.lead &&
-            (host ? doubleCandidate : !isLead && !s.cast.includes(own)) && (
+            leadSim &&
+            doubleCandidate && (
               <button
                 onClick={() =>
                   act("doubleRequest", {
                     id: doubleTarget,
-                    requester: host ? doubleCandidate?.id : own,
+                    requester: doubleCandidate.id,
                   })
                 }
               >
-                {host ? "הדגמת בקשת כפיל" : "בקשה להצטרף ככפיל"}
+                הדגמת בקשת כפיל
               </button>
             )
           )}
@@ -349,7 +345,7 @@ export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
           </label>
         </div>
       )}
-      {s.free && (
+      {s.free && canMove && (
         <div className="wk-section">
           {host && pick(target, setWho, online, "הדמות שתזוז")}
           <span>הזזה על הבמה</span>
@@ -378,20 +374,18 @@ export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
           </div>
         </div>
       )}
-      {s.decorate && (
+      {s.decorate && (host || canDress) && (
         <div className="wk-section">
           <h3>בדים ותפאורה</h3>
-          {(host || isLead) &&
-            kids.length > 0 &&
-            pick(id, setChoice, kids, "בחירת דמות לבד")}
-          {(host ? id : true) && (
+          {host && canDress && pick(dressId, setCostume, dressable, "בחירת דמות לבד")}
+          {canDress && (
             <label>
               בד לדמות
               <select
-                value={s.cloth[host || isLead ? id : own] || ""}
+                value={s.cloth[dressId] || ""}
                 onChange={(e) =>
                   act("cloth", {
-                    id: host || isLead ? id : own,
+                    id: dressId,
                     value: e.target.value,
                   })
                 }
@@ -405,9 +399,7 @@ export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
               </select>
             </label>
           )}
-          {host && (
-            <button onClick={() => act("clear")}>ניקוי התפאורה והבדים</button>
-          )}
+          {host && <button onClick={() => act("clear")}>ניקוי התפאורה והבדים</button>}
         </div>
       )}
     </section>

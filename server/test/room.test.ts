@@ -53,13 +53,15 @@ test('supervision grace expires after 5 minutes even when nobody requested updat
   assert.throws(() => rooms.resume('h2', h.roomId, h.token))
   assert.equal(rooms.view('a')?.status, 'ended')
 })
-test('only staged children change sizes; child cannot move/select role for another; only host approves swap', () => {
+test('manual staging and body size controls do not allow a legacy swap with a real child', () => {
   const { rooms, join, act } = setup()
   const a = join('a'),
     b = join('b')
   for (const p of [a, b]) act('h', 'approve', { id: p.selfId })
   assert.throws(() => act('a', 'stage', { id: a.selfId }))
   act('h', 'movement', { value: true })
+  assert.throws(() => act('a', 'stage', { id: a.selfId }))
+  act('h', 'director', { action: 'stageOpen', value: true })
   assert.throws(() => act('a', 'stage', { id: b.selfId }))
   act('a', 'stage', { id: a.selfId })
   act('b', 'stage', { id: b.selfId })
@@ -68,11 +70,61 @@ test('only staged children change sizes; child cannot move/select role for anoth
   act('h', 'role', { id: b.selfId, value: 'מורה' })
   act('a', 'size', { id: a.selfId, value: 1.5 })
   assert.throws(() => act('b', 'size', { id: a.selfId, value: 1 }))
-  act('a', 'requestSwap')
+  assert.throws(() => act('a', 'requestSwap'))
   assert.throws(() => act('b', 'approveSwap'))
-  act('h', 'approveSwap')
-  assert.equal(rooms.view('a')?.people.find((p: any) => p.id === a.selfId)?.role, 'מורה')
+  assert.throws(() => act('h', 'approveSwap'))
+  assert.equal(rooms.view('a')?.people.find((p: any) => p.id === a.selfId)?.role, 'תלמידה')
   assert.equal(rooms.view('b')?.people.find((p: any) => p.id === a.selfId)?.size, 1.5)
+})
+test('manual role swap rehearsal remains available for two simulated actors only', () => {
+  const rooms = new Rooms()
+  rooms.create('h', 'מנחה', true)
+  const [a, b] = rooms.view('h')!.people.filter((p) => p.simulated)
+  for (const q of [a, b]) rooms.act('h', { op: 'stage', id: q.id })
+  rooms.act('h', { op: 'exercise', value: true })
+  rooms.act('h', { op: 'requestSwap', id: a.id })
+  rooms.act('h', { op: 'approveSwap' })
+  assert.equal(rooms.view('h')?.people.find((p) => p.id === a.id)?.role, 'תפקיד שני')
+})
+test('swaps require both actors online and a fresh request after either actor disconnects', () => {
+  for (const lost of ['a', 'b']) {
+    const { rooms, join, act } = setup()
+    const a = join('a'),
+      b = join('b'),
+      observer = join('observer')
+    for (const actor of [a, b]) {
+      act('h', 'approve', { id: actor.selfId })
+      act('h', 'stage', { id: actor.selfId })
+    }
+    act('h', 'approve', { id: observer.selfId })
+    const direct = (s: string, action: string, extra = {}) => act(s, 'director', { action, ...extra })
+    direct('h', 'launch', {
+      lead: a.selfId,
+      cast: [
+        { id: a.selfId, role: 'תפקיד ראשון' },
+        { id: b.selfId, role: 'תפקיד שני' },
+      ],
+    })
+    direct('a', 'swap', { from: a.selfId, to: b.selfId })
+    const old = rooms.view('h')!.director!.swap!.ref
+    rooms.disconnect('observer')
+    assert.equal(rooms.view('h')?.director?.swap?.from, a.selfId)
+    rooms.disconnect(lost)
+    assert.equal(rooms.view('h')?.director?.swap, null)
+    assert.throws(() => direct('h', 'approveSwap', { ref: old }))
+    const present = lost === 'a' ? 'b' : 'a'
+    const missing = lost === 'a' ? a : b
+    const pair = { from: lost === 'a' ? b.selfId : a.selfId, to: missing.selfId }
+    assert.throws(() => direct(present, 'swap', pair))
+    rooms.resume('returned', missing.roomId, missing.token)
+    direct('h', 'pauseActivity', { value: false })
+    direct(present, 'swap', pair)
+    const ref = rooms.view('h')!.director!.swap!.ref
+    assert.throws(() => direct('h', 'approveSwap', { ref: old }))
+    direct('h', 'approveSwap', { ref })
+    direct('returned', 'acceptSwap', { ref })
+    assert.equal(rooms.view('h')?.people.find((p) => p.id === a.selfId)?.role, 'תפקיד שני')
+  }
 })
 test('room separation, manual pause, simulated rehearsal, link refusal and identity uniqueness', () => {
   const { rooms, host, join, act } = setup()

@@ -1,0 +1,661 @@
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type CSSProperties,
+  type PointerEvent,
+  type KeyboardEvent,
+} from 'react';
+import { useMediaActivity } from '@stage/media/react';
+import { Portrait } from './Portrait';
+import { Icon, colorNumber, colorSets, sceneNames } from './Art';
+import { Paper, WorkshopScene, type Drawing, type WorkshopState } from './Workshop';
+import { ChairArt, PropArt, catalog, Ink, type Kind } from './CreativeArt';
+import { arrange, unproject, handoffPoint, type Point, type Slot } from './stageLayout';
+import { can, direct, directs, type Prop } from './director';
+import type { Person, Snapshot, Scene, useRoom } from './room';
+import './studio-stage.css';
+type Media = Parameters<typeof useMediaActivity>[0];
+type Move = (pos: Point) => void;
+type StageProps = {
+  room?: Snapshot;
+  send?: ReturnType<typeof useRoom>['command'];
+  mediaRoom?: Media;
+  people: Person[];
+  scene: Scene;
+  video: (id: string) => ReactNode;
+  preview?: boolean;
+  center?: ReactNode;
+  workshop?: WorkshopState;
+  drawing?: Drawing;
+  movement?: {
+    selfId: string;
+    host: boolean;
+    select?: (id: string) => void;
+    commit: (id: string, xy: Point) => void;
+    layout?: { current: Record<string, Point> };
+  };
+};
+const bounded = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
+function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, select?: () => void) {
+  const held = useRef<{ id: number; x: number; y: number } | null>(null);
+  const [delta, setDelta] = useState<Point>([0, 0]);
+  const cancel = () => {
+    held.current = null;
+    setDelta([0, 0]);
+  };
+  const adjust = (i: number, v: number) => bounded(start[i] + (v * 100) / Math.max(1, span[i]));
+  const limit = (i: number, v: number) =>
+    Math.max((-start[i] * span[i]) / 100, Math.min(v, ((100 - start[i]) * span[i]) / 100));
+  const active = enabled && Boolean(move);
+  const attrs = active
+    ? {
+        tabIndex: 0,
+        role: 'group',
+        onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+          if (!e.isPrimary || e.button !== 0) return;
+          e.stopPropagation();
+          held.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        },
+        onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+          const from = held.current;
+          if (!from || from.id !== e.pointerId) return;
+          e.stopPropagation();
+          setDelta([limit(0, e.clientX - from.x), limit(1, e.clientY - from.y)]);
+        },
+        onPointerUp: (e: PointerEvent<HTMLDivElement>) => {
+          const from = held.current;
+          if (!from || from.id !== e.pointerId) return;
+          e.stopPropagation();
+          if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > 3)
+            move?.([adjust(0, e.clientX - from.x), adjust(1, e.clientY - from.y)]);
+          else select?.();
+          cancel();
+        },
+        onPointerCancel: cancel,
+        onLostPointerCapture: cancel,
+        onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
+          if (e.key === 'Escape') {
+            cancel();
+            return;
+          }
+          if (select && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            e.stopPropagation();
+            select();
+            return;
+          }
+          const byKey: Record<string, Point> = {
+            ArrowUp: [0, -4],
+            ArrowDown: [0, 4],
+            ArrowLeft: [-4, 0],
+            ArrowRight: [4, 0],
+          };
+          const d = byKey[e.key];
+          if (!d) return;
+          e.stopPropagation();
+          e.preventDefault();
+          const factor = e.shiftKey ? 0.25 : 1;
+          move?.([bounded(start[0] + d[0] * factor), bounded(start[1] + d[1] * factor)]);
+        },
+      }
+    : {};
+  return { attrs, active, dragging: active && !!held.current, shift: active ? delta : [0, 0] };
+}
+function StageObject({
+  prop,
+  chair,
+  span,
+  move,
+}: {
+  prop?: Prop;
+  chair?: Snapshot['director']['chair'];
+  span: Point;
+  move?: Move;
+}) {
+  const p = prop || chair!;
+  const attached = !!prop?.target,
+    head = attached && ['crown', 'hat'].includes(prop!.kind);
+  const name = prop ? prop.label || catalog[prop.kind as Kind] : chair!.name || 'הכיסא הריק';
+  const [W, H] = span;
+  const diameter =
+    (attached
+      ? Math.min(W * 0.6, H * 0.74)
+      : chair
+        ? Math.min(W * 0.21, H * 0.49)
+        : Math.min(W * 0.135, H * 0.3)) * (prop?.scale || 1);
+  const w = head ? Math.min(W * 0.85, diameter) : Math.min(W * 0.98, diameter),
+    h = chair ? w * 1.21 : w;
+  const range: Point = [W - w, Math.max(1, H - h)];
+  const { attrs, active, dragging, shift } = useMovement(!!move, [p.x, p.y], range, move);
+  const left = w / 2 + (range[0] * p.x) / 100 + shift[0];
+  const top = h / 2 + (range[1] * p.y) / 100 + shift[1];
+  return (
+    <div
+      {...attrs}
+      role={active ? 'group' : 'img'}
+      aria-label={(active ? 'הזזת ' : '') + name}
+      title={name}
+      className={[
+        'set-object',
+        chair ? 'physical-chair' : 'stage-prop',
+        attached ? 'attached-prop' : '',
+        head ? 'headpiece' : '',
+        active ? 'movable' : '',
+        dragging ? 'drag-active' : '',
+      ].join(' ')}
+      style={{ width: w, height: h, left, top }}
+    >
+      <div style={{ transform: 'rotate(' + (prop?.rotation || 0) + 'deg)' }}>
+        {prop ? <PropArt kind={prop.kind} color={prop.color} /> : <ChairArt />}
+      </div>
+      {(chair || prop?.label) && <span className="set-label">{name}</span>}
+    </div>
+  );
+}
+
+function StickBody({ pose, cloth }: { pose: string; cloth?: string }) {
+  return (
+    <svg className={'body pose-' + pose} viewBox="0 0 124 130" fill="none" aria-hidden="true">
+      <ellipse className="floor-shadow" cx="62" cy="121" rx="48" ry="7" fill="#733050" opacity=".22" />
+      <g
+        className="puppet"
+        stroke="currentColor"
+        strokeWidth="7.3"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      >
+        <g className="upper">
+          <path d="M62 0V62" />
+          <g className="limb arm-left">
+            {pose === 'handsUp' ? (
+              <path d="M62 15Q42 29 25 15L4 3m0 0 6-3" />
+            ) : (
+              <path d="M62 15Q45 22 35 34L18 37m0 0 2-5" />
+            )}
+          </g>
+          <g className="limb arm-right">
+            {pose === 'handsUp' ? (
+              <path d="M62 15Q82 29 100 15L120 3m0 0-6-3" />
+            ) : pose === 'wave' ? (
+              <>
+                <path d="M62 15Q85 35 105 26" />
+                <path className="wrist" d="M105 26 125 3m0 0-1-5m1 5 5-1" />
+              </>
+            ) : (
+              <path d="M62 15Q78 22 84 37L101 46m0 0 3-6" />
+            )}
+          </g>
+          {cloth && (
+            <path
+              d="M41 15Q60 23 83 13L73 27 84 62Q65 65 51 57L55 26Z"
+              fill={cloth}
+              stroke="#fff"
+              strokeWidth="1"
+            />
+          )}
+        </g>
+        <path className="limb leg-left" d="M62 62 42 85 34 119 23 119" />
+        <path className="limb leg-right" d="M62 62 81 86 90 119 102 119" />
+      </g>
+    </svg>
+  );
+}
+const bodyInk = ['#6c2787', '#254d91', '#19716a', '#9a4567', '#854826'];
+function Avatar({
+  person: p,
+  slot: box,
+  stage,
+  order,
+  index,
+  size,
+  marker,
+  isDouble,
+  isLead,
+  move,
+  view,
+  activity,
+  edit,
+  children,
+}: {
+  person: Person;
+  slot: Slot;
+  stage: StageProps;
+  order: number;
+  index: number;
+  size: Point;
+  marker: string;
+  isDouble: boolean;
+  isLead: boolean;
+  move?: Move;
+  view: boolean;
+  activity: ReturnType<ReturnType<typeof useMediaActivity>>;
+  edit: (item: Prop) => Move | undefined;
+  children: ReactNode;
+}) {
+  const d = stage.room?.director;
+  const [W, H] = size,
+    center: Point = [box.x, box.y];
+  const select = !p.isHost && stage.movement?.select ? () => stage.movement?.select?.(p.id) : undefined;
+  const { attrs, active, dragging, shift } = useMovement(
+    !!move,
+    unproject(center, box, W, H),
+    [W - box.w - 8, H - box.h - 8],
+    move,
+    select,
+  );
+  const body = (box.stage && box.body) || box.compact;
+  const costume = box.stage && body && d?.drawings.find((q) => q.target === p.id);
+  const items = box.stage && body ? (d?.props.filter((q) => q.target === p.id) ?? []) : [];
+  const pose = d?.poses[p.id] || 'neutral';
+  const turn = d?.turn === p.id || stage.workshop?.turn === p.id;
+  const side = stage.workshop?.cloth[p.id];
+  const role = box.stage ? d?.cast.find((q) => q.id === p.id)?.role || p.role : '';
+  const subtitle = isDouble ? 'כפיל' : role;
+  const mic = activity.microphone,
+    cam = activity.camera || !!(stage.room?.seeded && children);
+  const w = box.face,
+    h = box.bodyHeight;
+  const partName = p.isCoHost ? p.name + ' · נוספת' : p.name;
+  const personTitle = [
+    partName,
+    subtitle,
+    marker,
+    activity.speaking ? 'מדבר' : '',
+    activity.weak ? 'חיבור חלש' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <div
+      {...attrs}
+      data-id={p.id}
+      data-pose={pose}
+      data-turn={turn || undefined}
+      data-speaking={activity.speaking || undefined}
+      className={[
+        'studio-person',
+        stage.preview ? 'preview-person' : 'actor',
+        box.stage ? 'onstage' : 'seated',
+        active ? 'movable' : '',
+        dragging ? 'drag-active' : '',
+        p.isHost ? 'facilitator' : '',
+        isDouble ? 'double-player' : '',
+        isLead ? 'lead-player' : '',
+        view ? 'in-audience' : '',
+        w < 58 ? 'tiny-avatar' : '',
+      ].join(' ')}
+      aria-label={
+        active
+          ? 'הזזת ' + p.name + ' בגרירה או במקשי החצים' + (select ? ' · Enter לפעולות' : '')
+          : undefined
+      }
+      style={
+        {
+          left: box.x + shift[0],
+          top: box.y + shift[1],
+          width: box.w,
+          height: box.h,
+          '--diam': w + 'px',
+          '--actor-color': colorSets[index][0],
+          '--ink-figure': bodyInk[Math.max(0, order) % bodyInk.length],
+          '--caption': box.label + 'px',
+          '--body-h': h + 'px',
+        } as CSSProperties
+      }
+    >
+      <div className="figure" style={{ '--body-scale': p.size } as CSSProperties}>
+        {box.stage && activity.speaking && w >= 56 && (
+          <svg className="actor-voice" viewBox="0 0 36 48" aria-hidden="true">
+            <path
+              d="M5 23 24 17M5 12 14 3M6 34 23 39"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="5.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        )}
+        <div className="face">
+          {p.simulated ? (
+            <Portrait index={index} />
+          ) : (
+            <svg className="studio-placeholder" viewBox="0 0 68 68" aria-hidden="true">
+              <circle cx="34" cy="21" r="13" />
+              <path d="M10 59Q12 39 34 39T58 59Z" />
+            </svg>
+          )}
+          {children}
+        </div>
+        {!stage.preview && (
+          <div className="av-glyphs">
+            <i
+              role="img"
+              aria-label={mic ? 'מיקרופון פעיל' : 'מיקרופון מושתק'}
+              title={mic ? 'מיקרופון פעיל' : 'מיקרופון מושתק'}
+              className={mic ? 'online' : 'silent'}
+            >
+              <Icon name="mic" />
+            </i>
+            <i
+              role="img"
+              aria-label={cam ? 'מצלמה פעילה' : 'מצלמה כבויה'}
+              title={cam ? 'מצלמה פעילה' : 'מצלמה כבויה'}
+              className={cam ? 'online' : 'silent'}
+            >
+              <Icon name="camera" />
+            </i>
+            {activity.weak && (
+              <i role="img" aria-label="חיבור חלש" title="חיבור חלש" className="weak">
+                !
+              </i>
+            )}
+          </div>
+        )}
+        {body && (
+          <div className="actor-body" style={{ width: (h * 124) / 130, height: h }}>
+            <StickBody pose={pose} cloth={side} />
+            {costume && <Ink body strokes={costume.strokes} />}
+            {items
+              .filter((q) => !['crown', 'hat'].includes(q.kind))
+              .map((q) => (
+                <StageObject key={q.id} prop={q} span={[(h * 124) / 130, h]} move={edit(q)} />
+              ))}
+          </div>
+        )}
+        {items
+          .filter((q) => ['crown', 'hat'].includes(q.kind))
+          .map((q) => (
+            <div className="hat-anchor" key={q.id}>
+              <StageObject prop={q} span={[w, w * 0.76]} move={edit(q)} />
+            </div>
+          ))}
+        {side && !body && <i className="ribbon" style={{ background: side }} />}
+        {marker && !isDouble && <span className="studio-marker">{marker}</span>}
+      </div>
+      <div className="actor-name" title={personTitle}>
+        <span>
+          <bdi>{partName}</bdi>
+          {(p.isHost || isLead) && (
+            <svg aria-hidden="true" viewBox="0 0 24 22">
+              <path d="m2 4 5 5 5-8 5 8 5-5-2 13H4Zm2 15h16v2H4Z" />
+            </svg>
+          )}
+        </span>
+        {subtitle && (
+          <small>
+            <bdi>{subtitle}</bdi>
+          </small>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CenterPrompt({
+  title,
+  subtitle,
+  small = false,
+}: {
+  title: string;
+  subtitle?: string;
+  small?: boolean;
+}) {
+  return (
+    <div role="status" className={'studio-prompt ' + (small ? 'prompt-small' : '')}>
+      {!small && <Icon name="people" />}
+      <strong>{title}</strong>
+      {subtitle && <span>{subtitle}</span>}
+    </div>
+  );
+}
+
+export function Stage(props: StageProps) {
+  const { people, room, send, scene, video, workshop, movement, drawing, preview, center, mediaRoom } =
+    props;
+  const d = room?.director;
+  const theater = useRef<HTMLDivElement>(null);
+  const ensemble =
+    (d?.cast.length ?? 0) + Number((d?.double?.approved && d?.double?.accepted) || false) >= 3 ||
+    people.filter((q) => q.stage).length >= 3 ||
+    !!(workshop?.enabled && workshop.mode === 'scene');
+  const [[W, H, offset], setSize] = useState([1000, 630, 0]);
+  useLayoutEffect(() => {
+    const node = theater.current!;
+    const shell = node.closest('.dt-stage');
+    const dock = shell?.querySelector('.dt-dock');
+    const step = shell?.querySelector('.dt-step');
+    const update = () => {
+      const w = node.clientWidth,
+        h = node.clientHeight;
+      if (!w || !h) return;
+      const bounds = node.getBoundingClientRect();
+      const controls = dock?.getBoundingClientRect();
+      const badge = step?.getBoundingClientRect();
+      const bottom =
+        controls && controls.top < bounds.bottom
+          ? Math.min(h * 0.34, bounds.bottom - controls.top + 7)
+          : 0;
+      const top =
+        badge && (w < 830 || ensemble)
+          ? Math.min((h - bottom) * 0.23, badge.bottom - bounds.top + 5)
+          : 0;
+      setSize([w, h - top - bottom, top]);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    if (dock) observer.observe(dock);
+    if (step) observer.observe(step);
+    return () => observer.disconnect();
+  }, [ensemble]);
+  const activity = useMediaActivity(mediaRoom ?? null);
+  const double = d?.double?.approved && d.double.accepted ? d.double : null;
+  const s = workshop?.enabled ? workshop : undefined;
+  const legacyDouble =
+    s?.double && s.doubleTarget ? { id: s.double, target: s.doubleTarget, body: true } : null;
+  const twin = double || legacyDouble;
+  const online = people.filter((p) => p.online);
+  const legacyCast = s?.mode === 'scene' && !d?.cast.length ? [s.lead, ...s.cast] : [];
+  const open = Boolean(
+    d?.stageOpen || online.some((p) => p.stage) || d?.cast.length || legacyCast.length,
+  );
+  const target = twin && online.find((p) => p.id === twin.target);
+  const movementWarmup = !open && d?.phase === 'warmup' && ['theatre', 'motion'].includes(d.warmup);
+  const roster = online.map((p) => ({
+    id: p.id,
+    size: p.size,
+    stage: !!(
+      open &&
+      (p.stage || d?.cast.some((q) => q.id === p.id) || legacyCast.includes(p.id) || p.id === twin?.id)
+    ),
+    body: p.id !== twin?.id || !!twin.body,
+    pairedWith: p.id === twin?.id ? twin.target : undefined,
+    compact: movementWarmup && p.id !== d?.centerId && !!d?.poses[p.id],
+  }));
+  if (twin && target) {
+    const a = roster.findIndex((p) => p.id === twin.id);
+    if (a >= 0) {
+      const [extra] = roster.splice(a, 1);
+      roster.splice(roster.findIndex((p) => p.id === target.id) + 1, 0, extra);
+    }
+  }
+  const middle = d?.centerId || '';
+  const overlays = { ...s?.positions, ...d?.positions };
+  if (middle) delete overlays[middle];
+  const slots = arrange(W, H, roster, open, middle, overlays);
+  useLayoutEffect(() => {
+    if (movement?.layout)
+      movement.layout.current = Object.fromEntries(
+        slots.map((q) => [q.id, unproject([q.x, q.y], q, W, H)]),
+      );
+  }, [movement?.layout, slots, W, H]);
+  const cast = slots.filter((p) => p.stage);
+  const count = slots.length - cast.length;
+  const selected = slots.find((q) => q.id === d?.turn);
+  const label = online.find((q) => q.id === d?.turn)?.name;
+  const isWarm = d?.phase === 'warmup',
+    handoff = isWarm && ['ball', 'object'].includes(d.warmup);
+  const q =
+    (d?.phase === 'checkin' || d?.phase === 'sharing'
+      ? d.question
+      : d?.phase === 'warmup'
+        ? d.instruction
+        : '') || '';
+  const paper = d?.drawings.find((x) => !x.target);
+  const pressure = !!d?.activityPaused || !!d?.warmupPaused;
+  const actionable = !!room && !!send && room.status === 'active' && !drawing && !pressure;
+  const edit = (item: Prop): Move | undefined =>
+    actionable &&
+    d &&
+    (room!.isHost ||
+      (can(d, room!.selfId, 'props') &&
+        (item.target === room!.selfId ||
+          (item.owner === room!.selfId &&
+            (!item.target || directs(d, room!.selfId, item.target, 'props'))))))
+      ? ([x, y]) => void send!(direct('editProp', { id: item.id, x, y }))
+      : undefined;
+  const sceneBox: Point = [W * 0.76, H * 0.66];
+  const top = offset + H * 0.045;
+  const passing = handoffPoint(W, H, slots, selected, d?.warmup === 'object');
+  const question = pressure
+    ? d?.warmupPaused
+      ? 'החימום מושהה'
+      : 'הפעילות מושהית'
+    : q || (!handoff && label ? 'התור של ' + label : '');
+  return (
+    <div
+      ref={theater}
+      data-crowded={count >= 8 || undefined}
+      data-paused={pressure || undefined}
+      className={
+        'theater shared-studio ' + (preview ? 'preview ' : '') + (open ? 'performing' : 'circle')
+      }
+      role="group"
+      aria-label={open ? 'במה משותפת בסצנת ' + sceneNames[scene] : 'מעגל שיחה בחדר ניטרלי'}
+    >
+      <div className="floor">
+        {open && scene !== 'studio' && <div className={'backdrop ' + scene} aria-hidden="true" />}
+        {!open && !Object.keys(overlays).length && (
+          <div
+            className="orbit-line"
+            style={{
+              width: W * (W < 570 ? 0.736 : 0.62),
+              height: H * 0.69,
+              left: W / 2,
+              top: offset + H * 0.5,
+            }}
+          />
+        )}
+        <WorkshopScene workshop={workshop} />
+        {drawing && <Paper drawing={drawing} />}
+        {open && (
+          <div className="scene-inset" style={{ width: sceneBox[0], height: sceneBox[1], top }}>
+            {paper && <Ink strokes={paper.strokes} />}
+            {d?.props
+              .filter((p) => !p.target)
+              .map((p) => (
+                <StageObject key={p.id} prop={p} span={sceneBox} move={edit(p)} />
+              ))}
+            {d?.chair.visible && (
+              <StageObject
+                chair={d.chair}
+                span={sceneBox}
+                move={
+                  actionable && room?.isHost
+                    ? ([x, y]) => void send!(direct('chair', { x, y }))
+                    : undefined
+                }
+              />
+            )}
+          </div>
+        )}
+      </div>
+      <div className="studio-field" style={{ top: offset, height: H }}>
+        {!open && !drawing && !middle && !s?.strokes.length && !handoff && !question && !s?.enabled && (
+          <div className="circle-mid" style={{ top: H * 0.5 }}>
+            {center || <CenterPrompt title="מרכז המעגל" subtitle="מרחב לשיחה, לשיתוף ולפעילות" />}
+          </div>
+        )}
+        {question && !drawing && (
+          <div
+            className={'circle-mid ' + (open || middle ? 'above-actors' : '')}
+            style={{ top: open || middle ? H * 0.075 : handoff ? H * 0.37 : H * 0.5 }}
+          >
+            <CenterPrompt
+              title={question}
+              small={!!(open || middle || handoff)}
+              subtitle={q && label ? 'התור של ' + label : undefined}
+            />
+          </div>
+        )}
+        {slots.map((slot) => {
+          const p = online.find((q) => q.id === slot.id)!;
+          const active =
+            actionable &&
+            d &&
+            (room!.isHost ||
+              directs(d, room!.selfId, p.id, 'move') ||
+              (p.id === room!.selfId && d.movement === 'free' && can(d, room!.selfId, 'move')));
+          const drag: Move | undefined =
+            !drawing && s?.free && movement && (movement.host || movement.selfId === p.id)
+              ? (xy) => movement.commit(p.id, xy)
+              : active
+                ? ([x, y]) => void send!(direct('position', { id: p.id, x, y }))
+                : undefined;
+          const marker =
+            s?.turn === p.id
+              ? s.mode === 'warmup'
+                ? 'כדור'
+                : 'תור'
+              : s?.mode === 'scene'
+                ? s.lead === p.id
+                  ? 'מספר הסיפור'
+                  : s.cast.includes(p.id)
+                    ? 'שחקן מסייע'
+                    : ''
+                : '';
+          return (
+            <Avatar
+              key={p.id}
+              person={p}
+              slot={slot}
+              stage={props}
+              order={cast.indexOf(slot)}
+              index={colorNumber(p.id, people)}
+              size={[W, H]}
+              isDouble={p.id === twin?.id}
+              isLead={d?.lead === p.id}
+              marker={marker}
+              move={drag}
+              view={open && !slot.stage}
+              edit={edit}
+              activity={activity(p.id)}
+            >
+              {video(p.id)}
+            </Avatar>
+          );
+        })}
+        {handoff && (
+          <div
+            role="img"
+            className="passing-item"
+            style={{ left: passing.x, top: passing.y, width: passing.width }}
+            title={label ? 'אצל ' + label : undefined}
+            aria-label={d.warmup === 'ball' ? 'כדור משותף' : 'חפץ דמיוני'}
+            aria-description={[d.object, label && 'אצל ' + label].filter(Boolean).join(' · ')}
+          >
+            <PropArt
+              key={d.turn}
+              kind={d.warmup === 'ball' ? 'ball' : d.object || 'star'}
+              color={d.warmup === 'ball' ? '#e85c53' : '#efae36'}
+            />
+            {d.warmup === 'object' && d.object && <span className="set-label">{d.object}</span>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

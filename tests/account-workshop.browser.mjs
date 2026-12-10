@@ -1,49 +1,80 @@
-// Uses only the disposable local development stack and temporary identities.
-// Closing the browser and removing both test rows are required even on an assertion failure.
+// The browser uses the QA frontend only. Socket traffic goes to a new in-memory
+// backend with generated credentials, no database connection and no media provider.
 import { chromium } from 'playwright';
-import pg from 'pg';
 import assert from 'node:assert/strict';
-import { randomBytes, createHash } from 'node:crypto';
-import { readFileSync, existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 const secret = (n) => randomBytes(n).toString('base64url');
-const people = ['מנחה א', 'מנחה ב'].map((name) => {
-  const key = secret(32);
-  return {
-    key,
-    name,
-    hash: createHash('sha256').update(key).digest(),
-    username: 'qa_' + randomBytes(8).toString('hex'),
-    password: secret(25),
-  };
+const people = ['מטפלת א', 'מטפלת ב'].map((name) => ({
+  key: secret(32),
+  name,
+  username: 'qa_' + randomBytes(8).toString('hex') + '@example.invalid',
+  password: secret(25),
+}));
+const base = 'http://127.0.0.1:4312';
+const port = await new Promise((ok, fail) => {
+  const tcp = createServer().once('error', fail);
+  tcp.listen(0, '127.0.0.1', () => {
+    const n = tcp.address().port;
+    tcp.close(() => ok(n));
+  });
 });
-const base = process.env.STAGE_TEST_WEB === '4312' ? 'http://127.0.0.1:4312' : 'http://127.0.0.1:4310';
-const db = new pg.Client({
-  host: '127.0.0.1',
-  port: 55432,
-  database: 'postgres',
-  user: 'stage_dev',
-  password: readFileSync(new URL('../.local/postgres-password', import.meta.url), 'utf8').trim(),
+const backend = spawn(
+  process.execPath,
+  ['--import', 'tsx', fileURLToPath(new URL('../server/src/main.ts', import.meta.url))],
+  {
+    cwd: fileURLToPath(new URL('../server/', import.meta.url)),
+    env: {
+      PATH: process.env.PATH,
+      STAGE_STAFF_KEY: people[0].key,
+      STAGE_STAFF_KEY_2: people[1].key,
+      STAGE_PORT: String(port),
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  },
+);
+const ready = new Promise((ok, fail) => {
+  const timer = setTimeout(() => fail(Error('Isolated test server did not start')), 15000);
+  backend.once('exit', () => {
+    clearTimeout(timer);
+    fail(Error('Isolated test server exited'));
+  });
+  backend.stdout.on('data', (data) => {
+    if (data.toString().includes('Stage server ready')) {
+      clearTimeout(timer);
+      ok();
+    }
+  });
 });
 const bin = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const failures = [],
-  temporary = [];
+const failures = [];
 let browser,
   step = 'setup';
 async function page() {
   const c = await browser.newContext({ viewport: { width: 1366, height: 768 }, locale: 'he-IL' });
   const p = await c.newPage();
   p.setDefaultTimeout(11000);
-  await p.addInitScript(() => {
+  await p.route('**/socket.io/**', async (route) => {
+    const url = new URL(route.request().url());
+    assert.equal(url.origin, base);
+    url.port = String(port);
+    await route.continue({ url: url.href });
+  });
+  await p.addInitScript((target) => {
     const Native = window.WebSocket;
     window.WebSocket = class LocalOnlySocket extends Native {
-      constructor(url, ...options) {
-        if (new URL(url, location.href).hostname !== '127.0.0.1')
-          throw Error('Non-local WebSocket disabled for account tests');
-        super(url, ...options);
+      constructor(url, ...args) {
+        const endpoint = new URL(url, location.href);
+        if (endpoint.hostname !== '127.0.0.1') throw Error('Non-local test socket blocked');
+        if (endpoint.pathname === '/socket.io/') endpoint.port = String(target);
+        super(endpoint.href, ...args);
       }
     };
-  });
+  }, port);
   p.on('pageerror', () => failures.push(step));
   return p;
 }
@@ -51,27 +82,25 @@ const button = (p, name) => p.getByRole('button', { name, exact: true });
 const click = (p, text) => button(p, text).click();
 const actor = (p, name) =>
   p.locator('.actor').filter({ has: p.locator('.actor-name bdi', { hasText: name }) });
-const control = (p, name) =>
-  p.locator('.person').filter({ has: p.locator('strong', { hasText: name }) });
+const panel = async (p, name) => {
+  const side = p.locator('.dt-side');
+  if (await button(side, 'חזרה לתפריט').isVisible()) await click(side, 'חזרה לתפריט');
+  await click(side, name);
+  return side;
+};
 async function establish(p, user) {
   await p.goto(base);
-  await click(p, 'כניסת מנחים');
+  await click(p, 'כניסת מטפלות');
+  await p.getByText('כלי פיתוח', { exact: true }).click();
   await click(p, 'הפעלת חשבון מנחה');
   await p.getByLabel('קוד הזמנה').fill(user.key);
-  await p.getByLabel('שם משתמש').fill(user.username);
+  await p.getByLabel('כתובת דוא״ל').fill(user.username);
   await p.getByLabel('סיסמה', { exact: true }).fill(user.password);
   await click(p, 'הפעלת חשבון');
   await p.getByText('החשבון הופעל. אפשר להתחבר.', { exact: true }).waitFor();
-  const check = await db.query(
-    'SELECT username,octet_length(password_salt) as salt,octet_length(password_hash) as digest FROM stage_facilitators WHERE key_hash=$1',
-    [user.hash],
-  );
-  assert.equal(check.rows[0]?.username, user.username);
-  assert.equal(check.rows[0]?.salt, 16);
-  assert.equal(check.rows[0]?.digest, 64);
 }
 async function credentials(p, u) {
-  await p.getByLabel('שם משתמש').fill(u.username);
+  await p.getByLabel('כתובת דוא״ל').fill(u.username);
   await p.getByLabel('סיסמה', { exact: true }).fill(u.password);
 }
 async function checkFaces(p, n) {
@@ -100,16 +129,8 @@ async function checkFaces(p, n) {
   assert.deepEqual(stats, { contacts: 0, overflow: 0 });
 }
 async function run() {
-  await db.connect();
   try {
-    for (const user of people) {
-      const r = await db.query(
-        'INSERT INTO stage_facilitators(key_hash) VALUES($1) RETURNING key_hash',
-        [user.hash],
-      );
-      assert.ok(r.rowCount === 1 && user.hash.equals(r.rows[0].key_hash));
-      temporary.push(user);
-    }
+    await ready;
     browser = await chromium.launch({
       executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(bin) ? bin : undefined),
       headless: true,
@@ -128,18 +149,45 @@ async function run() {
     step = 'independent username and password login';
     await credentials(host, people[0]);
     await click(host, 'התחברות');
-    await click(host, 'מפגש חדש');
+    await host.getByRole('button', { name: /יצירת מפגש טיפולי חדש/ }).click();
     await host.getByLabel('כינוי').fill(people[0].name);
-    await click(host, 'פתיחת חדר');
-    const coLink = await host.getByRole('link', { name: /פתיחת חלון למנחה נוסף/ }).getAttribute('href');
-    const guestLink = await host.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href');
+    await click(host, 'שתי מטפלות');
+    await click(host, 'המשך להרשאות');
+    await host.getByRole('switch', { name: 'פעילויות חימום' }).click();
+    await click(host, 'יצירת מפגש');
+    await click(host, 'שיתוף קישור');
+    const guestLink = await host.getByRole('link', { name: 'פתיחת חלון משתתף' }).getAttribute('href');
+    await host.keyboard.press('Escape');
+    await host.getByRole('button', { name: /הזמנת מטפלת נוספת/ }).click();
+    await click(host, 'שיתוף קישור למטפלת');
+    const coLink = await host
+      .getByRole('link', { name: 'פתיחת חלון למטפלת נוספת' })
+      .getAttribute('href');
     assert.ok(coLink.startsWith(base + '/#joinHost=') && guestLink.startsWith(base + '/#join='));
+    await host.keyboard.press('Escape');
+    await host.keyboard.press('Escape');
+    await click(host, 'המשך להכנת המפגש');
     await co.goto(coLink);
     await credentials(co, people[1]);
     await co.getByLabel('כינוי').fill(people[1].name);
-    await click(co, 'כניסה כמנחה נוסף');
+    await click(co, 'כניסה כמטפלת נוספת');
     await button(co, 'התחלת המפגש').waitFor();
     assert.ok(!co.url().includes('invitation='));
+    step = 'concurrent meeting edits cannot silently overwrite each other';
+    for (const actor of [host, co]) {
+      await click(actor, 'חזרה להזמנה');
+      await actor.getByRole('button', { name: /חזרה לעריכה/ }).click();
+      assert.equal(await button(actor, 'מטפלת אחת').isDisabled(), true);
+    }
+    await host.getByLabel('שם המפגש').fill('טיוטה מקומית');
+    await co.getByLabel('שם המפגש').fill('מפגש משותף');
+    await click(co, 'המשך להרשאות');
+    await click(co, 'שמירת השינויים');
+    await click(host, 'חזרה למפגש המעודכן');
+    await host.getByRole('button', { name: /חזרה לעריכה/ }).click();
+    assert.equal(await host.getByLabel('שם המפגש').inputValue(), 'מפגש משותף');
+    await click(host, 'חזרה');
+    for (const actor of [host, co]) await click(actor, 'המשך להכנת המפגש');
     step = 'lobby admissions for seven guests';
     const guests = [];
     for (let i = 0; i < 7; i++) {
@@ -151,138 +199,124 @@ async function run() {
       await p.getByRole('heading', { name: 'ממתינים לאישור' }).waitFor();
       assert.equal(await p.locator('.actor').count(), 0);
       await click(i % 2 ? co : host, 'אישור כניסה');
-      await p.getByText('הכניסה אושרה. ממתינים לתחילת המפגש.', { exact: true }).waitFor();
+      await p.getByRole('heading', { name: 'הכניסה אושרה' }).waitFor();
     }
     step = 'nine people in a circle';
     await click(co, 'התחלת המפגש');
     await checkFaces(host, 9);
-    const [lead, shadow, helper] = guests;
-    await button(host, 'הפעלת מצלמה').waitFor();
-    await button(co, 'הפעלת מצלמה').waitFor();
-    await host.getByLabel('רקע לבמה').selectOption('garden');
-    await co.locator('.backdrop.garden').waitFor();
-    for (const i of [1, 3])
-      await control(host, 'משתתף ' + i)
-        .getByRole('button', { name: 'לבמה', exact: true })
-        .click();
-    step = 'two actors and seven observers';
-    await button(host, 'התחלת תרגיל').waitFor();
-    await checkFaces(host, 9);
-    await click(host, 'התחלת תרגיל');
-    await click(lead, 'בקשת החלפה');
-    await click(co, 'אישור החלפה');
-    await actor(shadow, 'משתתף 1').getByText('תפקיד שני', { exact: true }).waitFor();
-    await click(host, 'סיום התרגיל');
-    step = 'workshop check-in and warm-up';
-    await click(host, 'כלי במה');
-    await click(host, 'פתיחת כלי המפגש');
-    for (const p of [co, lead, shadow, helper]) await click(p, 'כלי במה');
-    const choose = (v) => host.getByRole('combobox', { name: 'פעילות' }).selectOption(v);
-    await choose('warmup');
-    await host.getByLabel('למי להעביר?').selectOption({ label: 'משתתף 1' });
-    await click(host, 'מסירת הכדור');
-    await actor(co, 'משתתף 1').getByText('כדור', { exact: true }).waitFor();
-    await lead.getByLabel('למי להעביר?').selectOption({ label: 'משתתף 2' });
-    await click(lead, 'מסירת הכדור');
-    await actor(host, 'משתתף 2').getByText('כדור', { exact: true }).waitFor();
-    step = 'protagonist, helper, and consent for a double';
-    await choose('scene');
+    const [lead, helper, shadow] = guests;
+    for (const page of [lead, helper, shadow]) {
+      await page.locator('.shared-studio').waitFor();
+      if (!(await page.locator('.dt-side').isVisible())) await click(page, 'כלי השתתפות');
+    }
+    step = 'warm-up and shared ball';
+    const warmup = await panel(host, 'פעילויות חימום');
+    await click(warmup, 'משחק כדור');
+    await click(warmup, 'מסירת הכדור');
+    await co.locator('.passing-item').waitFor();
+    await click(warmup, 'סיום החימום');
+    step = 'real volunteers can withdraw and cannot cast through the practice tools';
+    const practice = await panel(host, 'עבודה על הבמה');
+    await practice.getByText('התנדבות לסיפור וכלי תרגול', { exact: true }).click();
+    await click(practice, 'פתיחת כלי המפגש');
+    await practice.locator('.workshop-panel select').first().selectOption('scene');
     await click(lead, 'אני רוצה להציע סיפור');
-    await host.getByText(/התנדבו.*משתתף 1/).waitFor();
-    await host.getByLabel('משתתף בסצנה').selectOption({ label: 'משתתף 1' });
-    await click(host, 'בחירת מספר הסיפור');
-    await lead.getByLabel('משתתף בסצנה').selectOption({ label: 'משתתף 3' });
-    await click(lead, 'בחירת שחקן מסייע');
-    await actor(co, 'משתתף 3').getByText('שחקן מסייע', { exact: true }).waitFor();
+    const volunteers = practice.getByText(/התנדבו.*משתתף 1/);
+    await volunteers.waitFor();
+    assert.equal(await button(practice, 'בחירת מספר הסיפור').count(), 0);
+    assert.equal(await button(lead, 'בחירת שחקן מסייע').count(), 0);
+    assert.equal(await helper.locator('.workshop-panel').getByText(/התנדבו/).count(), 0);
+    await click(lead, 'ביטול ההתנדבות');
+    await volunteers.waitFor({ state: 'hidden' });
+    await click(lead, 'אני רוצה להציע סיפור');
+    await volunteers.waitFor();
+    step = 'two actors and seven observers';
+    const roles = await panel(host, 'משחקי תפקידים');
+    await roles.getByLabel('תפקיד בסצנה 1').fill('מורה');
+    await roles.getByLabel('תפקיד בסצנה 2').fill('תלמידה');
+    await roles.getByRole('combobox', { name: /תפאורה/ }).selectOption('garden');
+    await click(roles, 'התחלת משחק ופתיחת במה');
+    await co.locator('.backdrop.garden').waitFor();
+    await co.locator('.actor.onstage').nth(1).waitFor();
+    await lead.locator('.workshop-panel').waitFor({ state: 'hidden' });
+    await checkFaces(host, 9);
+    step = 'role swap requires participant and host consent';
+    await click(lead, 'בקשת החלפת תפקידים');
+    await button(roles, 'אישור החלפה').waitFor();
+    await click(helper, 'לא להחליף');
+    await button(roles, 'אישור החלפה').waitFor({ state: 'hidden' });
+    await click(lead, 'בקשת החלפת תפקידים');
+    await click(roles, 'אישור החלפה');
+    await click(helper, 'כן, להחליף');
+    await actor(co, 'משתתף 1').getByText('תלמידה', { exact: true }).waitFor();
+    step = 'double consent';
     await click(shadow, 'בקשה להצטרף ככפיל');
-    await click(co, 'אישור המנחה לכפיל');
-    await click(lead, 'הסכמה להצטרפות הכפיל');
-    await actor(host, 'משתתף 2').getByText('כפיל', { exact: true }).waitFor();
+    await button(roles, 'אישור כפיל').waitFor();
+    await click(lead, 'לא לצרף');
+    await button(roles, 'אישור כפיל').waitFor({ state: 'hidden' });
+    await click(shadow, 'בקשה להצטרף ככפיל');
+    await click(roles, 'אישור כפיל');
+    await click(lead, 'כן, אפשר להצטרף');
+    await co.locator('.double-player').waitFor();
     await click(shadow, 'סיום הכפיל');
-    step = 'shared fabric and drawing';
-    await host.getByLabel('פתיחת כלי תפאורה ובדים').click();
-    await host.getByRole('combobox', { name: 'בד לדמות' }).selectOption('#365e66');
-    await actor(lead, 'משתתף 1').locator('.ribbon').waitFor();
-    await click(lead, 'ציור');
-    const paper = await lead.getByLabel('ציור ישירות על הבמה').boundingBox();
-    await lead.mouse.move(paper.x + paper.width * .3, paper.y + paper.height * .5);
-    await lead.mouse.down();
-    await lead.mouse.move(paper.x + paper.width * .7, paper.y + paper.height * .6, { steps: 12 });
-    await lead.mouse.up();
-    await click(lead, 'סיימתי');
-    await co.locator('.workshop-scenery polyline').waitFor();
-    step = 'drag and keyboard movement scope';
-    await host.getByLabel('תנועה חופשית במרחב').click();
-    const movable = actor(lead, 'משתתף 1');
-    await lead.locator('.actor.movable').waitFor();
-    assert.equal(await lead.locator('.actor.movable').count(), 1);
-    const rect = await movable.boundingBox(),
-      stage = await lead.locator('.theater').boundingBox();
-    await lead.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
-    await lead.mouse.down();
-    await lead.mouse.move(stage.x + stage.width * 0.5, stage.y + stage.height * 0.5, { steps: 6 });
-    await lead.mouse.up();
-    await host.waitForFunction(() =>
-      [...document.querySelectorAll('.actor')].some(
-        (a) => a.innerText.includes('משתתף 1') && Math.abs(parseFloat(a.style.left) - 50) < 2,
-      ),
-    );
-    await movable.press('ArrowRight');
-    await co.waitForFunction(() =>
-      [...document.querySelectorAll('.actor')].some(
-        (a) =>
-          a.innerText.includes('משתתף 1') &&
-          parseFloat(a.style.left) > 52 &&
-          parseFloat(a.style.left) < 57,
-      ),
-    );
-    await host.getByLabel('תנועה חופשית במרחב').click();
-    await lead.locator('.actor.movable').waitFor({ state: 'hidden' });
+    await host.locator('.double-player').waitFor({ state: 'hidden' });
+    step = 'lead withdraws a role invitation';
+    await roles.getByLabel('בימוי בידי בעל הסיפור').click();
+    await lead.getByLabel('למי להציע?').selectOption({ label: 'משתתף 3' });
+    await lead.getByLabel('התפקיד המוצע').fill('חבר');
+    await click(lead, 'שליחת הצעה');
+    await button(shadow, 'כן, להצטרף').waitFor();
+    await click(lead, 'ביטול ההצעה');
+    await button(shadow, 'כן, להצטרף').waitFor({ state: 'hidden' });
     step = 'empty chair and sharing';
-    await choose('chair');
-    await co.locator('.empty-chair').waitFor();
-    await choose('sharing');
-    await click(host, 'העברת תור');
-    await co.locator('.marker').first().waitFor();
-    step = 'cohost exits and recovers';
-    await click(co, 'יציאה זמנית');
+    const chair = await panel(co, 'הכיסא הריק');
+    await chair.getByLabel('מי יושב בכיסא?').fill('חבר');
+    await click(chair, 'הוספת כיסא');
+    await lead.locator('.physical-chair').waitFor();
+    await click(chair, 'הסרת הכיסא');
+    await click(await panel(host, 'שיתוף וסגירה'), 'מעבר לשיתוף');
+    await helper.locator('.actor.onstage').first().waitFor({ state: 'hidden' });
+    step = 'cohost exit and resume';
+    await click(co, 'יציאה מהמפגש');
+    await click(co, 'אישור יציאה');
     await button(co, 'חזרה למפגש').waitFor();
-    await host.getByLabel('רקע לבמה').selectOption('classroom');
-    await lead.locator('.backdrop.classroom').waitFor();
-    assert.equal(await lead.locator('.pause-banner').count(), 0);
+    assert.equal(await lead.locator('.dt-frozen').count(), 0);
     await click(co, 'חזרה למפגש');
-    await co.locator('.backdrop.classroom').waitFor();
-    await button(co, 'הפעלת מצלמה').waitFor();
+    await co.locator('.shared-studio').waitFor();
     step = 'end and sign out';
-    await click(co, 'סיום המפגש');
-    await click(co, 'כן, לסיים');
+    await click(host, 'סיום המפגש');
+    await click(host, 'סיום לכולם');
+    await co.getByRole('heading', { name: 'המפגש הסתיים' }).waitFor();
     await click(host, 'חזרה למסך הבית');
     await click(host, 'התנתקות');
-    await button(host, 'כניסת מנחים').waitFor();
-    assert.equal(failures.length, 0);
+    await button(host, 'כניסת מטפלות').waitFor();
+    step = 'sign out before starting a meeting and sign in again';
+    await click(host, 'כניסת מטפלות');
+    await credentials(host, people[0]);
+    await click(host, 'התחברות');
+    await host.getByRole('button', { name: /יצירת מפגש טיפולי חדש/ }).click();
+    await click(host, 'מטפלת אחת');
+    await click(host, 'המשך להרשאות');
+    await click(host, 'יצירת מפגש');
+    await button(host, 'המשך להכנת המפגש').waitFor();
+    assert.equal(await host.getByRole('button', { name: /הזמנת מטפלת נוספת/ }).count(), 0);
+    await click(host, 'התנתקות');
+    await click(host, 'יציאה והתנתקות');
+    await click(host, 'כניסת מטפלות');
+    await credentials(host, people[0]);
+    await click(host, 'התחברות');
+    await host.getByRole('heading', { name: 'שלום, ברוכה הבאה' }).waitFor();
+    assert.equal(await host.evaluate(() => sessionStorage.getItem('stage.room.v1') === null), true);
+    await click(host, 'התנתקות');
+    assert.deepEqual(failures, []);
     console.log(
-      'PASS: two activated accounts, admission by both, seven guests, 9 faces with no overlap in circle or scene at 1366x768, role swap, pass-the-ball, volunteer, casting, double consent, cloth, drawing, drag, keyboard controls, empty chair, sharing, cohost recovery, end and logout.',
+      'PASS isolated accounts: email and password, two facilitators, seven admissions, nine faces, ball, volunteer and withdraw, scenery, refusal and consent for swap and double, role withdrawal, empty chair, sharing, cohost leave and recovery, end and logout.',
     );
   } finally {
     try {
       await browser?.close();
     } finally {
-      try {
-        for (const u of temporary) {
-          const deletion = await db.query(
-            'DELETE FROM stage_facilitators WHERE key_hash=$1 AND (username=$2 OR username IS NULL)',
-            [u.hash, u.username],
-          );
-          assert.equal(deletion.rowCount, 1);
-          const remaining = await db.query('SELECT 1 FROM stage_facilitators WHERE key_hash=$1', [
-            u.hash,
-          ]);
-          assert.equal(remaining.rowCount, 0);
-        }
-        console.log('Temporary staff fixtures removed and verified.');
-      } finally {
-        await db.end();
-      }
+      backend.kill('SIGTERM');
     }
   }
 }

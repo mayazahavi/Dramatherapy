@@ -13,6 +13,7 @@ import type { MediaTicket } from './server.js'
 export type { MediaTicket }
 type Status = 'off' | 'connecting' | 'connected' | 'failed'
 type Notify = (generation: string) => void
+type Devices = { cameraId?: string; microphoneId?: string; speakerId?: string }
 
 // Wait for explicit clicks before accessing a camera or microphone. Never persist a ticket.
 export function useStageMedia(
@@ -20,6 +21,7 @@ export function useStageMedia(
   active: boolean,
   onConnected: Notify,
   onLost?: Notify,
+  devices?: Devices,
 ) {
   const [room, setRoom] = useState<Room | null>(null)
   const [status, setStatus] = useState<Status>('off')
@@ -29,6 +31,10 @@ export function useStageMedia(
   const connectedRoom = useRef<Room | null>(null)
   const [, refresh] = useReducer((n) => n + 1, 0)
   const handlers = useRef({ onConnected, onLost })
+  const selected = useRef<Devices>({ ...devices })
+  useEffect(() => {
+    selected.current = { ...devices }
+  }, [devices?.cameraId, devices?.microphoneId, devices?.speakerId])
   handlers.current = { onConnected, onLost }
   const { generation, url, token } = ticket ?? {}
 
@@ -41,7 +47,12 @@ export function useStageMedia(
       return
     }
     setStatus('connecting')
-    const instance = new Room({ dynacast: true })
+    const instance = new Room({
+      dynacast: true,
+      ...(selected.current.speakerId
+        ? { audioOutput: { deviceId: selected.current.speakerId } }
+        : {}),
+    })
     let closed = false
     const fail = () => {
       if (closed) return
@@ -114,7 +125,9 @@ export function useStageMedia(
       } else {
         // Ask for the device first. This avoids reserving an audio publication
         // on the SFU while the user is still deciding about browser permission.
-        const [track] = await local.createTracks(camera ? { video: true } : { audio: true })
+        const preferred = camera ? selected.current.cameraId : selected.current.microphoneId
+        const options = preferred ? { deviceId: { exact: preferred } } : true
+        const [track] = await local.createTracks(camera ? { video: options } : { audio: options })
         if (!track) throw new Error('No device track')
         if (connectedRoom.current !== current) {
           track.stop()
@@ -153,16 +166,70 @@ export function useStageMedia(
       setBlocked(true)
     }
   }
+  async function switchDevice(kind: MediaDeviceKind, id: string) {
+    if (!current || connectedRoom.current !== current) return false
+    const prop =
+      kind === 'videoinput' ? 'cameraId' : kind === 'audioinput' ? 'microphoneId' : 'speakerId'
+    try {
+      const changed = await current.switchActiveDevice(kind, id || 'default', Boolean(id))
+      if (!changed || connectedRoom.current !== current) throw new Error('Device unavailable')
+      selected.current[prop] = id
+      setError(null)
+      return true
+    } catch {
+      if (connectedRoom.current === current)
+        setError('לא ניתן לעבור להתקן שנבחר. בדקו את החיבור וההרשאות.')
+      return false
+    }
+  }
   return {
     room: current,
     status,
     error,
     audioBlocked,
     startAudio,
+    switchDevice,
     camera: current?.localParticipant.isCameraEnabled ?? false,
     microphone: current?.localParticipant.isMicrophoneEnabled ?? false,
     toggleCamera: () => toggle(true),
     toggleMicrophone: () => toggle(false),
+  }
+}
+
+// The whole stage shares one set of status listeners. Video rendering is handled
+// by VideoFace, so no extra stream is attached for a participant indicator.
+export function useMediaActivity(room: Room | null) {
+  const [, refresh] = useReducer((n) => n + 1, 0)
+  useEffect(() => {
+    if (!room) return
+    const events = [
+      RoomEvent.TrackSubscribed,
+      RoomEvent.TrackUnsubscribed,
+      RoomEvent.ParticipantDisconnected,
+      RoomEvent.LocalTrackPublished,
+      RoomEvent.LocalTrackUnpublished,
+      RoomEvent.TrackMuted,
+      RoomEvent.TrackUnmuted,
+      RoomEvent.ActiveSpeakersChanged,
+      RoomEvent.ConnectionQualityChanged,
+    ] as const
+    for (const event of events) room.on(event, refresh)
+    refresh()
+    return () => {
+      for (const event of events) room.off(event, refresh)
+    }
+  }, [room])
+  return (identity: string) => {
+    const p =
+      room?.localParticipant.identity === identity
+        ? room.localParticipant
+        : room?.remoteParticipants.get(identity)
+    return {
+      camera: Boolean(p?.isCameraEnabled),
+      microphone: Boolean(p?.isMicrophoneEnabled),
+      speaking: Boolean(p?.isSpeaking),
+      weak: p?.connectionQuality === 'poor' || p?.connectionQuality === 'lost',
+    }
   }
 }
 

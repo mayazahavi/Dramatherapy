@@ -16,6 +16,7 @@ export interface Person {
   simulated: boolean;
 }
 export interface Snapshot {
+  director: import('./director').Director;
   seeded: boolean;
   hostInvite?: string;
   workshop: WorkshopState;
@@ -78,8 +79,10 @@ function saved(): Cred | null {
   }
 }
 export function useRoom() {
+  const [localRecovery, setLocalRecovery] = useState(false);
+  const [email, setEmail] = useState('');
   const [signedIn, setSignedIn] = useState(false);
-  const [mediaProfile,setMediaProfile]=useState<string>('');
+  const [mediaProfile, setMediaProfile] = useState<string>('');
   const [state, setState] = useState<Snapshot | null>(null),
     [online, setOnline] = useState(socket.connected),
     [busy, setBusy] = useState(false),
@@ -101,6 +104,7 @@ export function useRoom() {
       }
     };
     const disconnected = () => {
+      setEmail('');
       setOnline(false);
       setSignedIn(false);
       setTicket(null);
@@ -114,7 +118,8 @@ export function useRoom() {
     socket.on('disconnect', disconnected);
     socket.on('state', update);
     socket.on('media:ticket', setTicket);
-    socket.on('media:profile',setMediaProfile);
+    socket.on('media:profile', setMediaProfile);
+    socket.on('staff:localRecovery', setLocalRecovery);
     socket.connect();
     return () => {
       live = false;
@@ -122,7 +127,8 @@ export function useRoom() {
       socket.off('disconnect', disconnected);
       socket.off('state', update);
       socket.off('media:ticket', setTicket);
-      socket.off('media:profile',setMediaProfile);
+      socket.off('media:profile', setMediaProfile);
+      socket.off('staff:localRecovery', setLocalRecovery);
       socket.disconnect();
     };
   }, []);
@@ -131,8 +137,15 @@ export function useRoom() {
     setError('');
     try {
       const r = await send(cmd);
-      if (r.ok && cmd.op === 'signIn') setSignedIn(true);
-      if (r.ok && cmd.op === 'signOut') setSignedIn(false);
+      if (r.ok && cmd.op === 'signIn') {
+        setSignedIn(true);
+        const login = cmd.credential as { username?: string } | undefined;
+        setEmail(login?.username || '');
+      }
+      if (r.ok && cmd.op === 'signOut') {
+        setSignedIn(false);
+        setEmail('');
+      }
       if (!r.ok) setError(r.error || 'הפעולה לא התבצעה.');
       else if (r.token && r.roomId) {
         sessionStorage.setItem(
@@ -163,10 +176,23 @@ export function useRoom() {
     setError('');
     sessionStorage.removeItem(storage);
     history.replaceState(null, '', location.pathname + location.search);
-    if (!signedIn) {
+    if (!signedIn || !socket.connected) {
       socket.disconnect();
       socket.connect();
     }
   }
-  return { signedIn, mediaProfile, state, online, busy, error, setError, ticket, command, home };
+  return {
+    email,
+    signedIn,
+    mediaProfile,
+    localRecovery,
+    state,
+    online,
+    busy,
+    error,
+    setError,
+    ticket,
+    command,
+    home,
+  };
 }

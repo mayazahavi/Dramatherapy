@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 const dir = new URL("../", import.meta.url);
 const secret = readFileSync(new URL(".local/staff-key", dir), "utf8").trim(),
-  base = process.env.STAGE_TEST_WEB === "4312" ? "http://127.0.0.1:4312" : "http://127.0.0.1:4310";
+  base =
+    process.env.STAGE_TEST_WEB === "4312"
+      ? "http://127.0.0.1:4312"
+      : "http://127.0.0.1:4310";
 const browser = await chromium.launch({
   executablePath:
     process.env.STAGE_BROWSER_BIN ||
@@ -49,16 +52,21 @@ try {
     };
   });
   await staff.goto(base);
-  await pressEnabled(staff, "כניסת מנחים");
+  await pressEnabled(staff, "כניסת מטפלות");
+  await staff.getByText("כלי פיתוח", { exact: true }).click();
   await pressEnabled(staff, "כניסה עם מפתח");
   await staff.getByLabel("מפתח מנחה מקומי").fill(secret);
   await pressEnabled(staff, "התחברות");
-  await pressEnabled(staff, "מפגש חדש");
+  await staff.getByRole("button", { name: /יצירת מפגש טיפולי חדש/ }).click();
   await staff.getByLabel("כינוי").fill("מנחה מדומה");
-  await pressEnabled(staff, "פתיחת חדר");
+  await pressEnabled(staff, "המשך להרשאות");
+  await pressEnabled(staff, "יצירת מפגש");
+  await pressEnabled(staff, "שיתוף קישור");
   const link = await staff
     .getByRole("link", { name: /פתיחת חלון משתתף/ })
     .getAttribute("href");
+  await pressEnabled(staff, "סגירה");
+  await pressEnabled(staff, "המשך להכנת המפגש");
   await join(actor, link, "דמות א");
   await pressEnabled(staff, "אישור כניסה");
   await join(denied, link, "דמות ב");
@@ -100,9 +108,10 @@ try {
   );
   assert.equal(await staff.locator(".actor").count(), 3);
   await pressEnabled(actor, "השתקת מיקרופון");
-  await pressEnabled(staff, "יציאה זמנית");
+  await pressEnabled(staff, "יציאה מהמפגש");
+  await pressEnabled(staff, "אישור יציאה");
   await staff.getByRole("heading", { name: "יצאת מהחדר" }).waitFor();
-  await actor.locator(".pause-banner").waitFor();
+  await actor.locator(".dt-frozen").waitFor();
   await actor.waitForFunction(
     () =>
       !document.querySelector(".face video") &&
@@ -112,7 +121,7 @@ try {
   await button(staff, "הפעלת מצלמה").waitFor();
   await button(actor, "הפעלת מצלמה").waitFor();
   await pressEnabled(staff, "סיום המפגש");
-  await pressEnabled(staff, "כן, לסיים");
+  await pressEnabled(staff, "סיום לכולם");
   await actor.getByRole("heading", { name: "המפגש הסתיים" }).waitFor();
   assert.deepEqual(faults, []);
   console.log(

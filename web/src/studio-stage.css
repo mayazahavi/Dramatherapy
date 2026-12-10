@@ -1,0 +1,737 @@
+.shared-studio.theater {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+  container-type: size;
+  color: #3b1b56;
+  background: #d9b6cf;
+  font-family: inherit;
+  user-select: none;
+}
+.shared-studio.theater .floor,
+.shared-studio.theater.circle .floor,
+.shared-studio.theater:has(.draw-paper) .floor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #cdb3d2 url('./assets/lounge.webp') center/100% 100% no-repeat;
+  transform: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  display: block;
+  z-index: 0;
+}
+.shared-studio.theater.performing .floor {
+  background-image: url('./assets/playhouse.webp');
+}
+.shared-studio .studio-field {
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+}
+.shared-studio .studio-field .movable {
+  pointer-events: auto;
+}
+.shared-studio .studio-field .actor-name {
+  pointer-events: auto;
+}
+.shared-studio .studio-field .actor-name small {
+  display: block;
+}
+.shared-studio .studio-field .actor-name small bdi {
+  display: block;
+}
+.shared-studio .studio-field .actor-name > span {
+  max-width: 100%;
+}
+.shared-studio .studio-field .actor-name {
+  grid-template-columns: minmax(0, 1fr);
+}
+.shared-studio .studio-field .actor-name:hover {
+  filter: brightness(1.14);
+}
+@container (aspect-ratio < 4/5) {
+  .shared-studio.theater .floor,
+  .shared-studio.theater.circle .floor {
+    background-size: 134% 100%;
+    background-position: 48% center;
+  }
+  .shared-studio.theater.performing .floor {
+    background-size: 146% 100%;
+    background-position: center;
+  }
+  .shared-studio.theater .floor .backdrop {
+    inset: 15% 12% auto;
+    width: 76%;
+    height: 43%;
+  }
+}
+.shared-studio.theater .floor::after,
+.shared-studio.theater .floor::before {
+  content: none !important;
+}
+.shared-studio.theater .floor .backdrop {
+  position: absolute;
+  inset: 10% 21.2% auto;
+  width: 57.6%;
+  height: 45%;
+  background-position: center;
+  background-size: cover;
+  border-radius: 8% 8% 1% 1%;
+  mask-image: linear-gradient(to bottom, transparent, #000 15%, #000 93%, transparent);
+  opacity: 0.92;
+}
+.shared-studio .backdrop.classroom {
+  background-image: url('./assets/classroom.webp');
+}
+.shared-studio .backdrop.garden {
+  background-image: url('./assets/garden.webp');
+}
+.shared-studio .orbit-line {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: clamp(2px, 0.4cqw, 4px) solid #f7d4ff;
+  box-shadow:
+    0 0 10px 2px #d481f4,
+    inset 0 0 10px 2px #d481f497;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.shared-studio .circle-mid {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 43%;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  z-index: 1;
+  pointer-events: none;
+}
+.shared-studio .circle-mid button {
+  pointer-events: auto;
+}
+.shared-studio .studio-prompt {
+  display: grid;
+  gap: 4px;
+  line-height: 1.17;
+  justify-items: center;
+  width: 100%;
+  text-shadow:
+    0 0 14px white,
+    0 0 5px white;
+}
+.shared-studio .studio-prompt::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -32% -10%;
+  background: radial-gradient(ellipse, #fff1f6ce 0%, #fff3ffab 27%, transparent 69%);
+  pointer-events: none;
+}
+.shared-studio .studio-prompt strong {
+  font-size: clamp(16px, 2.6cqw, 31px);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 100%;
+}
+.shared-studio .studio-prompt span {
+  font-size: clamp(12px, 1.62cqw, 19px);
+}
+.shared-studio .studio-prompt .icon {
+  width: clamp(34px, 4.7cqw, 56px);
+  height: auto;
+  color: #7c3da0;
+}
+.shared-studio .studio-prompt.prompt-small {
+  width: fit-content;
+  max-width: 100%;
+  padding: 7px 16px;
+  border-radius: 18px;
+  background: #fff7fcf2;
+  box-shadow: 0 3px 10px #43234f24;
+}
+.shared-studio .prompt-small strong {
+  font-size: clamp(14px, 1.75cqw, 20px);
+  -webkit-line-clamp: 2;
+}
+.shared-studio .studio-person {
+  position: absolute;
+  display: flex;
+  flex-flow: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  min-width: 0;
+  transition:
+    top 0.52s ease,
+    left 0.52s ease,
+    width 0.32s ease,
+    height 0.32s ease;
+  pointer-events: none;
+}
+.shared-studio .studio-person.onstage {
+  z-index: 4;
+}
+.shared-studio .studio-person .figure {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: var(--diam);
+  flex-flow: column;
+  flex-shrink: 0;
+  isolation: isolate;
+}
+.shared-studio .facilitator .figure:after {
+  content: none;
+}
+.shared-studio .figure .face {
+  z-index: 4;
+  position: relative;
+  flex: none;
+  width: var(--diam);
+  height: var(--diam);
+  border-radius: 50%;
+  border: clamp(1.5px, 0.27cqw, 3px) solid #fff9ff;
+  background: linear-gradient(145deg, #ddc1ef, #ae80c3 93%);
+  box-shadow:
+    0 3px 10px #4924533b,
+    inset 0 0 10px #fff6;
+  outline: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  transition:
+    box-shadow 0.24s,
+    width 0.35s,
+    height 0.35s;
+}
+.shared-studio .facilitator .face,
+.shared-studio .lead-player .face {
+  border-color: #fadfff;
+  box-shadow:
+    0 0 0 2px #dda5f3,
+    0 0 14px #dd8ffc,
+    0 3px 8px #43235473;
+}
+.shared-studio .studio-person[data-turn] .face {
+  box-shadow:
+    0 0 0 4px #ffd25b,
+    0 0 22px 6px #ffffcf;
+}
+.shared-studio .studio-person[data-speaking] .face {
+  outline: 3px solid #7ee3b1;
+  outline-offset: 2px;
+}
+.shared-studio .studio-placeholder {
+  height: 62%;
+  width: 62%;
+  fill: none;
+  stroke: #fff8ff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.shared-studio .studio-person .actor-name {
+  display: grid;
+  place-items: center;
+  flex: none;
+  align-content: center;
+  position: relative;
+  z-index: 8;
+  min-width: 0;
+  max-width: 100%;
+  width: max-content;
+  height: var(--caption);
+  padding: 1px clamp(4px, 1.2cqw, 14px);
+  border-radius: 20px;
+  line-height: 1.02;
+  margin: -2px auto 0;
+  gap: 1px;
+  color: #fff;
+  background: linear-gradient(180deg, #492656f7, #331744f7);
+  border: 1px solid #f0c6ff90;
+  box-shadow: 0 2px 6px #391c5333;
+  text-align: center;
+  font-size: clamp(11px, 1.55cqw, 17px);
+  font-weight: 500;
+}
+.shared-studio .actor-name span {
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.shared-studio .actor-name bdi,
+.shared-studio .actor-name small {
+  min-width: 0;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+}
+.shared-studio .studio-person .actor-name small {
+  font-size: clamp(10px, 1.27cqw, 14px);
+  color: #fff;
+}
+.shared-studio .actor-name svg {
+  width: 1em;
+  height: 1em;
+  fill: #ffcf49;
+  flex: none;
+}
+.shared-studio .studio-person.onstage .actor-name {
+  order: -1;
+  margin: 0 auto 2px;
+  max-width: 100%;
+  background: linear-gradient(#5664b6, #3d367f);
+  border: 1px solid #f5ddff;
+  border-radius: 16px;
+}
+.shared-studio .studio-person.lead-player .actor-name,
+.shared-studio .studio-person.facilitator .actor-name {
+  background: linear-gradient(#9052b6, #592888);
+}
+.shared-studio .studio-person.double-player .actor-name {
+  background: #226561;
+}
+.shared-studio .actor-name ~ * {
+  pointer-events: none;
+}
+.shared-studio .av-glyphs {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  direction: ltr;
+  top: calc(var(--diam) * 0.73);
+  right: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.shared-studio .av-glyphs i {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(12px, calc(var(--diam) * 0.2), 28px);
+  height: clamp(12px, calc(var(--diam) * 0.2), 28px);
+  border-radius: 50%;
+  background: #2f193eeb;
+  color: #9bfbc2;
+  border: 1px solid #e0c9fc5e;
+  margin-left: -2px;
+}
+.shared-studio .av-glyphs i.silent {
+  color: white;
+}
+.shared-studio .av-glyphs .icon {
+  width: 66%;
+  height: 66%;
+  stroke-width: 2;
+}
+.shared-studio .av-glyphs i.silent:after {
+  content: '';
+  width: 75%;
+  position: absolute;
+  height: 1.5px;
+  background: #ff7f9b;
+  transform: rotate(-53deg);
+  border-radius: 3px;
+}
+.shared-studio .av-glyphs i.weak {
+  color: #ffc462;
+}
+.shared-studio .tiny-avatar .actor-name {
+  font-size: 10px;
+  padding-inline: 3px;
+  border-radius: 9px;
+}
+.shared-studio .tiny-avatar .actor-name svg {
+  display: none;
+}
+.shared-studio .tiny-avatar .av-glyphs i {
+  width: 11px;
+  height: 11px;
+}
+.shared-studio .studio-marker {
+  z-index: 8;
+  position: absolute;
+  top: 15%;
+  right: 83%;
+  background: #ffe08c;
+  color: #382043;
+  font-size: clamp(10px, 1.3cqw, 15px);
+  white-space: nowrap;
+  border-radius: 14px;
+  padding: 3px 7px;
+}
+.shared-studio .actor-body {
+  position: relative;
+  flex: none;
+  margin-top: -4px;
+  z-index: 1;
+  transition:
+    width 0.28s,
+    height 0.28s;
+  color: var(--ink-figure);
+}
+.shared-studio .actor-body svg.body {
+  height: 100%;
+  width: 100%;
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(1px 1px 2px #fff) drop-shadow(-1px -1px 1px #fffe);
+  transform: none;
+}
+.shared-studio .actor-body svg.body .puppet path:not([fill]) {
+  stroke: currentColor;
+}
+.shared-studio .limb,
+.shared-studio .upper,
+.shared-studio .puppet {
+  transform-origin: 62px 15px;
+  transition: transform 0.48s cubic-bezier(0.35, 0.15, 0.28, 1.22);
+}
+.shared-studio .leg-left,
+.shared-studio .leg-right,
+.shared-studio .puppet {
+  transform-origin: 62px 62px;
+}
+.shared-studio .pose-bow .upper {
+  transform: skewX(-17deg) scaleY(0.79);
+  transform-origin: 62px 0;
+}
+.shared-studio .pose-sit .leg-left {
+  transform: rotate(42deg) scaleY(0.6);
+}
+.shared-studio .pose-sit .leg-right {
+  transform: rotate(-42deg) scaleY(0.6);
+}
+.shared-studio .pose-walk .leg-left,
+.shared-studio .pose-dance .arm-left {
+  animation: step-leg 0.68s ease-in-out infinite alternate;
+}
+.shared-studio .pose-walk .leg-right,
+.shared-studio .pose-dance .arm-right {
+  animation: step-leg 0.68s ease-in-out infinite alternate-reverse;
+}
+.shared-studio .pose-dance .puppet {
+  animation: dance-step 0.68s ease-in-out infinite alternate;
+}
+.shared-studio[data-paused] * {
+  animation-play-state: paused !important;
+}
+@keyframes step-leg {
+  from {
+    transform: rotate(-17deg);
+  }
+  to {
+    transform: rotate(17deg);
+  }
+}
+@keyframes dance-step {
+  from {
+    transform: skewX(-5deg) translateY(-2px);
+  }
+  to {
+    transform: skewX(5deg) translateY(1px);
+  }
+}
+.shared-studio .movable {
+  touch-action: none;
+  pointer-events: auto;
+  cursor: grab;
+}
+.shared-studio .movable:focus-visible {
+  outline: 3px solid #683898;
+  outline-offset: 3px;
+  border-radius: 15px;
+}
+.shared-studio .drag-active {
+  transition: none !important;
+  cursor: grabbing;
+  z-index: 12;
+}
+.shared-studio .scene-inset {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  pointer-events: none;
+}
+.shared-studio .floor .draw-paper,
+.shared-studio .floor .workshop-scenery {
+  inset: 5% 12% auto;
+  width: 76%;
+  height: 59%;
+}
+.shared-studio .set-object {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  transition:
+    left 0.3s,
+    top 0.3s;
+  z-index: 3;
+}
+.shared-studio .set-object > div {
+  height: 100%;
+  width: 100%;
+  transition: transform 0.25s;
+}
+.shared-studio .prop-art,
+.shared-studio .chair-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 3px 3px #40255033);
+}
+.shared-studio .set-label {
+  position: absolute;
+  top: 94%;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 150%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: clamp(11px, 1.3cqw, 15px);
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: #38204dee;
+  color: white;
+}
+.shared-studio .hat-anchor {
+  position: absolute;
+  z-index: 5;
+  top: calc(var(--diam) * -0.43);
+  left: 0;
+  width: var(--diam);
+  height: calc(var(--diam) * 0.76);
+  pointer-events: none;
+  mask-image: linear-gradient(#000 70%, transparent 83%);
+}
+.shared-studio .hat-anchor .set-label {
+  display: none;
+}
+.shared-studio .applied-drawing,
+.creative-panel .applied-drawing {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.shared-studio .passing-item {
+  position: absolute;
+  z-index: 9;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  width: clamp(28px, 7cqw, 76px);
+  aspect-ratio: 1;
+  transition:
+    left 0.65s cubic-bezier(0.47, 0.09, 0.28, 0.97),
+    top 0.62s ease;
+}
+.shared-studio .passing-item .prop-art {
+  animation: soft-landing 0.85s ease-out;
+}
+@keyframes soft-landing {
+  0% {
+    transform: translateY(-20%) rotate(28deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+@container (max-width:500px) {
+  .shared-studio .studio-prompt span {
+    font-size: 11px;
+  }
+  .shared-studio .studio-prompt .icon {
+    width: 26px;
+  }
+  .shared-studio .circle-mid {
+    width: 39%;
+  }
+  .shared-studio .studio-person.onstage .actor-name {
+    height: var(--caption);
+    font-size: 10px;
+    padding: 1px 4px;
+  }
+  .shared-studio .studio-person.onstage .actor-name small {
+    font-size: 9px;
+  }
+  .shared-studio .studio-person .actor-name {
+    padding-inline: 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shared-studio * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.shared-studio .studio-person.onstage {
+  justify-content: flex-end;
+}
+.shared-studio .studio-person.onstage .actor-name {
+  min-width: min(98%, calc(var(--diam) * 1.15));
+  padding-inline: 8px;
+}
+.shared-studio .studio-person:not(.onstage) .actor-name {
+  min-width: min(96%, calc(var(--diam) * 0.6));
+}
+.shared-studio .studio-person .hat-anchor {
+  left: calc(var(--diam) * 0.26);
+  top: calc(var(--diam) * -0.32);
+  transform: rotate(18deg);
+}
+.shared-studio .studio-person .hat-anchor .set-object {
+  transform: translate(-50%, -22%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shared-studio .pose-wave .wrist {
+    transform-origin: 105px 26px;
+    animation: wave-wrist 0.65s ease-in-out infinite alternate;
+  }
+  .shared-studio .pose-handsUp .arm-left {
+    animation: raise-arm 0.52s ease-out both;
+  }
+  .shared-studio .pose-handsUp .arm-right {
+    animation: raise-arm-right 0.52s ease-out both;
+  }
+}
+@keyframes wave-wrist {
+  from {
+    transform: rotate(-15deg);
+  }
+  to {
+    transform: rotate(22deg);
+  }
+}
+@keyframes raise-arm {
+  from {
+    transform: rotate(-45deg);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes raise-arm-right {
+  from {
+    transform: rotate(45deg);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.shared-studio.theater.performing .floor {
+  box-shadow: inset 0 0 55px #5f14351c;
+}
+.shared-studio .onstage .figure::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: -6% -39% -8%;
+  background: radial-gradient(ellipse, #ffe0a92b 10%, #fff5cf42 37%, transparent 69%);
+}
+.shared-studio .onstage .actor-voice {
+  pointer-events: none;
+  width: 28%;
+  position: absolute;
+  inset-inline-start: -31%;
+  top: calc(var(--diam) * 0.3);
+  color: #fff9ee;
+  filter: drop-shadow(0 1px 3px #9f5d46a8);
+}
+.shared-studio .onstage .floor-shadow {
+  fill: #823d34;
+  opacity: 0.28;
+}
+.shared-studio .onstage .actor-body svg.body {
+  filter: drop-shadow(1px 1px 2px #fff5e9) drop-shadow(-1px -1px 1px #fff8ec)
+    drop-shadow(0 2px 1px #5a284030);
+}
+.shared-studio .actor-name {
+  backdrop-filter: blur(10px);
+}
+.shared-studio .studio-person.onstage .actor-name {
+  border-color: #fff5fa;
+  border-radius: 18px;
+  box-shadow:
+    0 2px 5px #3e183230,
+    0 0 8px #ffeee62b;
+}
+.shared-studio .studio-person.lead-player .actor-name {
+  background: linear-gradient(155deg, #9954bb, #592685);
+}
+.shared-studio .studio-person.double-player .actor-name {
+  background: linear-gradient(165deg, #337a76, #165958);
+}
+.shared-studio .studio-person .actor-name[title] {
+  text-wrap: nowrap;
+}
+.shared-studio .studio-person .actor-name span {
+  overflow: hidden;
+}
+.shared-studio .studio-person.movable:focus-visible,
+.shared-studio .set-object.movable:focus-visible {
+  border-radius: 14px;
+  outline: 3px solid #432458;
+  box-shadow: 0 0 0 5px #fff7ed;
+}
+.shared-studio .studio-person.movable:focus-visible .face {
+  border-color: #ffe39b;
+}
+.shared-studio .studio-person.drag-active {
+  filter: drop-shadow(0 7px 10px #562c4c42);
+}
+.shared-studio .passing-item .prop-art {
+  filter: drop-shadow(0 3px 4px #52325754) drop-shadow(0 0 8px #fffbc5);
+}
+.shared-studio .passing-item .set-label {
+  width: max-content;
+  font-size: clamp(10px, 1.25cqw, 14px);
+  padding: 2px 6px;
+}
+@container (max-width:500px) {
+  .shared-studio .studio-person.onstage .actor-name {
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+  .shared-studio .studio-person.onstage .actor-name small {
+    font-size: 10px;
+  }
+  .shared-studio .studio-person.tiny-avatar .actor-name {
+    font-size: 11px;
+    line-height: 1;
+  }
+  .shared-studio .studio-person .actor-name {
+    font-size: 12px;
+  }
+  .shared-studio .studio-person .actor-name span {
+    gap: 2px;
+  }
+  .shared-studio .studio-prompt {
+    max-width: 97%;
+  }
+  .shared-studio .studio-prompt span {
+    text-wrap: balance;
+  }
+}

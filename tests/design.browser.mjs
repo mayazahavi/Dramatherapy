@@ -5,7 +5,7 @@ const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({
   executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),
 });
-const base = 'http://127.0.0.1:4310/';
+const base = 'http://127.0.0.1:' + (process.env.STAGE_TEST_WEB === '4312' ? 4312 : 4310) + '/';
 const dir = process.env.STAGE_PREVIEWS === 'yes' ? 'docs/preview/' : 'test-results/design/';
 mkdirSync(dir, { recursive: true });
 const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
@@ -53,6 +53,10 @@ async function capture(p, name) {
 }
 async function checkLayout(p, count) {
   await p.waitForFunction((n) => document.querySelectorAll('.actor .face').length === n, count);
+  // Read after the viewport ResizeObserver and the resulting React commit.
+  await p.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
   const issues = await p.evaluate(() => {
     const stage = document.querySelector('.theater').getBoundingClientRect();
     const boxes = [...document.querySelectorAll('.actor .face,.actor .actor-name')].map((el) => [
@@ -85,18 +89,19 @@ async function checkLayout(p, count) {
 try {
   const h = await page();
   await capture(h, 'home');
-  await click(h, 'כניסת מנחים');
+  await click(h, 'כניסת מטפלות');
   await capture(h, 'login');
-  await click(h, 'חזרה לסטודיו');
+  await click(h, 'חזרה');
   await h.setViewportSize({ width: 390, height: 844 });
   await capture(h, 'mobile-home');
   await h.setViewportSize({ width: 1440, height: 900 });
   await click(h, 'פתיחת הדגמה');
   await checkLayout(h, 4);
   await capture(h, 'circle');
+  await click(h, 'הזמנה למפגש');
   const link = await h.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href');
   await click(h, 'הסתרת התפריט');
-  assert.equal(await h.locator('.panel').isVisible(), false);
+  assert.equal(await h.locator('.dt-side').isVisible(), false);
   const guest = await page();
   await click(guest, 'הצטרפות למפגש');
   const field = guest.getByLabel('קישור ההזמנה מהמנחה');
@@ -111,33 +116,24 @@ try {
   await click(guest, 'המשך לבחירת כינוי');
   await guest.getByLabel('כינוי').fill('צופה');
   await click(guest, 'בקשת כניסה');
+  await click(h, 'משתתפים במפגש');
   await click(h, 'אישור כניסה');
   await checkLayout(guest, 5);
-  for (const name of ['אור', 'גל'])
-    await click(
-      h.locator('.person').filter({ has: h.locator('strong').getByText(name, { exact: true }) }),
-      'לבמה',
-    );
-  await click(h, 'התחלת תרגיל');
-  await click(h, 'רקעים');
-  await click(h, 'כיתה');
+  const side = h.locator('.dt-side');
+  await click(side, 'חזרה לתפריט');
+  await click(side, 'משחקי תפקידים');
+  await side.getByLabel('תפקיד בסצנה 1').fill('מורה');
+  await side.getByLabel('תפקיד בסצנה 2').fill('תלמיד');
+  await side.getByLabel('תפאורה').selectOption('classroom');
+  await click(side, 'התחלת משחק ופתיחת במה');
   await guest.locator('.backdrop.classroom').waitFor();
-  for (const [name, role] of [
-    ['אור', 'מורה'],
-    ['גל', 'תלמיד'],
-  ]) {
-    await h.getByLabel('תפקיד של ' + name).fill(role);
-    await click(
-      h.locator('.person').filter({ has: h.locator('strong').getByText(name, { exact: true }) }),
-      'שמירה',
-    );
-  }
   await h.locator('.actor-name').filter({ hasText: 'תלמיד' }).waitFor();
   await capture(h, 'classroom');
   await h.setViewportSize({ width: 390, height: 844 });
   await capture(h, 'mobile-stage');
   await checkLayout(h, 5);
   await h.setViewportSize({ width: 1366, height: 768 });
+  await click(h, 'משתתפים במפגש');
   for (let i = 1; i <= 4; i++) {
     const p = await page();
     await p.goto(link);
@@ -152,16 +148,29 @@ try {
     const y = await h
       .locator('.actor.seated')
       .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().y));
-    assert.ok(y[0] < y[3] && y[6] < y[3], 'Audience must form an arc');
+    assert.equal(y.length, 7);
+    if (width === 390) {
+      // In portrait the audience wraps to two arcs, four seats above three.
+      assert.ok(Math.max(...y.slice(0, 4)) < Math.min(...y.slice(4)), 'Audience rows must be separate');
+      assert.ok(
+        y[0] < y[1] && y[3] < y[2] && y[4] < y[5] && y[6] < y[5],
+        'Both mobile rows must curve around the stage',
+      );
+    } else {
+      assert.ok(y[0] < y[3] && y[6] < y[3], 'Desktop audience must form an arc');
+    }
   }
   await h.setViewportSize({ width: 1366, height: 768 });
-  await click(h, 'סיום התרגיל');
+  await click(h, 'משתתפים במפגש');
+  await click(side, 'חזרה לתפריט');
+  await click(side, 'משחקי תפקידים');
+  await click(side, 'סיום וחזרה למעגל');
   await h.locator('.theater.circle').waitFor();
   await checkLayout(h, 9);
   await h.setViewportSize({ width: 390, height: 844 });
   await checkLayout(h, 9);
   await click(h, 'סיום המפגש');
-  await click(h, 'כן, לסיים');
+  await click(h, 'סיום לכולם');
   await guest.getByRole('heading', { name: 'המפגש הסתיים' }).waitFor();
   assert.deepEqual(errors, []);
   console.log(

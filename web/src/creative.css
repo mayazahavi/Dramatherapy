@@ -1,0 +1,346 @@
+.creative-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-content: start;
+  color: #321947;
+  font-size: 14px;
+  direction: rtl;
+}
+.creative-panel * {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.creative-panel h3,
+.creative-panel p {
+  margin: 0;
+}
+.creative-panel p,
+.creative-panel small {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #5d466f;
+}
+.creative-panel button,
+.creative-panel select,
+.creative-panel input:not([type='checkbox'], [type='range'], [type='color']) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  min-height: 35px;
+  max-width: 100%;
+  padding: 6px 8px;
+  background: #fffbff;
+  color: #44235c;
+  border: 1px solid #d8c6e8;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.creative-panel label,
+.creative-panel details {
+  display: grid;
+  gap: 5px;
+  font-weight: 500;
+}
+.creative-panel select,
+.creative-panel input:not([type='checkbox']) {
+  width: 100%;
+}
+.creative-panel input[type='range'] {
+  direction: ltr;
+  padding: 0;
+  accent-color: #713b99;
+}
+.creative-panel details summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: #5f2981;
+}
+.creative-panel details label {
+  margin-top: 9px;
+}
+.creative-panel .creation-access {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  border-top: 1px solid #ded0ed;
+  padding-top: 11px;
+}
+.creative-panel .creation-access input {
+  accent-color: #723590;
+  width: 17px;
+  height: 17px;
+}
+.creative-panel button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.creative-panel button:hover:not(:disabled),
+.creative-panel button[aria-pressed='true'] {
+  background: #f2e7ff;
+  color: #4f167c;
+  border-color: #8a4bb4;
+  box-shadow: 0 0 0 1px #8a4bb4;
+}
+.creative-panel button.creation-apply {
+  background: linear-gradient(125deg, #9048b2, #69338d);
+  color: white;
+  border-color: #753e9e;
+  min-height: 40px;
+  font-weight: 600;
+}
+.creative-panel button.creation-apply:hover:not(:disabled) {
+  background: #542578;
+  color: #fff;
+}
+.creative-panel .creation-swatches {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.creative-panel .creation-swatches button,
+.creative-panel .creation-swatches input[type='color'] {
+  display: block;
+  width: 25px;
+  height: 25px;
+  min-height: 25px;
+  border-radius: 50%;
+  border: 2px solid white;
+  padding: 0;
+  box-shadow: 0 0 0 1px #d8cae4;
+  cursor: pointer;
+}
+.creative-panel .creation-swatches button[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px #5f287d;
+}
+.creative-panel .creation-catalog {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.creative-panel .creation-catalog button {
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.creative-panel .creation-catalog .prop-art {
+  width: 44px;
+  height: 44px;
+}
+.creative-panel .creation-row,
+.creative-panel .creation-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.creative-panel .creation-row button,
+.creative-panel .creation-toolbar button {
+  font-size: 13px;
+  flex: 1 1 auto;
+  padding: 5px 7px;
+}
+.creative-panel .creation-row .prop-art {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+.creative-panel .creation-pad,
+.creative-panel .creation-preview {
+  width: 100%;
+  position: relative;
+  aspect-ratio: 90/49;
+  border-radius: 13px;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #c6acd7;
+  touch-action: none;
+  user-select: none;
+}
+.creative-panel .creation-preview {
+  background-size: cover;
+  background-position: center;
+}
+.creative-panel .scenery-studio {
+  background-image: url('./assets/playhouse.webp');
+}
+.creative-panel .scenery-classroom {
+  background-image: url('./assets/classroom.webp');
+}
+.creative-panel .scenery-garden {
+  background-image: url('./assets/garden.webp');
+}
+.creative-panel .creation-pad {
+  cursor: crosshair;
+  background-image: radial-gradient(#ebdef4 0.9px, transparent 0.9px);
+  background-size: 13px 13px;
+}
+.creative-panel .creation-pad.body-pad {
+  aspect-ratio: 420/480;
+  width: min(100%, 200px);
+  justify-self: center;
+}
+.creative-panel .body-guide {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.creative-panel .creation-chair {
+  display: grid;
+  justify-items: center;
+}
+.creative-panel .chair-art {
+  width: 90px;
+  height: 110px;
+}
+
+/* Keep tools and presets aligned even in the narrowest therapist sidebar. */
+.creative-panel .creation-tools,
+.creative-panel .creation-scenes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.creative-panel .creation-tools button,
+.creative-panel .creation-scenes button {
+  flex-direction: column;
+  gap: 5px;
+  height: 100%;
+  padding: 7px 1px;
+  font-size: 12px;
+  line-height: 1.15;
+  font-weight: 500;
+}
+.creative-panel .creation-tools svg {
+  width: 21px;
+  height: 21px;
+}
+.creative-panel .creation-scenes {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.creative-panel .creation-scenes button {
+  padding: 3px 3px 7px;
+  font-size: 13px;
+}
+.creative-panel .scene-sample {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.65;
+  border-radius: 7px;
+  background-size: cover;
+  background-position: center;
+}
+.creative-panel .creation-preview {
+  position: relative;
+  background-color: #fee7db;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 7px #54294929;
+}
+.creative-panel .creation-catalog button {
+  background: linear-gradient(#fff, #fcf7ff);
+  border-radius: 14px;
+  box-shadow: 0 2px 3px #30104309;
+  gap: 4px;
+  padding: 7px 2px;
+  transition:
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+.creative-panel .creation-catalog button[aria-pressed='true'],
+.creative-panel .creation-tools button[aria-pressed='true'],
+.creative-panel .creation-scenes button[aria-pressed='true'] {
+  background: linear-gradient(155deg, #f6e8ff, #ebd8f8);
+  box-shadow:
+    0 0 0 1px #8343a4,
+    inset 0 0 0 1px #fff;
+  border-color: #9251b0;
+  color: #572670;
+}
+.creative-panel .creation-catalog .prop-art {
+  filter: drop-shadow(0 2px 1px #70356c27);
+}
+.creative-panel .creation-swatches button {
+  position: relative;
+}
+.creative-panel .creation-swatches button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid white;
+  border-bottom: 2px solid white;
+  transform: translate(-50%, -70%) rotate(-45deg);
+  left: 50%;
+  top: 50%;
+  filter: drop-shadow(1px 1px 1px #44135c);
+}
+.creative-panel .creation-swatches input[type='color'] {
+  background: conic-gradient(#df527f, #f5c868, #4cba91, #7fbade, #a672d0, #df527f);
+  padding: 3px;
+}
+.creative-panel input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.creative-panel input[type='color']::-webkit-color-swatch {
+  border: 1px solid white;
+  border-radius: 50%;
+}
+.creative-panel :is(button, select, input, summary, .creation-pad):focus-visible {
+  outline: 3px solid #6b398c;
+  outline-offset: 3px;
+}
+.creative-panel .creation-pad {
+  background-image: radial-gradient(#d7c4e3 0.9px, transparent 1px);
+  background-size: 13px 13px;
+  box-shadow: inset 0 2px 6px #4a30530c;
+}
+.creative-panel .ink-cursor,
+.creative-panel .ink-hint {
+  display: none;
+}
+.creative-panel .creation-pad:focus-visible .ink-cursor {
+  display: block;
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  width: 13px;
+  height: 13px;
+  border: 2px solid white;
+  box-shadow: 0 0 0 2px #55336d;
+}
+.creative-panel .creation-pad:focus-visible + .ink-hint {
+  display: block;
+}
+.creative-panel .creation-pad:focus-visible + .ink-hint + small {
+  display: none;
+}
+.creative-panel .creation-row button {
+  overflow-wrap: anywhere;
+}
+.creative-panel .creation-row .prop-art {
+  flex: none;
+}
+.creative-panel .creation-chair {
+  background: radial-gradient(ellipse, #ffe9d2 0%, #fbecff 65%, transparent 75%);
+  padding: 12px 0;
+}
+.creative-panel .creation-move {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  direction: ltr;
+}
+.creative-panel .creation-move button {
+  font-size: 20px;
+  line-height: 1;
+  padding: 6px;
+  min-height: 38px;
+}

@@ -1,0 +1,583 @@
+import { useEffect, useRef, useState } from 'react';
+import { RoomAudio, VideoFace, useStageMedia } from '@stage/media/react';
+import { DemoFace, useDemoCamera } from './DemoCamera';
+import { Icon, Mark } from './Art';
+import { Stage } from './StudioStage';
+import { Glyph } from './Glyph';
+import { Detail, Menu } from './MeetingMenu';
+import { Modal, labels, type Section, type Session, Pick } from './RoomKit';
+import { ParticipantTools } from './ParticipantTools';
+import { readDeviceChoice } from './devices';
+import { lostMedia, notifyMedia, type Snapshot } from './room';
+import { can, direct } from './director';
+import { palette } from './Workshop';
+import './therapist.css';
+
+function Clock({ start, duration }: { start: number | null; duration: number }) {
+  const [now, set] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => set(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const t = Math.max(0, Math.floor((now - (start || now)) / 1000));
+  return (
+    <span
+      className="dt-time"
+      title={duration ? 'משך מתוכנן ' + duration + ' דקות' : 'זמן מתחילת המפגש'}
+      data-over={!!duration && t >= duration * 60}
+    >
+      <Glyph name="clock" />
+      <bdi dir="ltr">
+        {[Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60]
+          .map((x) => String(x).padStart(2, '0'))
+          .join(':')}
+      </bdi>
+    </span>
+  );
+}
+export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
+  const d = r.director,
+    host = r.isHost,
+    send = s.command,
+    sim = r.seeded && host,
+    me = r.people.find((x) => x.id === r.selfId);
+  const [section, setSection] = useState<Section>('menu'),
+    [chosen, pick] = useState(''),
+    [hidden, hide] = useState(() => innerWidth < 800 || !host),
+    [away, leave] = useState(false),
+    [confirm, ask] = useState<'' | 'end' | 'leave'>(''),
+    [face, show] = useState(r.selfId),
+    [large, scale] = useState(false),
+    [still, reduce] = useState(false),
+    [pen, draw] = useState(false),
+    [ink, color] = useState<string>(palette[0][0]),
+    [events, update] = useState<string[]>([]),
+    [unread, mark] = useState(false);
+  const panel = useRef<HTMLElement>(null),
+    prev = useRef(r.people);
+  const paused = r.status === 'paused',
+    frozen = paused || !s.online,
+    canEnd = host && (d.primaryId === r.selfId || d.canEnd);
+  const media = useStageMedia(
+    s.ticket,
+    s.online && !paused && !away && r.started,
+    notifyMedia,
+    lostMedia,
+    readDeviceChoice(),
+  );
+  const preview = useDemoCamera(sim && r.started && !frozen && !away);
+  const faces = r.people.filter((p) => p.online && (p.id === r.selfId || p.simulated)),
+    faceId = faces.some((p) => p.id === face) ? face : r.selfId;
+  const video = sim ? !!preview.stream : media.camera,
+    connected = media.status === 'connected';
+  const camera = sim ? preview.toggle : media.toggleCamera;
+  const count = r.people.filter((x) => x.online).length;
+  const requests =
+    r.waiting.length +
+    (d.roleInvites?.length ?? 0) +
+    Number(!!d.swap) +
+    Number(!!d.double && !(d.double.approved && d.double.accepted));
+  const artist = r.people.find(
+    (p) =>
+      p.online &&
+      !p.isHost &&
+      (host ? p.simulated : p.id === r.selfId) &&
+      can(d, p.id, 'draw') &&
+      (p.stage ||
+        (r.workshop?.enabled &&
+          r.workshop.mode === 'scene' &&
+          (r.workshop.lead === p.id || r.workshop.cast.includes(p.id) || r.workshop.double === p.id))),
+  );
+  const drawing = artist && pen && !frozen && !d.activityPaused;
+  const full = (r.workshop?.strokes.length || 0) >= 60;
+  function go(v: Section, id = '') {
+    setSection(v);
+    pick(id);
+    hide(false);
+    if (v === 'alerts') mark(false);
+    panel.current?.scrollTo(0, 0);
+  }
+  const layout = useRef<Record<string, [number, number]>>({});
+  const props = { r, send, go, chosen, layout };
+  useEffect(() => {
+    const narrow = window.matchMedia('(max-width: 799px)');
+    const resize = () => {
+      if (narrow.matches) hide(true);
+    };
+    narrow.addEventListener('change', resize);
+    return () => narrow.removeEventListener('change', resize);
+  }, []);
+  useEffect(() => {
+    if (frozen && innerWidth < 800) hide(true);
+  }, [frozen]);
+  useEffect(() => {
+    draw(false);
+  }, [artist?.id, frozen, d.activityPaused]);
+  useEffect(() => {
+    const messages: string[] = [];
+    for (const p of r.people) {
+      const old = prev.current.find((q) => q.id === p.id);
+      if (p.id === r.selfId) continue;
+      if (p.online !== old?.online)
+        messages.push(p.name + (p.online ? ' הצטרף למפגש' : ' התנתק מהמפגש'));
+      else if (p.mediaLost && !old?.mediaLost) messages.push('חיבור השיחה של ' + p.name + ' אבד');
+    }
+    for (const old of prev.current)
+      if (!r.people.some((p) => p.id === old.id)) messages.push(old.name + ' יצא מהמפגש');
+    prev.current = r.people;
+    if (messages.length) {
+      update((xs) => [...messages, ...xs].slice(0, 12));
+      if (section !== 'alerts') mark(true);
+    }
+  }, [r.people, r.selfId, section]);
+  useEffect(() => {
+    if (!canEnd && confirm === 'end') ask('');
+  }, [canEnd, confirm]);
+  async function fullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      s.setError('הדפדפן אינו מאפשר מסך מלא כרגע.');
+    }
+  }
+  const partner = r.people.some((x) => x.isHost && x.id !== r.selfId && x.supervising);
+  if (away)
+    return (
+      <main className="notice">
+        <Mark />
+        <h1>יצאת מהחדר</h1>
+        <p>
+          {partner
+            ? 'המפגש ממשיך עם המטפלת השנייה.'
+            : 'המפגש הושהה. אפשר לחזור מהחלון הזה כל עוד החדר זמין.'}
+        </p>
+        <button className="primary" onClick={() => location.reload()}>
+          חזרה למפגש
+        </button>
+        <button onClick={s.home}>חזרה למסך הבית</button>
+      </main>
+    );
+  const prefs = (
+    <>
+      <label className="dt-check">
+        הגדלת טקסט בתפריט
+        <input type="checkbox" checked={large} onChange={(e) => scale(e.target.checked)} />
+      </label>
+      <label className="dt-check">
+        הפחתת תנועה
+        <input type="checkbox" checked={still} onChange={(e) => reduce(e.target.checked)} />
+      </label>
+      <button onClick={fullscreen}>מסך מלא</button>
+    </>
+  );
+  const end = () => ask('end');
+  return (
+    <main className="dt-workspace" data-still={still} data-large={large} dir="rtl">
+      <header className="dt-top">
+        <button
+          className="dt-account"
+          aria-label={host ? 'תפריט מטפלת' : 'תפריט משתתף'}
+          onClick={() => (host ? go('settings') : hide(!hidden))}
+        >
+          <Icon name="people" />
+          <bdi>{me?.name || 'אני'}</bdi>
+          <Glyph name="down" />
+        </button>
+        {host && (
+          <button
+            aria-label={'התראות' + (requests ? ' (' + requests + ')' : '')}
+            className="dt-bell"
+            onClick={() => go('alerts')}
+          >
+            <Glyph name="bell" />
+            {(requests > 0 || unread) && <b className="dt-count">{requests || '•'}</b>}
+          </button>
+        )}
+        <button className="dt-presence" onClick={() => (host ? go('people') : hide(!hidden))}>
+          <Icon name="people" />
+          {count} במפגש
+        </button>
+        <span className="dt-signal" data-on={s.online}>
+          <i />
+          {!s.online
+            ? 'מתחברים מחדש'
+            : sim
+              ? 'הדגמה מקומית'
+              : connected
+                ? 'השיחה מחוברת'
+                : media.status === 'connecting'
+                  ? 'חיבור לשיחה'
+                  : 'ללא שיחת וידאו'}
+        </span>
+        <Clock start={d.startedAt} duration={d.duration} />
+        <div className="dt-title">
+          <Icon name="people" />
+          <bdi>
+            {d.title === 'מפגש משותף'
+              ? (r.mode === 'group' ? 'מפגש קבוצתי' : 'מפגש פרטני') +
+                ' · ' +
+                (d.stageOpen ? 'עבודה על הבמה' : 'חדר טיפולי')
+              : d.title}
+          </bdi>
+        </div>
+        <div className="dt-brand" dir="ltr">
+          <Mark />
+          <span>
+            <b>Drama</b>therapy
+          </span>
+        </div>
+      </header>
+      <div className="dt-body">
+        <aside
+          onKeyDown={(event) => {
+            if (
+              event.key === 'Escape' &&
+              !confirm &&
+              !event.defaultPrevented &&
+              !event.nativeEvent.isComposing
+            ) {
+              if (host && section !== 'menu') go('menu');
+              else hide(true);
+            }
+          }}
+          className="dt-side"
+          aria-label={host ? 'כלי המטפלת' : 'כלי השתתפות'}
+          hidden={hidden}
+          ref={panel}
+          inert={frozen}
+        >
+          <button
+            className="dt-hide"
+            title="הסתרת התפריט"
+            aria-label="הסתרת התפריט"
+            onClick={() => hide(true)}
+          >
+            <Icon name="close" />
+          </button>
+          {host ? (
+            section === 'menu' ? (
+              <Menu {...props} end={end} canEnd={canEnd} />
+            ) : (
+              <div className="dt-stack dt-detail" key={section + chosen}>
+                <button className="dt-back" onClick={() => go('menu')}>
+                  <Icon name="left" />
+                  חזרה לתפריט
+                </button>
+                <h2>
+                  {section === 'roles' && d.cast.length ? (
+                    <>
+                      <Glyph name="masks" /> ניהול משחק התפקידים
+                    </>
+                  ) : (
+                    labels[section]
+                  )}
+                </h2>
+                <Detail {...props} section={section} media={media} events={events} prefs={prefs} />
+              </div>
+            )
+          ) : (
+            <div className="dt-stack dt-detail">
+              <h2>השתתפות במפגש</h2>
+              <ParticipantTools
+                r={r}
+                send={send}
+                camera={media.camera}
+                microphone={media.microphone}
+                connected={connected}
+                toggleCamera={media.toggleCamera}
+                toggleMicrophone={media.toggleMicrophone}
+              />
+            </div>
+          )}
+        </aside>
+        <section className="dt-stage" aria-label="מרחב המפגש">
+          <div className="dt-scene" inert={frozen}>
+            <Stage
+              room={r}
+              send={send}
+              mediaRoom={media.room}
+              people={r.people}
+              scene={r.scene}
+              workshop={r.workshop}
+              movement={{
+                layout,
+                select: host && !drawing && !frozen ? (id) => go('people', id) : undefined,
+                host,
+                selfId: r.selfId,
+                commit: (id, [x, y]) => void send(direct('position', { id, x, y })),
+              }}
+              drawing={
+                drawing && !full
+                  ? {
+                      color: ink,
+                      commit: (points) =>
+                        void send({
+                          op: 'workshop',
+                          action: 'stroke',
+                          artist: artist.id,
+                          color: ink,
+                          points,
+                        }),
+                    }
+                  : undefined
+              }
+              video={(id) =>
+                sim ? (
+                  preview.stream && id === faceId ? (
+                    <DemoFace stream={preview.stream} />
+                  ) : null
+                ) : !frozen && media.room ? (
+                  <VideoFace room={media.room} identity={id} />
+                ) : null
+              }
+            />
+            {!frozen && media.room && <RoomAudio room={media.room} />}
+            <button
+              className="dt-step"
+              onClick={() => (host ? go(d.cast.length ? 'roles' : d.phase) : hide(!hidden))}
+            >
+              <Icon name="tools" />
+              <span>
+                <small>שלב המפגש</small>
+                {labels[d.phase]}
+              </span>
+              <Glyph name="down" />
+            </button>
+            {hidden && (
+              <button className="dt-reveal" onClick={() => hide(false)}>
+                <Icon name="panel" />
+                {host ? 'הצגת התפריט' : 'כלי השתתפות'}
+              </button>
+            )}
+            <div className="dt-float">
+              {host &&
+                requests > 0 &&
+                (hidden || !['alerts', 'people', 'swap', 'double', 'roles'].includes(section)) && (
+                  <button onClick={() => go('alerts')}>
+                    <Glyph name="bell" />
+                    {r.waiting.length
+                      ? 'ממתינים לכניסה (' + r.waiting.length + ')'
+                      : 'בקשה חדשה בפעילות'}
+                  </button>
+                )}
+              {!host &&
+                (d.avRequest ||
+                  d.roleInvites?.some((x) => x.id === r.selfId) ||
+                  d.swap?.to === r.selfId ||
+                  (d.double && d.lead === r.selfId && !d.double.accepted)) &&
+                hidden && (
+                  <button className="primary" onClick={() => hide(false)}>
+                    בקשה שממתינה לאישור שלך
+                  </button>
+                )}
+              {sim && preview.stream && (
+                <div className="dt-source">
+                  <Pick title="הצגת הווידאו על" people={faces} value={faceId} change={show} />
+                  <small>רק אצלך, ללא שמע או שידור</small>
+                </div>
+              )}
+              {preview.waiting && <span role="status">ממתינים לאישור מצלמה בדפדפן</span>}
+              {(preview.error || media.error) && (
+                <span role="alert">{preview.error || media.error}</span>
+              )}
+              {media.audioBlocked && <button onClick={media.startAudio}>הפעלת שמע</button>}
+              {host && d.activityPaused && (hidden || section !== 'roles') && (
+                <button onClick={() => go('roles')}>המשחק מושהה · מעבר לניהול</button>
+              )}
+              {me?.mediaLost && (
+                <button onClick={() => send({ op: 'recoverMedia' })}>חיבור מחדש לשיחה</button>
+              )}
+            </div>
+            {drawing && (
+              <div className="dt-pen" role="group" aria-label="כלי ציור">
+                {palette.map(([v, n]) => (
+                  <button
+                    key={v}
+                    aria-label={n}
+                    aria-pressed={ink === v}
+                    style={{ background: v }}
+                    onClick={() => color(v)}
+                  />
+                ))}
+                <button
+                  disabled={!r.workshop.strokes.some((x) => x.author === artist.id)}
+                  onClick={() => send({ op: 'workshop', action: 'undoStroke', artist: artist.id })}
+                >
+                  ביטול קו
+                </button>
+                <button onClick={() => draw(false)}>סיימתי</button>
+                {full && <small>הדף מלא</small>}
+              </div>
+            )}
+          </div>
+          {frozen && (
+            <div className="dt-frozen">
+              <div role="status">
+                <Icon name="pause" />
+                <h2>{paused ? 'המפגש מושהה' : 'החיבור לשרת אבד'}</h2>
+                <p>
+                  {!s.online
+                    ? 'מנסים לחדש את החיבור.'
+                    : host
+                      ? 'השיחה נעצרה. אפשר להמשיך כשכולם מוכנים.'
+                      : 'ממתינים לחזרת המטפלת.'}
+                </p>
+                {host && s.online && (
+                  <button className="primary" onClick={() => send({ op: 'continue' })}>
+                    המשך המפגש
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="dt-dock" role="group" aria-label="בקרי המפגש">
+            {!frozen && (
+              <>
+                {host && (
+                  <button title="הגדרות" aria-label="הגדרות שיחה" onClick={() => go('settings')}>
+                    <Glyph name="gear" />
+                  </button>
+                )}
+                {host && (
+                  <button title="עזרה" aria-label="עזרה" onClick={() => go('help')}>
+                    <Icon name="guide" />
+                  </button>
+                )}
+                <button title="מסך מלא" aria-label="מסך מלא" onClick={fullscreen}>
+                  <Glyph name="screen" />
+                </button>
+                {host && connected && (
+                  <button
+                    className="dt-choice"
+                    title="בחירת מיקרופון"
+                    aria-label="בחירת מיקרופון"
+                    onClick={() => go('settings')}
+                  >
+                    <Glyph name="down" />
+                  </button>
+                )}
+                <button
+                  className="dt-mute"
+                  title={
+                    sim
+                      ? 'המיקרופון כבוי בהדגמה'
+                      : media.microphone
+                        ? 'השתקת מיקרופון'
+                        : 'הפעלת מיקרופון'
+                  }
+                  aria-label={media.microphone ? 'השתקת מיקרופון' : 'הפעלת מיקרופון'}
+                  aria-pressed={media.microphone}
+                  disabled={sim || !connected}
+                  onClick={media.toggleMicrophone}
+                >
+                  <Icon name="mic" />
+                </button>
+                {host && connected && (
+                  <button
+                    className="dt-choice"
+                    title="בחירת מצלמה"
+                    aria-label="בחירת מצלמה"
+                    onClick={() => go('settings')}
+                  >
+                    <Glyph name="down" />
+                  </button>
+                )}
+                <button
+                  className="dt-mute"
+                  title={
+                    sim && !preview.waiting
+                      ? video
+                        ? 'כיבוי התצוגה המקומית'
+                        : 'תצוגת מצלמה מקומית ללא שידור'
+                      : preview.waiting
+                        ? 'ביטול הבקשה'
+                        : video
+                          ? 'כיבוי מצלמה'
+                          : 'הפעלת מצלמה'
+                  }
+                  aria-label={preview.waiting ? 'ביטול הבקשה' : video ? 'כיבוי מצלמה' : 'הפעלת מצלמה'}
+                  aria-pressed={video}
+                  disabled={!sim && !connected}
+                  onClick={camera}
+                >
+                  <Icon name="camera" />
+                </button>
+                {host && (
+                  <>
+                    <i />
+                    <button aria-label="הזמנה למפגש" title="הזמנה למפגש" onClick={() => go('invite')}>
+                      <Icon name="link" />
+                      <span>שיתוף קישור</span>
+                    </button>
+                    <button aria-label="משתתפים במפגש" title="משתתפים" onClick={() => go('people')}>
+                      <Icon name="people" />
+                      <span>משתתפים</span>
+                    </button>
+                    <button title="השהיה" aria-label="השהיה" onClick={() => send({ op: 'pause' })}>
+                      <Icon name="pause" />
+                      <span>השהיה</span>
+                    </button>
+                  </>
+                )}
+                {artist && !pen && !d.activityPaused && (
+                  <button
+                    onClick={() => draw(true)}
+                    title="ציור"
+                    aria-label={host ? 'ציור בתור ' + artist.name : 'ציור'}
+                  >
+                    <Icon name="pencil" />
+                    <span>ציור</span>
+                  </button>
+                )}
+              </>
+            )}
+            <i />
+            <button aria-label="יציאה מהמפגש" title="יציאה מהמפגש" onClick={() => ask('leave')}>
+              <Icon name="exit" />
+            </button>
+            {canEnd && (
+              <button className="dt-stop" aria-label="סיום המפגש" onClick={end}>
+                <Icon name="lock" />
+                סיום המפגש
+              </button>
+            )}
+          </div>
+        </section>
+      </div>
+      {confirm && (
+        <Modal
+          title={confirm === 'end' ? 'לסיים את המפגש לכולם?' : 'לצאת מהמפגש?'}
+          close={() => ask('')}
+        >
+          <p>
+            {confirm === 'end'
+              ? 'כל המשתתפים ייצאו מהחדר וקישור ההזמנה יפסיק לפעול.'
+              : host
+                ? partner
+                  ? 'המפגש ימשיך עם המטפלת השנייה.'
+                  : 'המפגש יושהה עד לחזרת מטפלת.'
+                : 'כדי להיכנס שוב יידרש אישור מטפלת.'}
+          </p>
+          <div className="dt-row">
+            <button onClick={() => ask('')}>חזרה למפגש</button>
+            <button
+              className="danger"
+              disabled={s.busy || !s.online}
+              onClick={async () => {
+                const action = confirm;
+                ask('');
+                if ((await send({ op: action })) && action === 'leave') {
+                  if (host) leave(true);
+                  else s.home();
+                }
+              }}
+            >
+              {confirm === 'end' ? 'סיום לכולם' : 'אישור יציאה'}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </main>
+  );
+}

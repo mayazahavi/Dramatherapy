@@ -1,10 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { Workshops } from './workshop.js'
+import { Direction, clearActivity, permitted } from './director.js'
 
 type Op = Record<string, unknown>
 type Membership = 'waiting' | 'admitted' | 'removed'
 type Status = 'active' | 'paused' | 'ended' | 'waiting' | 'removed'
-type Persona = {
+export type Persona = {
   id: string
   name: string
   isHost: boolean
@@ -19,7 +20,8 @@ type Persona = {
   token: string
   socket?: string
 }
-type Room = {
+export type Room = {
+  direction: Direction
   id: string
   host: string
   hostInvite?: string
@@ -105,16 +107,11 @@ export class Rooms {
     return this.sockets.get(s)?.person.media === 'ready'
   }
   private resetCast(r: Room) {
-    for (const q of r.members.values()) {
-      q.stage = false
-      q.role = ''
-      q.size = 1
-    }
-    r.exercise = false
-    r.swap = null
+    clearActivity(r)
   }
   private finish(r: Room) {
     this.workshops.close(r.id)
+    r.direction = new Direction(r.host)
     delete r.hostInvite
     r.endedAt = this.now()
     r.swap = null
@@ -163,16 +160,23 @@ export class Rooms {
     if (!r || this.status(r) === 'ended') return fail('החדר סגור או שהקישור אינו תקף')
     return r
   }
-  create(s: string, name: string, seeded: boolean, mode: unknown = 'group', staff?: string) {
+  create(
+    s: string,
+    name: string,
+    seeded: boolean,
+    mode: unknown = 'group',
+    staff?: string,
+    config: Op = {},
+  ) {
     this.free(s)
     this.sweep()
     if (this.rooms.size >= 128) fail('הגעתם למגבלת חדרי ההדגמה')
     const h = this.make(name, true)
     h.staff = staff
     const r: Room = {
+      direction: new Direction(h.id),
       id: randomUUID(),
       host: h.id,
-      hostInvite: !seeded && staff ? token() : undefined,
       recovering: false,
       seeded,
       started: seeded,
@@ -191,6 +195,8 @@ export class Rooms {
         const p = this.make(n, false, true)
         r.members.set(p.id, p)
       }
+    r.direction.configure(r, { hosts: !seeded && staff ? 2 : 1, ...config })
+    if (seeded) r.direction.data.startedAt = this.now()
     this.rooms.set(r.id, r)
     return this.bind(s, r, h)
   }
@@ -200,6 +206,7 @@ export class Rooms {
     const hosts = [...r.members.values()].filter((p) => p.isHost)
     if (
       !staff ||
+      r.direction.data.hosts !== 2 ||
       !r.hostInvite ||
       invitation !== r.hostInvite ||
       r.seeded ||
@@ -210,6 +217,7 @@ export class Rooms {
     const host = this.make(name, true)
     host.staff = staff
     delete r.hostInvite
+    r.direction.data.hosts = 2
     r.members.set(host.id, host)
     this.returning(r, host)
     return this.bind(s, r, host)
@@ -239,12 +247,24 @@ export class Rooms {
     if (!ref) return
     const { room: r, person: p } = ref
     p.online = false
+    this.reconcileWorkshop(r)
+    if (p.stage) r.swap = null
+    r.direction.lost(p)
     delete p.socket
     this.sockets.delete(s)
     if (p.isHost) this.checkDeparture(r)
   }
+  private reconcileWorkshop(r: Room) {
+    this.workshops.reconcile(r.id, (id, key) => {
+      const q = r.members.get(id)
+      return q?.membership === 'admitted' && q.online && permitted(r.direction.data, id, key)
+    })
+  }
   roomOf(s: string) {
     return this.sockets.get(s)?.room.id
+  }
+  expirePrompts(id: string) {
+    return this.rooms.get(id)?.direction.expire(this.now()) ?? false
   }
   isSupervisor(s: string) {
     return this.sockets.get(s)?.person.isHost === true
@@ -313,11 +333,12 @@ export class Rooms {
     return {
       roomId: r.id,
       seeded: visible && r.seeded,
+      director: visible ? r.direction.view(p, this.now()) : undefined,
       hostInvite: visible && p.isHost ? r.hostInvite : undefined,
       mode: visible ? r.mode : 'group',
       started: visible && r.started,
       exercise: visible && r.exercise,
-      workshop: visible && r.started ? this.workshops.view(r.id) : undefined,
+      workshop: visible && r.started ? this.workshops.view(r.id, p) : undefined,
       selfId: p.id,
       isHost: p.isHost,
       status,
@@ -363,8 +384,11 @@ export class Rooms {
       if (p.isHost) {
         this.disconnect(s)
       } else {
-        if (p.stage) this.resetCast(r)
+        r.direction.lost(p)
+        if (p.stage && !r.direction.data.cast.length) this.resetCast(r)
         p.membership = 'removed'
+        p.online = false
+        this.reconcileWorkshop(r)
         p.token = ''
         p.stage = false
       }
@@ -373,6 +397,7 @@ export class Rooms {
     if (p.membership !== 'admitted') fail('נדרש אישור מהמנחה')
     if (op === 'end') {
       host()
+      if (p.id !== r.host && !r.direction.data.canEnd) fail('רק המנחה הראשי יכול לסיים את המפגש')
       this.finish(r)
       return
     }
@@ -380,6 +405,37 @@ export class Rooms {
       host()
       if (st !== 'active' || r.started) fail('לא ניתן להתחיל מפגש')
       r.started = true
+      r.direction.data.startedAt = this.now()
+      return
+    }
+    if (op === 'director') {
+      if (st !== 'active' || r.recovering) fail('המפגש מושהה')
+      if (c.action === 'remove') {
+        host()
+        const q = typeof c.id === 'string' ? r.members.get(c.id) : undefined
+        if (!q || q.isHost || q.membership !== 'admitted') return fail('לא ניתן להסיר את המשתתף')
+        r.direction.lost(q)
+        if (q.stage && !r.direction.data.cast.length) this.resetCast(r)
+        q.membership = 'removed'
+        q.token = ''
+        q.stage = false
+        q.online = false
+        this.reconcileWorkshop(r)
+        return
+      }
+      const leavingStage = r.direction.data.stageOpen || r.direction.data.phase === 'stage'
+      const hadCast = r.direction.data.cast.length > 0
+      r.direction.act(r, p, c, this.now())
+      if (['permission', 'restore', 'all'].includes(String(c.action))) this.reconcileWorkshop(r)
+      if (
+        c.action === 'launch' ||
+        (hadCast && !r.direction.data.cast.length) ||
+        c.action === 'circle' ||
+        (c.action === 'endActivity' && c.value === 'circle') ||
+        (c.action === 'stageOpen' && c.value === false) ||
+        (leavingStage && !r.direction.data.stageOpen)
+      )
+        this.workshops.close(r.id)
       return
     }
     if (!r.started && op !== 'approve' && op !== 'reject') fail('המפגש טרם התחיל')
@@ -398,12 +454,19 @@ export class Rooms {
       return
     }
     if (st !== 'active' || r.recovering) fail('המפגש מושהה')
+    r.direction.guardLegacy(p, c)
     if (op === 'workshop') {
       if (!r.started) fail('המפגש טרם התחיל')
       const people = [...r.members.values()]
         .filter((member) => member.membership === 'admitted')
         .map(({ id, isHost, simulated, online, stage }) => ({ id, isHost, simulated, online, stage }))
-      this.workshops.act(r.id, { id: p.id, isHost: p.isHost, simulated: p.simulated }, people, c)
+      this.workshops.act(
+        r.id,
+        { id: p.id, isHost: p.isHost, simulated: p.simulated },
+        people,
+        c,
+        (id, key) => permitted(r.direction.data, id, key),
+      )
       return
     }
     const target = () => {
@@ -417,10 +480,14 @@ export class Rooms {
       if (q.membership !== 'waiting') fail('הבקשה כבר טופלה')
       if (
         op === 'approve' &&
-        r.mode === 'individual' &&
-        [...r.members.values()].some((v) => !v.isHost && v.membership === 'admitted')
+        [...r.members.values()].filter((v) => !v.isHost && v.membership === 'admitted').length >=
+          r.direction.data.capacity
       )
-        fail('למפגש פרטני ניתן לאשר משתתף אחד בלבד')
+        fail(
+          r.mode === 'individual'
+            ? 'למפגש פרטני ניתן לאשר משתתף אחד בלבד'
+            : 'החדר הגיע למספר המשתתפים שהוגדר',
+        )
       q.membership = op === 'approve' ? 'admitted' : 'removed'
       if (op === 'reject') q.token = ''
       return
@@ -429,10 +496,11 @@ export class Rooms {
       host()
       if (typeof c.value !== 'boolean') return fail('בחירה לא תקינה')
       r.movement = c.value
+      r.direction.data.permissions.move = c.value
+      if (c.value && r.direction.data.movement === 'locked') r.direction.data.movement = 'guided'
       return
     }
     if (op === 'scene') {
-      host()
       if (c.value !== 'studio' && c.value !== 'classroom' && c.value !== 'garden')
         return fail('רקע לא מוכר')
       r.scene = c.value
@@ -440,17 +508,22 @@ export class Rooms {
     }
     if (op === 'reset') {
       host()
-      this.resetCast(r)
+      clearActivity(r, true)
+      this.workshops.close(r.id)
       r.scene = 'studio'
       r.movement = false
+      r.direction.data.permissions.move = false
       return
     }
     const staged = () => [...r.members.values()].filter((q) => q.membership === 'admitted' && q.stage)
+    const readyPair = () => {
+      const pair = staged()
+      return pair.length === 2 && pair.every((q) => q.online)
+    }
     if (op === 'exercise') {
       host()
       if (c.value === true) {
-        if (r.mode !== 'group' || staged().length !== 2 || !staged().every((q) => q.online))
-          fail('נדרשים שני משתתפים על הבמה')
+        if (r.mode !== 'group' || !readyPair()) fail('נדרשים שני משתתפים על הבמה')
         r.exercise = true
       } else if (c.value === false) {
         this.resetCast(r)
@@ -462,17 +535,21 @@ export class Rooms {
       !r.exercise
     )
       fail('יש להתחיל את התרגיל')
+    if (op === 'requestSwap' || op === 'approveSwap' || op === 'cancelSwap') {
+      host()
+      if (!r.seeded || !staged().every((q) => q.simulated && permitted(r.direction.data, q.id, 'swap')))
+        fail('החלפת תפקידים עם משתתפים דורשת פעילות ואישור אישי')
+    }
     if (op === 'requestSwap') {
       const q = p.isHost ? target() : p
       if (p.isHost && !q.simulated) fail('רק משתתף הדגמה יכול לבקש באמצעות המנחה')
-      if (!q.stage || staged().length !== 2 || r.swap)
-        fail('נדרשים שני משתתפים על הבמה ובקשה אחת בכל פעם')
+      if (!q.stage || !readyPair() || r.swap) fail('נדרשים שני משתתפים על הבמה ובקשה אחת בכל פעם')
       r.swap = q.id
       return
     }
     if (op === 'approveSwap' || op === 'cancelSwap') {
       host()
-      if (!r.swap || staged().length !== 2) fail('אין בקשת החלפה פעילה')
+      if (!r.swap || !readyPair()) fail('אין בקשת החלפה פעילה')
       if (op === 'approveSwap') {
         const [a, b] = staged()
         ;[a.role, b.role] = [b.role, a.role]
@@ -485,10 +562,12 @@ export class Rooms {
     if (q.membership !== 'admitted') fail('המשתתף עדיין לא אושר')
     if (op === 'stage' || op === 'seat') {
       if (r.exercise) fail('יש לסיים את התרגיל לפני מעבר במרחב')
-      if (!p.isHost && (p !== q || !r.movement)) fail('התנועה דורשת אישור מהמנחה')
+      if (!p.isHost && p !== q) fail('התנועה דורשת אישור מהמנחה')
       if (op === 'stage' && !q.stage) {
+        if (!q.online) fail('המשתתף אינו מחובר')
         if (staged().length >= 2) fail('כבר נמצאים שני משתתפים על הבמה')
         q.stage = true
+        r.direction.openStage()
         q.role = staged()
           .filter((a) => a !== q)
           .some((a) => a.role === 'תפקיד ראשון')
@@ -496,9 +575,7 @@ export class Rooms {
           : 'תפקיד ראשון'
       }
       if (op === 'seat') {
-        q.stage = false
-        q.role = ''
-        q.size = 1
+        r.direction.seatManualActor(q)
         r.swap = null
       }
       return
