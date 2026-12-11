@@ -1,3 +1,4 @@
+import { BodySize } from './BodySize';
 import { useState } from 'react';
 import { type Snapshot, type useRoom } from './room';
 import { can, direct, type Permission } from './director';
@@ -227,6 +228,7 @@ export function RoleTools(props: Props) {
           </button>
         </section>
       )}
+      {d.chair.visible && d.chair.actor === id && play && <Chair r={r} send={send} />}
       {mine && Array.isArray(d.pausedBy) && (
         <section className="dt-block" aria-label="השתתפות במשחק">
           <div className="dt-row">
@@ -309,7 +311,6 @@ export function RoleTools(props: Props) {
         </section>
       )}
 
-      {d.chair.visible && d.chair.actor === id && play && <Chair r={r} send={send} />}
       {r.workshop?.enabled && !d.cast.length && play && <WorkshopPanel room={r} send={send} />}
     </div>
   );
@@ -380,38 +381,27 @@ export function PersonalTools({ r, send }: Pick<Props, 'r' | 'send'>) {
     available.find((t) => t.id === chosen)?.id ?? (available.length === 1 ? available[0].id : undefined);
   return (
     <>
-      <div className="child-toolgrid">
-        {available.map((t) => (
-          <button
-            key={t.id}
-            aria-pressed={tool === t.id}
-            onClick={() => select(tool === t.id ? '' : t.id)}
-          >
-            {t.icon}
-            {t.name}
-          </button>
-        ))}
-      </div>
+      {available.length > 1 && (
+        <div className="child-toolgrid">
+          {available.map((t) => (
+            <button
+              key={t.id}
+              aria-pressed={tool === t.id}
+              onClick={() => select(tool === t.id ? '' : t.id)}
+            >
+              {t.icon}
+              {t.name}
+            </button>
+          ))}
+        </div>
+      )}
       {tool === 'body' ? (
         <>
           {a.size && (
             <section className="dt-block">
-              <strong>
-                גודל הגוף שלי <bdi>{Math.round(me.size * 100)}%</bdi>
-              </strong>
-              <div className="dt-row">
-                {[0.75, 1, 1.25, 1.5].map((n) => (
-                  <button
-                    key={n}
-                    aria-pressed={me.size === n}
-                    onClick={() => send({ op: 'size', id: me.id, value: n })}
-                  >
-                    <bdi>{100 * n}%</bdi>
-                  </button>
-                ))}
-              </div>
-              <button onClick={() => send({ op: 'size', id: me.id, value: 1 })}>חזרה לגודל רגיל</button>
-              <small>רק הגוף משתנה. הפנים נשארות באותו גודל.</small>
+              <strong>גודל הגוף שלי</strong>
+              <BodySize person={me} send={send} />
+              <small>הפנים נשארות באותו גודל.</small>
             </section>
           )}
           {a.pose && (

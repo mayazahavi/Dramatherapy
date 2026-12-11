@@ -52,6 +52,17 @@ test('paused activities suppress active tools', () => {
   const v = childActions(scene({ activityPaused: true }));
   assert.ok(!v.move && !v.swap && !v.size && !v.draw && !v.pose);
 });
+test('motion offers imitation, theatre uses a prompt and size stays on stage', () => {
+  const warmup = { phase: 'warmup', stageOpen: false, cast: [], warmup: 'motion' };
+  const a = childActions(scene(warmup, false));
+  assert.ok(a.pose && !a.size);
+  for (const change of [
+    { warmup: 'theatre' },
+    { warmupPaused: true },
+    { overrides: { a: { warmup: false } } },
+  ])
+    assert.equal(childActions(scene({ ...warmup, ...change }, false)).pose, false);
+});
 test('only current holder can pass during a free warmup', () => {
   const v = { phase: 'warmup', stageOpen: false, warmup: 'ball', cast: [], pass: 'free', turn: 'a' };
   assert.ok(childActions(scene(v, false)).pass);

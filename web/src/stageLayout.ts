@@ -30,7 +30,28 @@ export function unproject([x, y]: Point, b: Box, W: number, H: number): Point {
     Math.round(clamp((100 * (y - b.h / 2 - 4)) / (H - b.h - 8), 0, 100)),
   ]
 }
-const collides = (a: Slot, b: Slot) =>
+type Region = Box & { x: number; y: number }
+export function chairWidth([w, h]: Point) {
+  return Math.min(w * 0.21, h * 0.49)
+}
+export function chairRegion(
+  span: Point,
+  center: number,
+  top: number,
+  chair: { x: number; y: number },
+): Region {
+  const [width, height] = span
+  const w = chairWidth(span)
+  const h = w * 1.21
+  const label = 24
+  return {
+    w,
+    h: h + label,
+    x: center + ((width - w) * (chair.x - 50)) / 100,
+    y: top + (h + label) / 2 + ((height - h) * chair.y) / 100,
+  }
+}
+const collides = (a: Region, b: Region) =>
   Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 2
 const bounded = (a: Slot, W: number, H: number) => ({
   ...a,
@@ -45,9 +66,18 @@ export function arrange(
   open: boolean,
   center: string,
   positions: Record<string, Point>,
+  roles: readonly { id: string; slot?: number }[] = [],
+  chair?: Region,
 ): Slot[] {
   const cast = roster.filter((p) => p.stage),
     seats = roster.filter((p) => !p.stage && p.id !== center)
+  // Exchange places, never identities. Keep the roster and the returned slots in
+  // their original order so video, labels, decorations and sizing stay keyed by id.
+  const ordered = [...roles].sort(
+    (a, b) => (a.slot ?? Number.MAX_SAFE_INTEGER) - (b.slot ?? Number.MAX_SAFE_INTEGER),
+  )
+  const rank = new Map(ordered.map((q, i) => [q.id, i]))
+  cast.sort((a, b) => (rank.get(a.id) ?? roles.length) - (rank.get(b.id) ?? roles.length))
   const portrait = W < 620 && H > W * 1.12
   const n = seats.length,
     m = cast.length,
@@ -63,7 +93,10 @@ export function arrange(
     if (!target) continue
     cast.splice(cast.indexOf(twin), 1)
     const index = cast.indexOf(target)
-    if (index % cols === cols - 1) {
+    if (cast.length === 2) {
+      // Reserve the centre gap for the double on either side of a role exchange.
+      cast.splice(1, 0, twin)
+    } else if (index % cols === cols - 1) {
       const [previous] = cast.splice(index - 1, 1)
       cast.splice(index, 0, twin, previous)
     } else cast.splice(index + 1, 0, twin)
@@ -148,29 +181,47 @@ export function arrange(
     k++
   )
     result = make(1 - k * 0.042)
-  for (const a of result) {
-    let pos = positions[a.id]
-    const target = a.pairedWith && result.find((q) => q.id === a.pairedWith)
-    if (!pos && target && positions[target.id]) {
-      const gap = (target.w + a.w) / 2 + 8
-      pos = unproject([target.x + (target.x < W / 2 ? gap : -gap), target.y], a, W, H)
-    }
-    if (!pos) continue
-    const [x, y] = project(pos, a, W, H)
+  // Process drops in stage order so a swap does not change collision priority.
+  // Place a double with the target, never blocking the target's own move.
+  const byId = new Map(result.map((q) => [q.id, q]))
+  for (const entry of [...cast, ...seats]) {
+    const a = byId.get(entry.id)!
+    if (a.pairedWith && byId.has(a.pairedWith)) continue
+    const twin = a.stage && result.find((q) => q.pairedWith === a.id)
+    const pos = positions[a.id]
+    const obstructed = (slot: Slot) => slot.stage && !!chair && collides(slot, chair)
+    if (!pos && !twin && !obstructed(a)) continue
+    const [x, y] = pos ? project(pos, a, W, H) : [a.x, a.y]
     // Avoid covering a peer on a drop. Try the nearest free point, leaving
     // the original seat available if no candidate fits at this resolution.
-    const valid = (slot: Slot) => !result.some((b) => a !== b && collides(slot, b))
+    const valid = (slot: Slot) =>
+      !obstructed(slot) && !result.some((b) => a !== b && twin !== b && collides(slot, b))
     for (let r = 0; r <= Math.max(W, H); r += Math.max(6, Math.min(W, H) / 48)) {
       let found = false
       for (let j = 0; j < (r ? 24 : 1); j++) {
         const t = (Math.PI * j) / 12
         const candidate = bounded({ ...a, x: x + r * Math.cos(t), y: y + r * Math.sin(t) }, W, H)
-        if (valid(candidate)) {
-          a.x = candidate.x
-          a.y = candidate.y
-          found = true
-          break
+        if (!valid(candidate)) continue
+        if (twin) {
+          const gap = (a.w + twin.w) / 2 + 5
+          const hint = positions[twin.id]
+          const preferredX = hint ? project(hint, twin, W, H)[0] : twin.x
+          const side = preferredX < candidate.x ? -1 : 1
+          const adjacent = [side, -side]
+            .map((s) => {
+              const x = candidate.x + s * gap
+              const y = candidate.y - (twin.body ? 0 : a.bodyHeight / 2)
+              return bounded({ ...twin, x, y }, W, H)
+            })
+            .find((q) => !collides(q, candidate) && valid(q))
+          if (!adjacent) continue
+          twin.x = adjacent.x
+          twin.y = adjacent.y
         }
+        a.x = candidate.x
+        a.y = candidate.y
+        found = true
+        break
       }
       if (found) break
     }

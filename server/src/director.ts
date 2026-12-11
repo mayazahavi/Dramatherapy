@@ -470,7 +470,8 @@ export class Direction {
       if (d.double && !permitted(d, d.double.id, 'double')) clearDouble(d)
       if (d.phase === 'warmup') {
         if (d.turn && !r.members.get(d.turn)?.isHost && !permitted(d, d.turn, 'warmup')) d.turn = ''
-        for (const id of Object.keys(d.poses)) if (!permitted(d, id, 'warmup')) delete d.poses[id]
+        for (const id of Object.keys(d.poses))
+          if (!r.members.get(id)?.isHost && !permitted(d, id, 'warmup')) delete d.poses[id]
       }
       if (d.chairRequest?.kind === 'swap' && !permitted(d, d.chair.actor, 'move')) d.chairRequest = null
       if (d.leadDirecting && !permitted(d, d.lead, 'role')) revokeDirection(d)
@@ -685,6 +686,8 @@ export class Direction {
         (d.phase === 'warmup' && !passing(d)) || (d.stageOpen && (actor.stage || body(d, actor.id))),
         'תנוחה זמינה בחימום או לדמות על הבמה',
       )
+      const motion = d.phase === 'warmup' && d.warmup === 'motion'
+      if (motion) check(!d.warmupPaused && (actor.isHost || permitted(d, actor.id, 'warmup')))
       if (!p.isHost) {
         privilege('warmup')
         check(!d.warmupPaused && !d.activityPaused && actor.id === p.id)
@@ -699,6 +702,7 @@ export class Direction {
         'bow',
         'dance',
       ])
+      if (motion && p.isHost) d.turn = actor.id
       return
     }
     if (action === 'chair') {
@@ -1063,8 +1067,20 @@ export class Direction {
       sync()
       return
     }
+    // A slot belongs to the role on stage. Only its manual position moves with
+    // it. Keep the cast array, permissions and all personal state keyed by actor.
+    const stageOrder = () =>
+      [...d.cast].sort((a, b) => (a.slot ?? Number.MAX_SAFE_INTEGER) - (b.slot ?? Number.MAX_SAFE_INTEGER))
+    const transferPlaces = (before: Role[], after: Role[]) => {
+      const saved = before.map((actor) => d.positions[actor.id])
+      after.forEach((actor, i) => {
+        if (saved[i]) d.positions[actor.id] = saved[i]
+        else delete d.positions[actor.id]
+      })
+    }
     if (action === 'restoreRoles') {
       host(p)
+      transferPlaces(stageOrder(), d.originalCast)
       d.cast = d.originalCast.map((q) => ({ ...q }))
       d.roleInvites = []
       d.swap = null
@@ -1129,6 +1145,10 @@ export class Direction {
     if (d.swap?.accepted && d.swap.approved) {
       const a = assigned(d.swap.from),
         b = assigned(d.swap.to)
+      const before = stageOrder()
+      const after = before.map((actor) => (actor === a ? b : actor === b ? a : actor))
+      transferPlaces(before, after)
+      after.forEach((actor, i) => (actor.slot = i))
       ;[a.role, b.role] = [b.role, a.role]
       d.swap = null
       sync()

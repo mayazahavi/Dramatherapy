@@ -102,6 +102,33 @@ try {
       el.srcObject?.getAudioTracks().some((t) => t.readyState === "live"),
     ),
   );
+  // A role change moves the participant, including their existing remote track.
+  const side = staff.locator(".dt-side");
+  if (await button(side, "חזרה לתפריט").isVisible()) await pressEnabled(side, "חזרה לתפריט");
+  await pressEnabled(side, "מעבר לבמה");
+  await pressEnabled(side, "הגדרת משחק תפקידים");
+  await side.getByLabel("פרוטגוניסט · בעל הסיפור").selectOption({ label: "דמות א" });
+  await side.getByLabel("אגו מסייע 1").selectOption({ label: "דמות ב" });
+  await side.getByLabel("תפקיד בסצנה 1").fill("נהג");
+  await side.getByLabel("תפקיד בסצנה 2").fill("נוסע");
+  await pressEnabled(side, "התחלת משחק ופתיחת במה");
+  const first = staff.locator(".onstage").filter({ hasText: "דמות א" });
+  const second = staff.locator(".onstage").filter({ hasText: "דמות ב" });
+  const track = () => first.locator(".face video").evaluate((v) => v.srcObject.getVideoTracks()[0].id);
+  const x = (person) => person.evaluate((el) => parseFloat(el.style.left));
+  const video = await track();
+  const before = (await x(first)) - (await x(second));
+  await pressEnabled(side, "חילופי תפקידים");
+  await side.getByLabel("שחקן ראשון").selectOption({ label: "דמות א" });
+  await pressEnabled(side, "בקשת החלפה");
+  await pressEnabled(side, "אישור החלפה");
+  await pressEnabled(denied, "בקשה שממתינה לאישור שלך");
+  await pressEnabled(denied, "כן, להחליף");
+  await first.getByText("נוסע", { exact: true }).waitFor();
+  assert.ok(before * ((await x(first)) - (await x(second))) < 0);
+  assert.equal(await track(), video);
+  assert.equal(await second.locator(".face video").count(), 0);
+  console.log("PASS approved role swap moved actors and preserved remote camera track.");
   await pressEnabled(actor, "כיבוי מצלמה");
   await staff.waitForFunction(
     () => document.querySelectorAll(".face video").length === 1,

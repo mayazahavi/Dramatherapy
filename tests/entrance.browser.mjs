@@ -36,6 +36,28 @@ async function capture(name) {
   await p.evaluate(async () => {
     await document.fonts.ready;
   });
+  if (!mobile && name !== 'available') {
+    const initial = p.viewportSize();
+    for (const [width, height] of [
+      [1366, 768],
+      [1280, 720],
+      [1024, 600],
+      [844, 390],
+      [320, 568],
+    ]) {
+      await p.setViewportSize({ width, height });
+      const [w, h] = await p.evaluate(() => [
+        document.documentElement.scrollWidth,
+        document.documentElement.scrollHeight,
+      ]);
+      const label = name + ' at ' + width + 'x' + height;
+      assert.ok(w <= width + 1, 'Horizontal overflow ' + label);
+      if (width >= 1024 || name === 'home' || name === 'login') {
+        assert.ok(h <= height + 1, 'Vertical overflow ' + label);
+      }
+    }
+    await p.setViewportSize(initial);
+  }
   assert.equal(
     await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
     false,

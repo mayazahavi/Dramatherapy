@@ -62,6 +62,28 @@ async function capture(id) {
     await document.fonts.ready;
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
+  if (['join', 'equipment', 'waiting'].includes(id)) {
+    const initial = p.viewportSize();
+    for (const [width, height] of [
+      [1366, 768],
+      [1280, 720],
+      [1024, 600],
+      [844, 390],
+      [320, 568],
+    ]) {
+      await p.setViewportSize({ width, height });
+      const [w, h, actionBottom] = await p.evaluate(() => {
+        const root = document.documentElement;
+        const action = document.querySelector('.child-paper .foyer-primary, .child-status button');
+        return [root.scrollWidth, root.scrollHeight, action.getBoundingClientRect().bottom + scrollY];
+      });
+      const label = id + ' at ' + width + 'x' + height;
+      assert.ok(w <= width + 1, 'Horizontal overflow ' + label);
+      if (width >= 844) assert.ok(h <= height + 1, 'Vertical overflow ' + label);
+      assert.ok(actionBottom <= height, 'Action below the fold ' + label);
+    }
+    await p.setViewportSize(initial);
+  }
   assert.equal(
     await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
     false,

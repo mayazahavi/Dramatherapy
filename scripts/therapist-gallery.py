@@ -85,7 +85,7 @@ main{max-width:1480px;margin:auto;padding:24px 4vw 80px}header{display:flex;alig
 section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(335px,100%),1fr))}button{font:inherit;cursor:pointer;border:1px solid #d6c1de;color:inherit;background:white;padding:7px 16px;border-radius:13px}button:hover,button:focus-visible{border-color:#7a469c;box-shadow:0 6px 18px #48215c25}
 .frame{text-align:right;overflow:hidden;padding:0}img{display:block;width:100%}.frame span{display:block;padding:10px 14px;font-weight:bold}.frame img{aspect-ratio:16/9;object-fit:cover;object-position:top}dialog{background:#291737;border:0;padding:12px;border-radius:18px;color:white;width:fit-content;max-width:99vw;max-height:99dvh}dialog::backdrop{background:#1a0a29da}dialog img{width:auto;max-width:94vw;max-height:80dvh;object-fit:contain;margin:auto;border-radius:10px}dialog button{color:white;background:#503166;border-color:#9675a6}footer{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:9px 0 0}footer strong{margin-inline-end:auto}footer button{padding:6px 12px}
 </style><main><header><h1>ממשק המטפלת</h1><b>Dramatherapy</b></header>
-<p>צילומי מסך של גרסת הפיתוח מיום 10.12.2026 עם משתתפים מדומים. לחצו על צילום להגדלה. אפשר לדפדף בחצים ולסגור עם Esc.</p>
+<p>צילומי מסך של גרסת הפיתוח מיום 11.12.2026 עם משתתפים מדומים. לחצו על צילום להגדלה. אפשר לדפדף בחצים ולסגור עם Esc.</p>
 """
 if child:
     doc=doc.replace('ממשק המטפלת','ממשק הילד')

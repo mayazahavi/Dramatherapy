@@ -9,10 +9,19 @@ import {
 } from 'react';
 import { useMediaActivity } from '@stage/media/react';
 import { Portrait } from './Portrait';
+import { poses } from './Activities';
 import { Icon, colorNumber, colorSets, sceneNames } from './Art';
 import { Paper, WorkshopScene, type Drawing, type WorkshopState } from './Workshop';
 import { ChairArt, PropArt, catalog, Ink, type Kind } from './CreativeArt';
-import { arrange, unproject, handoffPoint, type Point, type Slot } from './stageLayout';
+import {
+  arrange,
+  chairRegion,
+  chairWidth,
+  unproject,
+  handoffPoint,
+  type Point,
+  type Slot,
+} from './stageLayout';
 import { can, direct, directs, type Prop } from './director';
 import type { Person, Snapshot, Scene, useRoom } from './room';
 import './studio-stage.css';
@@ -123,11 +132,8 @@ function StageObject({
   const name = prop ? prop.label || catalog[prop.kind as Kind] : chair!.name || 'הכיסא הריק';
   const [W, H] = span;
   const diameter =
-    (attached
-      ? Math.min(W * 0.6, H * 0.74)
-      : chair
-        ? Math.min(W * 0.21, H * 0.49)
-        : Math.min(W * 0.135, H * 0.3)) * (prop?.scale || 1);
+    (attached ? Math.min(W * 0.6, H * 0.74) : chair ? chairWidth(span) : Math.min(W * 0.135, H * 0.3)) *
+    (prop?.scale || 1);
   const w = head ? Math.min(W * 0.85, diameter) : Math.min(W * 0.98, diameter),
     h = chair ? w * 1.21 : w;
   const range: Point = [W - w, Math.max(1, (head ? H * 0.74 : H) - h)];
@@ -305,7 +311,9 @@ function Avatar({
         w < 58 ? 'tiny-avatar' : '',
       ].join(' ')}
       aria-label={
-        active ? 'הזזת ' + p.name + ' בגרירה או במקשי החצים' + (select ? ' · Enter לפעולות' : '') : undefined
+        active
+          ? 'הזזת ' + p.name + ' בגרירה או במקשי החצים' + (select ? ' · Enter לפעולות' : '')
+          : undefined
       }
       style={
         {
@@ -463,7 +471,8 @@ function CenterPrompt({
 }
 
 export function Stage(props: StageProps) {
-  const { people, room, send, scene, video, workshop, movement, drawing, preview, center, mediaRoom } = props;
+  const { people, room, send, scene, video, workshop, movement, drawing, preview, center, mediaRoom } =
+    props;
   const d = room?.director;
   const theater = useRef<HTMLDivElement>(null);
   const ensemble =
@@ -484,9 +493,13 @@ export function Stage(props: StageProps) {
       const controls = dock?.getBoundingClientRect();
       const badge = step?.getBoundingClientRect();
       const bottom =
-        controls && controls.top < bounds.bottom ? Math.min(h * 0.34, bounds.bottom - controls.top + 7) : 0;
+        controls && controls.top < bounds.bottom
+          ? Math.min(h * 0.34, bounds.bottom - controls.top + 7)
+          : 0;
       const top =
-        badge && (w < 830 || ensemble) ? Math.min((h - bottom) * 0.23, badge.bottom - bounds.top + 5) : 0;
+        badge && (w < 830 || ensemble)
+          ? Math.min((h - bottom) * 0.23, badge.bottom - bounds.top + 5)
+          : 0;
       setSize([w, h - top - bottom, top]);
     };
     update();
@@ -504,9 +517,11 @@ export function Stage(props: StageProps) {
   const twin = double || legacyDouble;
   const online = people.filter((p) => p.online);
   const legacyCast = s?.mode === 'scene' && !d?.cast.length ? [s.lead, ...s.cast] : [];
-  const open = Boolean(d?.stageOpen || online.some((p) => p.stage) || d?.cast.length || legacyCast.length);
+  const open = Boolean(
+    d?.stageOpen || online.some((p) => p.stage) || d?.cast.length || legacyCast.length,
+  );
   const target = twin && online.find((p) => p.id === twin.target);
-  const movementWarmup = !open && d?.phase === 'warmup' && ['theatre', 'motion'].includes(d.warmup);
+  const warmup = !open && d?.phase === 'warmup' ? d.warmup : null;
   const roster = online.map((p) => ({
     id: p.id,
     size: p.size,
@@ -516,7 +531,7 @@ export function Stage(props: StageProps) {
     ),
     body: p.id !== twin?.id || !!twin.body,
     pairedWith: p.id === twin?.id ? twin.target : undefined,
-    compact: movementWarmup && p.id !== d?.centerId && !!d?.poses[p.id],
+    compact: warmup === 'motion' || (warmup === 'theatre' && !!d?.poses[p.id]),
   }));
   if (twin && target) {
     const a = roster.findIndex((p) => p.id === twin.id);
@@ -528,10 +543,16 @@ export function Stage(props: StageProps) {
   const middle = d?.centerId || '';
   const overlays = { ...s?.positions, ...d?.positions };
   if (middle) delete overlays[middle];
-  const slots = arrange(W, H, roster, open, middle, overlays);
+  const sceneBox: Point = [W * 0.76, H * 0.66];
+  const top = offset + H * 0.045;
+  const chair =
+    open && d?.chair.visible ? chairRegion(sceneBox, W / 2, top - offset, d.chair) : undefined;
+  const slots = arrange(W, H, roster, open, middle, overlays, d?.cast, chair);
   useLayoutEffect(() => {
     if (movement?.layout)
-      movement.layout.current = Object.fromEntries(slots.map((q) => [q.id, unproject([q.x, q.y], q, W, H)]));
+      movement.layout.current = Object.fromEntries(
+        slots.map((q) => [q.id, unproject([q.x, q.y], q, W, H)]),
+      );
   }, [movement?.layout, slots, W, H]);
   const cast = slots.filter((p) => p.stage);
   const count = slots.length - cast.length;
@@ -554,30 +575,36 @@ export function Stage(props: StageProps) {
     (room!.isHost ||
       (can(d, room!.selfId, 'props') &&
         (item.target === room!.selfId ||
-          (item.owner === room!.selfId && (!item.target || directs(d, room!.selfId, item.target, 'props'))))))
+          (item.owner === room!.selfId &&
+            (!item.target || directs(d, room!.selfId, item.target, 'props'))))))
       ? ([x, y]) => void send!(direct('editProp', { id: item.id, x, y }))
       : undefined;
-  const sceneBox: Point = [W * 0.76, H * 0.66];
-  const top = offset + H * 0.045;
   const look = d?.warmup === 'object' ? d.objectLook : undefined;
   const passing = handoffPoint(W, H, slots, selected, d?.warmup === 'object', look?.size);
-  const turnText =
-    !room?.isHost && room?.selfId === d?.turn && (d?.phase === 'checkin' || d?.phase === 'sharing')
-      ? 'עכשיו תורך לשתף'
-      : label
-        ? 'התור של ' + label
+  let turnText = label ? 'התור של ' + label : '';
+  if (warmup === 'motion' && d && label)
+    turnText = 'הדגמה של ' + label + ' · ' + poses[d.poses[d.turn] || 'neutral'];
+  if (!room?.isHost && room?.selfId === d?.turn && (d?.phase === 'checkin' || d?.phase === 'sharing'))
+    turnText = 'עכשיו תורך לשתף';
+  const prompt =
+    warmup === 'motion'
+      ? 'מסתכלים על התנועה ומחקים אותה'
+      : warmup === 'theatre'
+        ? 'מקשיבים להנחיה ומציגים יחד'
         : '';
   const question = pressure
     ? d?.warmupPaused
       ? 'החימום מושהה'
       : 'הפעילות מושהית'
-    : q || (!handoff ? turnText : '');
+    : q || (!handoff ? turnText || prompt : '');
   return (
     <div
       ref={theater}
       data-crowded={count >= 8 || undefined}
       data-paused={pressure || undefined}
-      className={'theater shared-studio ' + (preview ? 'preview ' : '') + (open ? 'performing' : 'circle')}
+      className={
+        'theater shared-studio ' + (preview ? 'preview ' : '') + (open ? 'performing' : 'circle')
+      }
       role="group"
       aria-label={open ? 'במה משותפת בסצנת ' + sceneNames[scene] : 'מעגל שיחה בחדר ניטרלי'}
     >
@@ -613,7 +640,9 @@ export function Stage(props: StageProps) {
                 chair={d.chair}
                 span={sceneBox}
                 move={
-                  actionable && room?.isHost ? ([x, y]) => void send!(direct('chair', { x, y })) : undefined
+                  actionable && room?.isHost
+                    ? ([x, y]) => void send!(direct('chair', { x, y }))
+                    : undefined
                 }
               />
             )}

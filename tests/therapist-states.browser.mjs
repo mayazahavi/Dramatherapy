@@ -170,7 +170,11 @@ try {
   await g.locator('.onstage').filter({ hasText: 'אור' }).filter({ hasText: 'מורה' }).waitFor();
   await save(11);
   await panel('שינוי גודל הגוף');
-  await side.getByLabel('גודל הדמות של אור').selectOption('1.5');
+  const size = side.getByLabel('גודל הדמות של אור');
+  await size.getByLabel('הגדלת הגוף').click();
+  await size.getByText('גדול', { exact: true }).waitFor();
+  await size.getByLabel('הגדלת הגוף').click();
+  await size.getByText('גדול מאוד').waitFor();
   await save(12);
   await c('איפוס כל הגופים');
   await panel('הכפיל');

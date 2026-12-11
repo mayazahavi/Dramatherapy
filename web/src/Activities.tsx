@@ -1,3 +1,4 @@
+import { BodySize, bodyDescription } from './BodySize';
 import { useState } from 'react';
 import { can, direct, type Role, type Warmup } from './director';
 import { active, getName, Pick, Requests, type Panels, type Base } from './RoomKit';
@@ -19,6 +20,14 @@ const warmups: Record<Warmup, string> = {
   object: 'העברת חפץ דמיוני',
   theatre: 'תרגילי תיאטרון',
   motion: 'תנועה והבעות',
+};
+const exercises = {
+  theatre: [
+    'נדמיין שאנחנו הולכים על ענן',
+    'נפתח דלת דמיונית ונראה מה יש מאחוריה',
+    'נציג את מזג האוויר בתנועה',
+  ],
+  motion: ['נעשה תנועה וכולם יחזרו אחרינו', 'נחקה את התנועה כמו במראה', 'נעביר הבעת פנים במעגל'],
 };
 export function Round({ r, send, sharing }: Base & { sharing: boolean }) {
   const d = r.director,
@@ -98,11 +107,13 @@ export function Round({ r, send, sharing }: Base & { sharing: boolean }) {
 }
 export function WarmupPanel({ r, send }: Base) {
   const d = r.director,
-    people = active(r).filter((p) => can(d, p.id, 'warmup')),
-    moving = d.warmup === 'motion' || d.warmup === 'theatre';
+    models = r.people.filter((p) => p.online && (p.isHost || can(d, p.id, 'warmup'))),
+    people = models.filter((p) => !p.isHost),
+    prompts = d.warmup === 'motion' || d.warmup === 'theatre' ? exercises[d.warmup] : null;
   const [pick, setPick] = useState(''),
     [instruction, write] = useState(d.instruction),
     [pose, setPose] = useState('handsUp');
+  const model = models.find((p) => p.id === pick)?.id || r.selfId;
   const id =
     people.find((p) => p.id === pick)?.id ||
     people.find((p) => p.id !== d.turn)?.id ||
@@ -114,6 +125,7 @@ export function WarmupPanel({ r, send }: Base) {
     if (value === 'object') await send(direct('object', { value: 'כוכב' }));
     write('');
     setPick('');
+    setPose('handsUp');
   }
   return (
     <>
@@ -130,7 +142,7 @@ export function WarmupPanel({ r, send }: Base) {
       </div>
       {d.phase === 'warmup' && (
         <>
-          {!people.length && <p>לפעילות נדרש משתתף עם הרשאת חימום.</p>}
+          {!prompts && !people.length && <p>לפעילות נדרש משתתף עם הרשאת חימום.</p>}
           {d.warmup === 'object' && (
             <label className="dt-label">
               החפץ שעובר
@@ -144,17 +156,21 @@ export function WarmupPanel({ r, send }: Base) {
               </select>
             </label>
           )}
-          {moving && (
+          {prompts && (
             <>
+              <p>
+                {d.warmup === 'motion'
+                  ? 'מדגימים תנוחה. כל אחד יכול לחקות אותה בגוף או לבחור תנוחה לדמות שלו.'
+                  : 'מספרים לקבוצה מה לדמיין. כל אחד מציג את הסיפור בקול או בתנועה.'}
+              </p>
               <label className="dt-label">
                 בחירת תרגיל
-                <select value="" onChange={(e) => write(e.target.value)}>
+                <select
+                  value={prompts.includes(instruction) ? instruction : ''}
+                  onChange={(e) => write(e.target.value)}
+                >
                   <option value="">בחרו תרגיל או כתבו הנחיה</option>
-                  {[
-                    'נעשה תנועה וכולם יחזרו אחרינו',
-                    'נציג את מזג האוויר בתנועה',
-                    'נעביר הבעת פנים במעגל',
-                  ].map((x) => (
+                  {prompts.map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>
@@ -170,64 +186,61 @@ export function WarmupPanel({ r, send }: Base) {
               </button>
             </>
           )}
-          {people.length > 0 && (
+          {d.warmup === 'motion' && (
+            <>
+              <Pick title="מי מדגים?" people={models} value={model} change={setPick} />
+              <label className="dt-label">
+                תנוחה להדגמה
+                <select value={pose} onChange={(e) => setPose(e.target.value)}>
+                  {Object.entries(poses).map(([v, n]) => (
+                    <option key={v} value={v}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="dt-row">
+                <button
+                  className="primary"
+                  disabled={d.warmupPaused}
+                  onClick={() => send(direct('pose', { id: model, value: pose }))}
+                >
+                  הפעלת תנועה
+                </button>
+                <button
+                  disabled={d.warmupPaused}
+                  onClick={() => send(direct('pose', { id: model, value: 'neutral' }))}
+                >
+                  איפוס תנוחה
+                </button>
+              </div>
+            </>
+          )}
+          {!prompts && people.length > 0 && (
             <>
               <Pick
-                title={moving ? 'בחירת משתתף' : d.turn ? 'למי להעביר?' : 'משתתף ראשון'}
+                title={d.turn ? 'למי להעביר?' : 'משתתף ראשון'}
                 people={people}
                 value={id}
                 change={setPick}
               />
-              {moving ? (
-                <>
-                  <label className="dt-label">
-                    תנועה
-                    <select value={pose} onChange={(e) => setPose(e.target.value)}>
-                      {Object.entries(poses).map(([v, n]) => (
-                        <option key={v} value={v}>
-                          {n}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    className="primary"
-                    disabled={d.warmupPaused}
-                    onClick={() => send(direct('pose', { id, value: pose }))}
-                  >
-                    הפעלת תנועה
-                  </button>
-                  <div className="dt-row">
-                    <button onClick={() => send(direct('pose', { id, value: 'neutral' }))}>
-                      איפוס תנוחה
-                    </button>
-                    <button onClick={() => send(direct('pose', { id, value: '' }))}>הסרת הגוף</button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  {d.turn && <strong>עכשיו אצל {getName(r, d.turn)}</strong>}
-                  <button
-                    className="primary"
-                    disabled={d.warmupPaused}
-                    onClick={async () => {
-                      if (await send(direct('turn', { id }))) setPick('');
-                    }}
-                  >
-                    {d.warmup === 'ball' ? 'מסירת הכדור' : 'העברת החפץ'}
-                  </button>
-                  <label className="dt-label">
-                    סדר העברה
-                    <select
-                      value={d.pass}
-                      onChange={(e) => send(direct('pass', { value: e.target.value }))}
-                    >
-                      <option value="guided">בהנחיית המטפלת</option>
-                      <option value="free">בחירה חופשית</option>
-                    </select>
-                  </label>
-                </>
-              )}
+              {d.turn && <strong>עכשיו אצל {getName(r, d.turn)}</strong>}
+              <button
+                className="primary"
+                disabled={d.warmupPaused}
+                onClick={async () => {
+                  if (await send(direct('turn', { id }))) setPick('');
+                }}
+              >
+                {d.warmup === 'ball' ? 'מסירת הכדור' : 'העברת החפץ'}
+              </button>
+              <label className="dt-label">
+                סדר העברה
+                <select value={d.pass} onChange={(e) => send(direct('pass', { value: e.target.value }))}>
+                  <option value="guided">בהנחיית המטפלת</option>
+                  <option value="free">בחירה חופשית</option>
+                </select>
+              </label>
             </>
           )}
           <button onClick={() => send(direct('warmupPaused', { value: !d.warmupPaused }))}>
@@ -661,7 +674,8 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'swap'
         {actors.map((p) => (
           <div className="dt-block" key={p.id}>
             <strong>
-              {p.name} · {Math.round(100 * p.size)}%
+              {p.name}
+              {!p.simulated && ' · ' + bodyDescription(p.size)}
             </strong>
             <label className="dt-check">
               אפשר שינוי גודל
@@ -673,19 +687,7 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'swap'
                 }
               />
             </label>
-            {p.simulated && (
-              <select
-                aria-label={'גודל הדמות של ' + p.name}
-                value={p.size}
-                onChange={(e) => send({ op: 'size', id: p.id, value: Number(e.target.value) })}
-              >
-                {[0.75, 1, 1.25, 1.5].map((v) => (
-                  <option key={v} value={v}>
-                    {v * 100}%
-                  </option>
-                ))}
-              </select>
-            )}
+            {p.simulated && <BodySize person={p} send={send} />}
           </div>
         ))}
         <button onClick={() => send(direct('resetSizes'))}>איפוס כל הגופים</button>

@@ -81,7 +81,7 @@ export function Menu({ r, go, end, canEnd }: Panels & { end: () => void; canEnd:
             onClick={() => go(k)}
           >
             {symbols[k]}
-            {labels[k]}
+            {k === 'stage' ? 'מעבר לבמה' : labels[k]}
             <i />
           </button>
         ))}
@@ -247,6 +247,20 @@ export function Detail(
           <button className="primary" onClick={() => go('roles')}>
             {d.cast.length ? 'ניהול המשחק' : 'הגדרת משחק תפקידים'}
           </button>
+          {d.cast.length > 0 ? (
+            <div className="dt-toolbox">
+              {tools
+                .filter((key) => key !== 'roles')
+                .map((key) => (
+                  <button key={key} onClick={() => go(key)}>
+                    {symbols[key]}
+                    {labels[key]}
+                  </button>
+                ))}
+            </div>
+          ) : (
+            <p>במשחק תפקידים אפשר לשלב כפיל, להחליף תפקידים ולעבוד עם הכיסא הריק.</p>
+          )}
           {!d.stageOpen ? (
             <button onClick={() => send(direct('stageOpen', { value: true }))}>
               פתיחת במה ללא משחק
@@ -259,7 +273,7 @@ export function Detail(
                     {x.name} · {x.stage ? 'החזרה לקהל' : 'העלאה לבמה'}
                   </button>
                 ))}
-              <button onClick={() => go('background')}>בחירת תפאורה</button>
+              {!d.cast.length && <button onClick={() => go('background')}>בחירת תפאורה</button>}
               <button onClick={() => send(direct('circle'))}>סיום וחזרה למעגל</button>
             </>
           )}

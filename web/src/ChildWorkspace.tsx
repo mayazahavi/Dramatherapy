@@ -153,7 +153,11 @@ function cue(r: Snapshot) {
     if (d.turn !== id) return what + ' אצל ' + getName(r, d.turn);
     return what + ' אצלך' + (a.pass ? '! למי למסור?' : '');
   }
-  if (d.phase === 'warmup') return d.instruction || 'אפשר להצטרף לתרגיל עם הקבוצה';
+  if (d.phase === 'warmup') {
+    if (d.warmup === 'theatre') return 'מציגים את הסיפור בקול, בתנועה או בדמיון';
+    return a.pose ? 'אפשר לבחור תנוחה דרך ״הכלים שלי״' : 'צופים בתנועה של הקבוצה';
+  }
+  if (d.chair.visible && d.chair.actor === id) return 'עכשיו אפשר לדבר אל הכיסא הריק';
   if (a.shadow) return 'בתפקיד הכפיל לצד ' + getName(r, d.double!.target);
   if (a.actor) return 'בתפקיד ' + a.actor.role;
   if (d.stageOpen) return 'צופים יחד בסצנה';
@@ -169,28 +173,37 @@ function useNotice(r: Snapshot) {
       a = childActions(r),
       b = childActions(last);
     prev.current = r;
-    const text =
-      d.phase !== before.phase
-        ? d.phase === 'open'
-          ? 'חוזרים למעגל'
-          : ''
-        : a.actor?.role !== b.actor?.role && a.actor
-          ? before.swap && !d.swap
-            ? 'התפקידים התחלפו'
-            : 'התפקיד שלך הוא ' + a.actor.role
-          : before.swap && !d.swap && [before.swap.from, before.swap.to].includes(r.selfId)
-            ? 'הבקשה נסגרה. התפקיד נשאר כמו שהיה'
-            : a.shadow && !b.shadow
-              ? 'אפשר להצטרף לבמה'
-              : a.draw && !b.draw
-                ? 'אפשר להתחיל לצייר'
-                : a.play && b.play && a.move !== b.move
-                  ? a.move
-                    ? 'עכשיו אפשר לזוז במרחב'
-                    : 'כרגע נשארים במקום'
-                  : '';
-    if (d.lead !== before.lead || !a.play) set('');
-    else if (text || d.phase !== before.phase || a.actor?.role !== b.actor?.role) set(text);
+    if (
+      d.lead !== before.lead ||
+      !a.play ||
+      d.chair.actor !== before.chair.actor ||
+      d.warmup !== before.warmup ||
+      a.shadow !== b.shadow
+    ) {
+      set('');
+      return;
+    }
+    if (d.phase !== before.phase) {
+      set(d.phase === 'open' ? 'חוזרים למעגל' : '');
+      return;
+    }
+    if (
+      before.swap &&
+      !d.swap &&
+      [before.swap.from, before.swap.to].includes(r.selfId) &&
+      a.actor &&
+      b.actor
+    ) {
+      const oldSlot = b.actor.slot ?? before.cast.indexOf(b.actor);
+      const newSlot = a.actor.slot ?? d.cast.indexOf(a.actor);
+      set(oldSlot === newSlot ? 'הבקשה נסגרה. התפקיד נשאר כמו שהיה' : 'התפקידים התחלפו');
+    } else if (a.actor?.role !== b.actor?.role) {
+      set(a.actor ? 'התפקיד שלך הוא ' + a.actor.role : '');
+    } else if (a.draw !== b.draw) {
+      set(a.draw ? 'אפשר להתחיל לצייר' : '');
+    } else if (b.play && a.move !== b.move) {
+      set(a.move ? 'עכשיו אפשר לזוז במרחב' : 'כרגע נשארים במקום');
+    }
   }, [r]);
   useEffect(() => {
     if (note) {
@@ -229,17 +242,21 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     (d.swap?.to === id && !d.swap.accepted) ||
     (d.double && d.lead === id && !d.double.accepted)
   );
+  const chair = a.play && d.chair.visible && d.chair.actor === id;
+  const focusChair = panel === 'role' && chair && !pending;
   const roleLabel = pending
     ? 'בקשה שממתינה לאישור שלך'
-    : a.directing
-      ? 'הסצנה שלי'
-      : a.actor
-        ? 'התפקיד שלי'
-        : a.double
-          ? 'הצטרפות ככפיל'
-          : a.shadow
-            ? 'כפיל פעיל'
-            : 'השתתפות';
+    : chair
+      ? 'הכיסא שלי'
+      : a.directing
+        ? 'הסצנה שלי'
+        : a.actor
+          ? 'התפקיד שלי'
+          : a.double
+            ? 'הצטרפות ככפיל'
+            : a.shadow
+              ? 'כפיל פעיל'
+              : 'השתתפות';
   const available: Record<Panel, boolean> = {
     settings: true,
     help: true,
@@ -251,6 +268,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
       a.active &&
       !!(
         pending ||
+        chair ||
         a.actor ||
         a.double ||
         d.double?.id === id ||
@@ -276,7 +294,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
       side.current?.scrollTo(0, 0);
       side.current?.focus({ preventScroll: true });
     }
-  }, [current]);
+  }, [current, focusChair]);
   useEffect(() => pick(''), [d.turn, d.warmup, a.pass]);
   const hand = d.hands.includes(id);
   function tab(key: Panel, icon: ReactNode, label = titles[key]) {
@@ -389,7 +407,9 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                     ? warmupNames[d.warmup]
                     : d.phase === 'sharing'
                       ? 'מעגל שיתוף'
-                      : labels[d.phase]}
+                      : d.phase === 'stage'
+                        ? 'על הבמה'
+                        : labels[d.phase]}
                 </span>
                 <strong role="status" dir="auto">
                   {note || cue(r)}
@@ -477,7 +497,13 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 aria-label={titles[current]}
               >
                 <div className="child-heading">
-                  <h2>{current === 'role' && a.directing ? 'הסצנה שלי' : titles[current]}</h2>
+                  <h2>
+                    {focusChair
+                      ? 'הכיסא שלי'
+                      : current === 'role' && a.directing
+                        ? 'הסצנה שלי'
+                        : titles[current]}
+                  </h2>
                   <button aria-label="סגירת החלונית" onClick={() => setPanel(null)}>
                     <Icon name="close" />
                   </button>
@@ -585,6 +611,8 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
               <button onClick={() => send({ op: 'recoverMedia' })}>חיבור מחדש לשיחה</button>
             )}
             <div className="child-dock" role="group" aria-label="הפעולות שלי">
+              {tab('settings', <Glyph name="gear" />)}
+              {tab('help', <Icon name="guide" />)}
               <button
                 aria-label={media.microphone ? 'השתקת מיקרופון' : 'הפעלת מיקרופון'}
                 disabled={!connected}
@@ -611,8 +639,6 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
               )}
               {tab('move', <Glyph name="move" />)}
               {tab('tools', <Glyph name="kit" />)}
-              {tab('settings', <Glyph name="gear" />)}
-              {tab('help', <Icon name="guide" />)}
               {exit}
             </div>
           </footer>

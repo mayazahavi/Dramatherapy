@@ -72,12 +72,22 @@ async function shot(n) {
 }
 async function mobile() {
   for (const [width, height] of [
+    [320, 568],
+    [568, 320],
     [320, 680],
     [390, 844],
     [844, 390],
+    [912, 640],
   ]) {
     await p.setViewportSize({ width, height });
     await p.waitForTimeout(100);
+    assert.ok(await p.locator('.child-dock').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    assert.ok(
+      await p
+        .locator('#child-panel')
+        .evaluateAll((panels) => panels.every((el) => el.scrollWidth <= el.clientWidth + 1)),
+      'panel width ' + width,
+    );
     assert.ok(
       await p.evaluate(() =>
         [...document.querySelectorAll('.child-dock button,.child-header,.child-cue,.dt-stage')].every(
@@ -165,10 +175,12 @@ try {
   await act('warmup', { value: 'theatre' });
   await act('instruction', { value: 'בואו נדמיין שאנחנו הולכים על ענן' });
   await shot(9);
+  assert.equal(await b('הכלים שלי').count(), 0);
   await act('warmup', { value: 'motion' });
   await click('הכלים שלי');
   await click('ידיים למעלה');
   await p.locator('[data-pose=handsUp]').first().waitFor();
+  assert.equal(await p.locator('.actor-body').count(), state.people.length);
   await shot(10);
   await close();
   const launch = (lead, second) =>
@@ -188,6 +200,7 @@ try {
   await until(() => !!state.director.double);
   await act('approveDouble', { ref: state.director.double.ref });
   await p.locator('.double-player').waitFor();
+  await p.locator('.child-cue').getByText('בתפקיד הכפיל לצד ' + friend.name).waitFor();
   await shot(19);
   await click('סיום הכפיל');
   await close();
@@ -205,9 +218,15 @@ try {
   await click('בקשת החלפת תפקידים');
   await panel.getByText('ממתינים לאישור המטפלת.').waitFor();
   await shot(16);
+  const actor = (who) => p.locator('.actor[data-id="' + who + '"]');
+  const left = (who) => actor(who).evaluate((el) => parseFloat(el.style.left));
+  const before = (await left(id)) - (await left(friend.id));
   await act('approveSwap', { ref: state.director.swap.ref });
   await panel.locator('.child-role strong').getByText('נהגת').waitFor();
   await shot(17);
+  assert.ok(before * ((await left(id)) - (await left(friend.id))) < 0, 'actors trade places');
+  assert.equal(await actor(id).locator('.self-suffix').count(), 1);
+  assert.equal(await actor(friend.id).locator('.self-suffix').count(), 0);
   await close();
   await act('endActivity', { value: 'circle' });
   await launch(id, friend.id);
@@ -217,6 +236,8 @@ try {
   await click('הסצנה מוכנה');
   await until(() => state.director.sceneReady);
   await act('chair', { actor: id, visible: true, name: 'חבר', x: 72, y: 55 });
+  await close();
+  await click('הכיסא שלי');
   await click('מעבר ליד הכיסא');
   await panel.getByLabel('שם לדמות על הכיסא').fill('שכן');
   await click('הצעת שם לכיסא');
@@ -224,6 +245,17 @@ try {
   await act('respondChair', { ref: state.director.chairRequest.ref, value: true });
   await p.locator('.physical-chair').getByText('שכן').waitFor();
   await shot(20);
+  const chair = await p.locator('.physical-chair').boundingBox();
+  for (const person of await p.locator('.onstage').all()) {
+    const box = await person.boundingBox();
+    assert.ok(
+      box.x + box.width <= chair.x ||
+        box.x >= chair.x + chair.width ||
+        box.y + box.height <= chair.y ||
+        box.y >= chair.y + chair.height,
+      'the empty chair must remain visible beside the actors',
+    );
+  }
   await act('chair', { visible: false });
   await close();
   await act('permission', { key: 'background', id, value: false });
@@ -240,10 +272,32 @@ try {
   await click('הכלים שלי');
   await shot(21);
   await click('הגוף שלי');
-  await click('125%');
-  await until(() => state.people.find((q) => q.id === id).size === 1.25);
+  async function resize(label, value) {
+    await click(label);
+    await until(() => state.people.find((q) => q.id === id).size === value);
+    await panel.locator('.body-size[data-size="' + value + '"]').waitFor();
+  }
+  await resize('הגדלת הגוף', 1.25);
   await shot(14);
-  await click('חזרה לגודל רגיל');
+  await mobile();
+  await click('הגדרות');
+  await p.getByLabel('טקסט גדול').check();
+  await mobile();
+  await click('הכלים שלי');
+  await click('הגוף שלי');
+  await mobile();
+  await click('הגדרות');
+  await p.getByLabel('טקסט גדול').uncheck();
+  await click('הכלים שלי');
+  await click('הגוף שלי');
+  await resize('הגדלת הגוף', 1.5);
+  assert.ok(await b('הגדלת הגוף').isDisabled());
+  await resize('חזרה לגודל רגיל', 1);
+  await resize('הקטנת הגוף', 0.75);
+  assert.ok(await b('הקטנת הגוף').isDisabled());
+  await resize('חזרה לגודל רגיל', 1);
+  await act('permission', { key: 'size', id, value: false });
+  await b('הגדלת הגוף').waitFor({ state: 'hidden' });
   await click('אביזרים');
   await click('כתר');
   await shot(22);

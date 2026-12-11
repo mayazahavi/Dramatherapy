@@ -216,7 +216,7 @@ async function run() {
     await co.locator('.passing-item').waitFor();
     await click(warmup, 'סיום החימום');
     step = 'real volunteers can withdraw and cannot cast through the practice tools';
-    const practice = await panel(host, 'עבודה על הבמה');
+    const practice = await panel(host, 'מעבר לבמה');
     await practice.getByText('התנדבות לסיפור וכלי תרגול', { exact: true }).click();
     await click(practice, 'פתיחת כלי המפגש');
     await practice.locator('.workshop-panel select').first().selectOption('scene');

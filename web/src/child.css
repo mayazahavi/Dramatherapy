@@ -227,44 +227,53 @@
   padding: 3px;
 }
 .child-dock {
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px auto max(8px, env(safe-area-inset-bottom));
+  background: #402153;
+  color: white;
+  border-radius: 36px;
   justify-content: center;
-  gap: clamp(6px, 1.35vw, 22px);
-  padding: 9px 12px max(9px, env(safe-area-inset-bottom));
+  gap: clamp(3px, 0.55vw, 10px);
+  padding: 6px;
 }
 .child-room .child-dock button {
   border: 1px solid transparent;
-  color: #472657;
-  flex-direction: column;
-  gap: 5px;
-  min-height: 62px;
-  min-width: 78px;
-  font-size: 0.87em;
-  border-radius: 16px;
+  color: inherit;
+  gap: 7px;
+  min-height: 46px;
+  font-size: 0.94em;
+  border-radius: 28px;
   font-weight: 500;
-  padding: 5px 12px;
-  background: none;
+  padding: 6px clamp(8px, 1vw, 18px);
+  background: transparent;
 }
 .child-room .child-dock .icon {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
+  flex: none;
 }
 .child-room .child-dock button:is([aria-expanded='true'], [aria-pressed='true']) {
-  background: #673580;
-  color: white;
+  background: #f2dbff;
+  color: #402153;
 }
 .child-room .child-dock button:hover:not(:disabled) {
-  background: #ede4f5;
-  color: #382044;
+  background: #76418b;
+  color: white;
+}
+.child-room .child-dock button:focus-visible {
+  outline: 3px solid #ffcf7a;
+  outline-offset: -2px;
 }
 .child-room .child-dock button:disabled {
   opacity: 1;
-  color: #72677a;
-  background: #f4eff5;
+  color: #dbcbe3;
+  background: #523362;
 }
 .child-room .child-dock .child-exit,
 .child-room .child-exit {
-  background: #ffebe6;
-  color: #962f3f;
+  background: #b72f4c;
+  color: white;
 }
 .child-room .child-pause {
   position: relative;
@@ -313,12 +322,16 @@
     min-height: 35px;
   }
   .child-dock {
+    width: 100%;
+    border-radius: 0;
+    margin: 0;
     gap: 4px;
     padding: 6px;
   }
   .child-room .child-dock button {
     min-width: 0;
     flex: 1;
+    flex-direction: column;
     font-size: 12px;
     padding: 4px 2px;
     min-height: 55px;
@@ -396,10 +409,12 @@
     padding: 3px 8px;
   }
   .child-dock {
+    margin-block: 0;
     padding: 3px;
   }
   .child-room .child-dock button {
-    min-height: 39px;
+    min-height: 41px;
+    gap: 3px;
     flex-direction: row;
     padding: 4px;
     font-size: 12px;

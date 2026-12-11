@@ -62,10 +62,14 @@ try {
   await click(side, 'דחייה');
   await b.getByRole('heading', { name: 'הכניסה למפגש לא אושרה' }).waitFor();
   await click(b, 'סגירה');
-  await nav('משחקי תפקידים');
+  await nav('מעבר לבמה');
+  await click(side, 'הגדרת משחק תפקידים');
   await side.getByLabel('תפקיד בסצנה 1').fill('מורה');
   await side.getByLabel('תפקיד בסצנה 2').fill('תלמיד');
   await click(side, 'התחלת משחק ופתיחת במה');
+  await nav('מעבר לבמה');
+  await btn(side, 'הכפיל').waitFor();
+  await btn(side, 'הכיסא הריק').waitFor();
   await click(side, 'חילופי תפקידים');
   await click(side, 'בקשת החלפה');
   await click(side, 'דחיית החלפה');
@@ -74,7 +78,7 @@ try {
   assert.equal(await side.getByLabel('תפקיד של אור').inputValue(), 'מורה');
   await click(side, 'סיום והשארת הבמה פתוחה');
   await h.locator('.theater.performing').waitFor();
-  await nav('עבודה על הבמה');
+  await nav('מעבר לבמה');
   await side.getByText('בחירת שחקנים בהובלת משתתף', { exact: true }).click();
   await click(side, 'פתיחת כלי המפגש');
   await click(side, 'סגירת הכלים');

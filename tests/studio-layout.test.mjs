@@ -126,6 +126,64 @@ test('portrait layouts use the stage, preserving readable faces for a full audie
     }
   }
 })
+test('a role exchange moves two entire actors between slots without reordering the audience', () => {
+  const roster = ids(4).map((id, i) => ({
+    id,
+    stage: i < 2,
+    body: true,
+    size: i === 0 ? 1.5 : 1,
+  }))
+  for (const [w, h] of [
+    [1030, 615],
+    [365, 610],
+  ]) {
+    for (const manual of [true, false]) {
+      const layout = (swapped) =>
+        arrange(w, h, roster, true, '', manual ? { [roster[swapped ? 1 : 0].id]: [76, 36] } : {}, [
+          { id: roster[0].id, slot: swapped ? 1 : 0 },
+          { id: roster[1].id, slot: swapped ? 0 : 1 },
+        ])
+      const before = layout(false)
+      const after = layout(true)
+      for (const i of [0, 1]) {
+        const actor = after[i]
+        assert.equal(actor.id, before[i].id)
+        assert.equal(actor.bodyHeight, before[i].bodyHeight)
+        assert.equal(actor.x, before[1 - i].x)
+        assert.equal(actor.y, before[1 - i].y)
+      }
+      assert.deepEqual(after.slice(2), before.slice(2))
+    }
+  }
+})
+test('the double follows the selected actor through swaps and vacates a requested drop', () => {
+  for (const [w, h] of [
+    [1030, 615],
+    [365, 610],
+  ]) {
+    for (const body of [true, false]) {
+      const roster = [
+        { id: 'twin', stage: true, body, size: 1, pairedWith: 'a' },
+        { id: 'b', stage: true, body: true, size: 1 },
+        { id: 'a', stage: true, body: true, size: 1 },
+      ]
+      const roles = [{ id: 'a' }, { id: 'b' }]
+      const swapped = [{ id: 'a', slot: 1 }, { id: 'b', slot: 0 }]
+      const [, b, a] = arrange(w, h, roster, true, '', {}, roles)
+      const [twin, nextB, nextA] = arrange(w, h, roster, true, '', {}, swapped)
+      assert.equal(nextA.x, b.x)
+      assert.equal(nextB.x, a.x)
+      assert.ok(Math.abs(twin.x - nextA.x) < Math.abs(twin.x - nextB.x))
+      const [movedTwin, , movedA] = arrange(w, h, roster, true, '', {
+        a: [50, 50],
+        twin: [0, 100],
+      }, swapped)
+      assert.ok(Math.abs(movedA.x - w / 2) < 1)
+      assert.ok(Math.abs(movedTwin.x - movedA.x) <= (movedA.w + movedTwin.w) / 2 + 6)
+      assert.ok(Math.abs(movedTwin.x - movedA.x) >= (movedA.w + movedTwin.w) / 2)
+    }
+  }
+})
 test('a double sits next to its own partner, even at row boundaries and after a manual placement', () => {
   for (const [width, height] of [
     [1030, 615],

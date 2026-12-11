@@ -22,7 +22,7 @@ export function childActions(r: Snapshot) {
   const props = play && d.stageOpen && allowed('props');
   const draw = play && d.stageOpen && body && allowed('draw');
   const background = play && d.stageOpen && allowed('background') && (!audience || allowed('draw'));
-  const pose = play && allowed('warmup') && (body || (d.phase === 'warmup' && !passing));
+  const pose = play && allowed('warmup') && (body || (d.phase === 'warmup' && d.warmup === 'motion'));
   const size = play && r.exercise && !!me?.stage && allowed('size');
   const move =
     play &&
