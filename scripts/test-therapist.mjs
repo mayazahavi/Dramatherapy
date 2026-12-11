@@ -7,6 +7,7 @@ import { root } from './local.mjs';
 
 const key = () => randomBytes(32).toString('base64url');
 const keys = [key(), key()];
+const selected = process.argv.slice(2);
 const port = await new Promise((resolve, reject) => {
   const probe = tcpServer().once('error', reject);
   probe.listen(0, '127.0.0.1', () => {
@@ -52,7 +53,7 @@ async function run(name, env = {}, args = ['tests/' + name + '.browser.mjs']) {
 }
 try {
   await new Promise((ok, fail) => {
-    const timeout = setTimeout(() => fail(Error('Isolated server timeout')), 15000);
+    const timeout = setTimeout(() => fail(Error('Isolated server timeout')), 30000);
     backend.once('exit', () => {
       clearTimeout(timeout);
       fail(Error('Build the server before running this test'));
@@ -76,35 +77,42 @@ try {
     },
   });
   await web.listen();
-  await run(
-    'isolated session integration',
-    { STAGE_ISOLATED_PORT: String(port), STAGE_ISOLATED_KEY: keys[0] },
-    [
-      '--test',
-      'tests/room.integration.mjs',
-      'server/test/director-session.mjs',
-      'server/test/dual-session.mjs',
-      'server/test/https-preview.mjs',
-    ],
-  );
-  await run('controller and observer', {}, ['tests/browser.mjs']);
-  for (const name of [
-    'entrance',
-    'child-entry',
-    'child-states',
-    'account-workshop',
-    'therapist',
-    'actions',
-    'direction',
-    'scenery',
-    'creative',
-    'demo-video',
-    'design',
-    'therapist-states',
-    'checklist',
-  ])
-    await run(name);
-  await run('entrance', { STAGE_TEST_MOBILE: 'yes' });
+  if (selected.length) {
+    for (const name of selected) {
+      if (!/^[a-z-]+$/.test(name)) throw Error('Invalid browser test name');
+      await run(name);
+    }
+  } else {
+    await run(
+      'isolated session integration',
+      { STAGE_ISOLATED_PORT: String(port), STAGE_ISOLATED_KEY: keys[0] },
+      [
+        '--test',
+        'tests/room.integration.mjs',
+        'server/test/director-session.mjs',
+        'server/test/dual-session.mjs',
+        'server/test/https-preview.mjs',
+      ],
+    );
+    await run('controller and observer', {}, ['tests/browser.mjs']);
+    for (const name of [
+      'entrance',
+      'child-entry',
+      'child-states',
+      'account-workshop',
+      'therapist',
+      'actions',
+      'direction',
+      'scenery',
+      'creative',
+      'demo-video',
+      'design',
+      'therapist-states',
+      'checklist',
+    ])
+      await run(name);
+    await run('entrance', { STAGE_TEST_MOBILE: 'yes' });
+  }
 } finally {
   stop();
   await web?.close();

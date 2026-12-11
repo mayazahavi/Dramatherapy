@@ -339,3 +339,18 @@
     font-size: 17px;
   }
 }
+@media (max-height: 720px) {
+  .foyer-start.child-portal {
+    padding-block: 48px 50px;
+  }
+  .child-content .foyer-logo {
+    margin-block-end: 10px;
+  }
+  .child-portal .child-paper {
+    margin-block-start: 13px;
+    padding-block: 14px;
+  }
+  .child-equipment .foyer-preview {
+    height: clamp(90px, 24svh, 170px);
+  }
+}

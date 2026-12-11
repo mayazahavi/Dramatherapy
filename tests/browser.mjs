@@ -102,9 +102,10 @@ try {
   const hostTimes = [],
     peerTimes = [];
   for (let i = 0; i < 24; i++) {
-    const value = i % 2 ? 1 : 1.5;
+    const value = i % 2 ? 1 : 1.25;
     const t = performance.now();
-    await h.getByLabel('גודל הדמות של אור').selectOption(String(value));
+    const size = side.getByRole('group', { name: 'גודל הדמות של אור' });
+    await btn(size, i % 2 ? 'הקטנת הגוף' : 'הגדלת הגוף').click();
     const isSize = (v) => {
       const a = [...document.querySelectorAll('.onstage')].find((x) => x.textContent.includes('אור'));
       return a?.querySelector('.figure')?.style.getPropertyValue('--body-scale').trim() === String(v);

@@ -58,6 +58,16 @@ export function Mark() {
     </svg>
   );
 }
+export function RoomBrand() {
+  return (
+    <div className="dt-brand" dir="ltr">
+      <Mark />
+      <span>
+        <b>Drama</b>therapy
+      </span>
+    </div>
+  );
+}
 const paths = {
   hand: 'M7 13V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v8-5a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-12 5l-5-6a1.7 1.7 0 0 1 2.5-2.3L7 14Z',
   people:

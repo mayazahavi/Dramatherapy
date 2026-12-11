@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RoomAudio, VideoFace, useStageMedia } from '@stage/media/react';
 import { DemoFace, useDemoCamera } from './DemoCamera';
-import { Icon, Mark } from './Art';
+import { Icon, Mark, RoomBrand } from './Art';
 import { Stage } from './StudioStage';
 import { Glyph } from './Glyph';
 import { Detail, Menu } from './MeetingMenu';
@@ -39,7 +39,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   const d = r.director,
     host = r.isHost,
     send = s.command,
-    sim = r.seeded && host,
+    sim = r.seeded && !r.demoMedia && host,
     me = r.people.find((x) => x.id === r.selfId);
   const [section, setSection] = useState<Section>('menu'),
     [chosen, pick] = useState(''),
@@ -225,12 +225,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
               : d.title}
           </bdi>
         </div>
-        <div className="dt-brand" dir="ltr">
-          <Mark />
-          <span>
-            <b>Drama</b>therapy
-          </span>
-        </div>
+        <RoomBrand />
       </header>
       <div className="dt-body">
         <aside
@@ -324,7 +319,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             {!frozen && media.room && <RoomAudio room={media.room} />}
             <button
               className="dt-step"
-              onClick={() => (host ? go(d.cast.length ? 'roles' : d.phase) : hide(!hidden))}
+              onClick={() => (host ? go(d.phase) : hide(!hidden))}
             >
               <Icon name="tools" />
               <span>
@@ -420,7 +415,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
               </div>
             </div>
           )}
-          <div className="dt-dock" role="group" aria-label="בקרי המפגש">
+          <div className="dt-dock dt-control-bar" role="group" aria-label="בקרי המפגש">
             {!frozen && (
               <>
                 {host && (

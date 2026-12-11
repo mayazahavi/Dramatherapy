@@ -152,7 +152,10 @@ try {
   await side.getByLabel('הנחיה לתרגיל').fill('נעשה תנועה וכולם יחזרו אחרינו');
   await c('הצגת הנחיה');
   await c('הפעלת תנועה');
-  await h.locator('[data-pose=handsUp]').first().waitFor();
+  await g.locator('[data-pose=handsUp] .actor-body').first().waitFor();
+  assert.equal(await g.locator('[data-pose=handsUp] .actor-body').count(), await g.locator('.actor').count());
+  await c('הצגת הבעה לכולם');
+  await g.locator('.studio-motion-face').first().waitFor();
   await save(7);
   await c('סיום החימום');
   await panel('משחקי תפקידים');
@@ -161,6 +164,12 @@ try {
   await save(8);
   await c('התחלת משחק ופתיחת במה');
   await h.locator('.onstage').nth(1).waitFor();
+  const roleSlots = () => g.locator('.onstage').evaluateAll((actors) => Object.fromEntries(actors.map((actor) => [
+    actor.querySelector('.actor-name small').textContent.trim(),
+    { left: actor.style.left, top: actor.style.top, portrait: actor.querySelector('.portrait')?.innerHTML },
+  ])));
+  await g.locator('.onstage').nth(1).waitFor();
+  const before = await roleSlots();
   await save(9);
   await c('חילופי תפקידים');
   await c('בקשת החלפה');
@@ -168,9 +177,17 @@ try {
   await save(10);
   await c('אישור החלפה');
   await g.locator('.onstage').filter({ hasText: 'אור' }).filter({ hasText: 'מורה' }).waitFor();
+  const after = await roleSlots();
+  assert.equal(after['תלמידה'].left, before['תלמידה'].left);
+  assert.equal(after['תלמידה'].top, before['תלמידה'].top);
+  assert.notEqual(after['תלמידה'].portrait, before['תלמידה'].portrait);
+  assert.equal(after['תלמידה'].portrait, before['מורה'].portrait);
   await save(11);
   await panel('שינוי גודל הגוף');
-  await side.getByLabel('גודל הדמות של אור').selectOption('1.5');
+  const size = side.getByRole('group', { name: 'גודל הדמות של אור' });
+  await press(size, 'הגדלת הגוף');
+  await h.locator('.onstage .figure[style*="1.25"]').waitFor();
+  await press(size, 'הגדלת הגוף');
   await save(12);
   await c('איפוס כל הגופים');
   await panel('הכפיל');
@@ -217,6 +234,10 @@ try {
   await c('פארק');
   await c('החלת הרקע');
   await g.locator('.backdrop.garden').waitFor();
+  await side.getByLabel('העלאת תמונת רקע').setInputFiles('web/src/assets/study.webp');
+  await side.locator('.creation-preview[style*="data:image/jpeg"]').waitFor();
+  await c('החלת הרקע');
+  await g.locator('.backdrop[style*="data:image/jpeg"]').waitFor();
   await save(19);
   await c('יצירת רקע');
   await sketch();

@@ -105,6 +105,14 @@ export function Modal({
     </dialog>
   );
 }
+export function BodySize({ size, change, label }: { size: number; change: (size: number) => void; label: string }) {
+  return (
+    <div className="dt-row dt-body-size" role="group" aria-label={label}>
+      <button type="button" aria-label="הקטנת הגוף" disabled={size <= 0.75} onClick={() => change(size - 0.25)}>−</button>
+      <button type="button" aria-label="הגדלת הגוף" disabled={size >= 1.5} onClick={() => change(size + 0.25)}>+</button>
+    </div>
+  );
+}
 export function Invite({ r, send, staff = false }: Base & { staff?: boolean }) {
   const [copied, set] = useState(false),
     [manual, toggle] = useState(false);

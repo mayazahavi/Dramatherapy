@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 const root = new URL('../', import.meta.url);
 const dir = existsSync(new URL('docs/POC-checklist-he.md', root)) ? 'docs' : 'deliverables';
 const base = new URL(dir + '/POC-checklist-he.', root);
-const text = readFileSync(base.pathname + 'md', 'utf8');
+const text = readFileSync(new URL(base.href + 'md'), 'utf8');
 const rows = [...text.matchAll(/^- \[([ x])\] \*\*(\d{3}) · (.*?)\*\* \| (.*?) \|/gm)];
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({

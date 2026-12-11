@@ -92,6 +92,16 @@
 .shared-studio .backdrop.garden {
   background-image: url('./assets/garden.webp');
 }
+.studio-motion-face {
+  position: absolute;
+  inset: 0 0 auto auto;
+  z-index: 3;
+  font-size: clamp(14px, calc(var(--diam) * 0.36), 31px);
+  line-height: 1;
+  border-radius: 50%;
+  background: #fff;
+  padding: 2px;
+}
 .shared-studio .orbit-line {
   position: absolute;
   transform: translate(-50%, -50%);

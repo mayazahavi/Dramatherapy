@@ -13,8 +13,8 @@ import { Icon, colorNumber, colorSets, sceneNames } from './Art';
 import { Paper, WorkshopScene, type Drawing, type WorkshopState } from './Workshop';
 import { ChairArt, PropArt, catalog, Ink, type Kind } from './CreativeArt';
 import { arrange, unproject, handoffPoint, type Point, type Slot } from './stageLayout';
-import { can, direct, directs, type Prop } from './director';
-import type { Person, Snapshot, Scene, useRoom } from './room';
+import { can, direct, directs, faceChoices, type Prop } from './director';
+import { useBackdrop, type Person, type Snapshot, type Scene, type useRoom } from './room';
 import './studio-stage.css';
 type Media = Parameters<typeof useMediaActivity>[0];
 type Move = (pos: Point) => void;
@@ -255,6 +255,7 @@ function Avatar({
   const turn = d?.turn === p.id || stage.workshop?.turn === p.id;
   const self = !p.isHost && stage.room?.selfId === p.id;
   const expression = d?.expressionEnabled && d.expressions?.[p.id];
+  const motionFace = d?.phase === 'warmup' && d.warmup === 'motion' && faceChoices[d.motionFaces?.[p.id]];
   const canReceive =
     stage.onChooseRecipient &&
     stage.room?.selfId !== p.id &&
@@ -271,7 +272,7 @@ function Avatar({
   const role = box.stage ? d?.cast.find((q) => q.id === p.id)?.role || p.role : '';
   const subtitle = isDouble ? 'כפיל' : role;
   const mic = activity.microphone,
-    cam = activity.camera || !!(stage.room?.seeded && children);
+    cam = activity.camera || !!(stage.room?.seeded && !stage.room.demoMedia && children);
   const w = box.face,
     h = box.bodyHeight;
   const partName = p.isCoHost ? p.name + ' · נוספת' : p.name;
@@ -363,6 +364,7 @@ function Avatar({
             style={{ backgroundColor: expression }}
           />
         )}
+        {motionFace && <span className="studio-motion-face" role="img" aria-label={motionFace.label}>{motionFace.icon}</span>}
         {d?.hands?.includes(p.id) && (
           <i className="raised-hand" role="img" aria-label="יד מורמת">
             <svg
@@ -465,6 +467,7 @@ function CenterPrompt({
 export function Stage(props: StageProps) {
   const { people, room, send, scene, video, workshop, movement, drawing, preview, center, mediaRoom } = props;
   const d = room?.director;
+  const backdrop = useBackdrop(room?.backdropId);
   const theater = useRef<HTMLDivElement>(null);
   const ensemble =
     (d?.cast.length ?? 0) + Number((d?.double?.approved && d?.double?.accepted) || false) >= 3 ||
@@ -505,8 +508,8 @@ export function Stage(props: StageProps) {
   const online = people.filter((p) => p.online);
   const legacyCast = s?.mode === 'scene' && !d?.cast.length ? [s.lead, ...s.cast] : [];
   const open = Boolean(d?.stageOpen || online.some((p) => p.stage) || d?.cast.length || legacyCast.length);
-  const target = twin && online.find((p) => p.id === twin.target);
-  const movementWarmup = !open && d?.phase === 'warmup' && ['theatre', 'motion'].includes(d.warmup);
+  const movementWarmup = !open && d?.phase === 'warmup' && d.warmup === 'motion';
+  const casting = new Map((d?.stageOrder ?? d?.cast.map((role) => role.id))?.map((id, index) => [id, index]));
   const roster = online.map((p) => ({
     id: p.id,
     size: p.size,
@@ -516,15 +519,8 @@ export function Stage(props: StageProps) {
     ),
     body: p.id !== twin?.id || !!twin.body,
     pairedWith: p.id === twin?.id ? twin.target : undefined,
-    compact: movementWarmup && p.id !== d?.centerId && !!d?.poses[p.id],
-  }));
-  if (twin && target) {
-    const a = roster.findIndex((p) => p.id === twin.id);
-    if (a >= 0) {
-      const [extra] = roster.splice(a, 1);
-      roster.splice(roster.findIndex((p) => p.id === target.id) + 1, 0, extra);
-    }
-  }
+    compact: movementWarmup && (p.isHost || can(d, p.id, 'warmup')),
+  })).sort((a, b) => (casting.get(a.id) ?? casting.size) - (casting.get(b.id) ?? casting.size));
   const middle = d?.centerId || '';
   const overlays = { ...s?.positions, ...d?.positions };
   if (middle) delete overlays[middle];
@@ -579,10 +575,12 @@ export function Stage(props: StageProps) {
       data-paused={pressure || undefined}
       className={'theater shared-studio ' + (preview ? 'preview ' : '') + (open ? 'performing' : 'circle')}
       role="group"
-      aria-label={open ? 'במה משותפת בסצנת ' + sceneNames[scene] : 'מעגל שיחה בחדר ניטרלי'}
+      aria-label={open ? 'במה משותפת בסצנת ' + (backdrop ? 'רקע אישי' : sceneNames[scene]) : 'מעגל שיחה בחדר ניטרלי'}
     >
       <div className="floor">
-        {open && scene !== 'studio' && <div className={'backdrop ' + scene} aria-hidden="true" />}
+        {open && (backdrop || scene !== 'studio') && (
+          <div className={'backdrop ' + scene} style={backdrop ? { backgroundImage: `url(${backdrop})` } : undefined} aria-hidden="true" />
+        )}
         {!open && !Object.keys(overlays).length && (
           <div
             className="orbit-line"
@@ -649,7 +647,7 @@ export function Stage(props: StageProps) {
                 (!d.cast.length || (slot.stage && slot.body)) &&
                 d.movement === 'free' &&
                 can(d, room!.selfId, 'move')));
-          const drag: Move | undefined =
+          const drag: Move | undefined = p.id === twin?.id ? undefined :
             !drawing && s?.free && movement && (movement.host || movement.selfId === p.id)
               ? (xy) => movement.commit(p.id, xy)
               : active

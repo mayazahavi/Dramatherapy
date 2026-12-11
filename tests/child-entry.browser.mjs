@@ -4,6 +4,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import { io } from 'socket.io-client';
 import { joinChild } from './join-child.mjs';
@@ -79,7 +80,7 @@ async function capture(id) {
   await clean();
   const dir = new URL('../test-results/child-entry/', import.meta.url);
   mkdirSync(dir, { recursive: true });
-  await p.screenshot({ path: dir.pathname + id + '.png', fullPage: true, animations: 'disabled' });
+  await p.screenshot({ path: fileURLToPath(new URL(id + '.png', dir)), fullPage: true, animations: 'disabled' });
 }
 try {
   await new Promise((ok, fail) => {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { can, direct, type Role, type Warmup } from './director';
-import { active, getName, Pick, Requests, type Panels, type Base } from './RoomKit';
+import { can, direct, faceChoices, type Role, type Warmup } from './director';
+import { active, BodySize, getName, Pick, Requests, type Panels, type Base } from './RoomKit';
 import { sceneNames, Icon, colorNumber } from './Art';
 import { Glyph } from './Glyph';
 import { Portrait } from './Portrait';
@@ -99,10 +99,13 @@ export function Round({ r, send, sharing }: Base & { sharing: boolean }) {
 export function WarmupPanel({ r, send }: Base) {
   const d = r.director,
     people = active(r).filter((p) => can(d, p.id, 'warmup')),
-    moving = d.warmup === 'motion' || d.warmup === 'theatre';
+    motion = d.warmup === 'motion',
+    theatre = d.warmup === 'theatre',
+    moving = motion || theatre;
   const [pick, setPick] = useState(''),
     [instruction, write] = useState(d.instruction),
-    [pose, setPose] = useState('handsUp');
+    [pose, setPose] = useState('handsUp'),
+    [face, setFace] = useState('joy');
   const id =
     people.find((p) => p.id === pick)?.id ||
     people.find((p) => p.id !== d.turn)?.id ||
@@ -146,15 +149,20 @@ export function WarmupPanel({ r, send }: Base) {
           )}
           {moving && (
             <>
+              <p>{motion ? 'מדגימים תנועה או הבעה והקבוצה מחקה יחד.' : 'בוחרים שחקן להצגת סצנה קצרה באלתור. שאר הקבוצה צופה.'}</p>
               <label className="dt-label">
                 בחירת תרגיל
                 <select value="" onChange={(e) => write(e.target.value)}>
                   <option value="">בחרו תרגיל או כתבו הנחיה</option>
-                  {[
+                  {(motion ? [
                     'נעשה תנועה וכולם יחזרו אחרינו',
-                    'נציג את מזג האוויר בתנועה',
-                    'נעביר הבעת פנים במעגל',
-                  ].map((x) => (
+                    'ננוע כמו הרוח ואז נעצור',
+                    'נחקה הבעת פנים יחד',
+                  ] : [
+                    'פתחת דלת ומצאת משהו מפתיע. מה קרה?',
+                    'שחקו דמות שמחכה לאוטובוס בגשם',
+                    'הציגו בלי מילים מה מסתתר בקופסה',
+                  ]).map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>
@@ -170,42 +178,47 @@ export function WarmupPanel({ r, send }: Base) {
               </button>
             </>
           )}
-          {people.length > 0 && (
+          {theatre && people.length > 0 && (
+            <>
+              <Pick title="מי מציג את הסצנה?" people={people} value={id} change={setPick} />
+              <button className="primary" disabled={d.warmupPaused} onClick={() => send(direct('turn', { id }))}>
+                {d.turn ? 'העברת תור לשחקן' : 'התחלת האלתור'}
+              </button>
+              {d.turn && <strong>עכשיו מאלתרים: {getName(r, d.turn)}</strong>}
+            </>
+          )}
+          {motion && (
+            <>
+              <label className="dt-label">
+                תנועה לחיקוי
+                <select value={pose} onChange={(e) => setPose(e.target.value)}>
+                  {Object.entries(poses).map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+                </select>
+              </label>
+              <button className="primary" disabled={d.warmupPaused}
+                onClick={() => send(direct('groupPose', { value: pose }))}>הפעלת תנועה</button>
+              <label className="dt-label">
+                הבעת פנים לחיקוי
+                <select value={face} onChange={(e) => setFace(e.target.value)}>
+                  {Object.entries(faceChoices).map(([v, item]) => <option key={v} value={v}>{item.label}</option>)}
+                </select>
+              </label>
+              <button disabled={d.warmupPaused} onClick={() => send(direct('motionFace', { value: face }))}>
+                הצגת הבעה לכולם
+              </button>
+              <button disabled={d.warmupPaused} onClick={async () => {
+                if (await send(direct('groupPose', { value: 'neutral' }))) await send(direct('motionFace', { value: '' }));
+              }}>איפוס תנועה והבעה</button>
+            </>
+          )}
+          {!moving && people.length > 0 && (
             <>
               <Pick
-                title={moving ? 'בחירת משתתף' : d.turn ? 'למי להעביר?' : 'משתתף ראשון'}
+                title={d.turn ? 'למי להעביר?' : 'משתתף ראשון'}
                 people={people}
                 value={id}
                 change={setPick}
               />
-              {moving ? (
-                <>
-                  <label className="dt-label">
-                    תנועה
-                    <select value={pose} onChange={(e) => setPose(e.target.value)}>
-                      {Object.entries(poses).map(([v, n]) => (
-                        <option key={v} value={v}>
-                          {n}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    className="primary"
-                    disabled={d.warmupPaused}
-                    onClick={() => send(direct('pose', { id, value: pose }))}
-                  >
-                    הפעלת תנועה
-                  </button>
-                  <div className="dt-row">
-                    <button onClick={() => send(direct('pose', { id, value: 'neutral' }))}>
-                      איפוס תנוחה
-                    </button>
-                    <button onClick={() => send(direct('pose', { id, value: '' }))}>הסרת הגוף</button>
-                  </div>
-                </>
-              ) : (
-                <>
                   {d.turn && <strong>עכשיו אצל {getName(r, d.turn)}</strong>}
                   <button
                     className="primary"
@@ -226,8 +239,6 @@ export function WarmupPanel({ r, send }: Base) {
                       <option value="free">בחירה חופשית</option>
                     </select>
                   </label>
-                </>
-              )}
             </>
           )}
           <button onClick={() => send(direct('warmupPaused', { value: !d.warmupPaused }))}>
@@ -245,7 +256,8 @@ export function WarmupPanel({ r, send }: Base) {
 export function Space({ r, send, go, layout }: Panels) {
   const d = r.director,
     [who, set] = useState(''),
-    kids = active(r),
+    attached = d.double?.approved && d.double.accepted ? d.double.id : r.workshop?.double,
+    kids = active(r).filter((p) => p.id !== attached),
     id = kids.find((p) => p.id === who)?.id || kids[0]?.id || '';
   function move(dx: number, dy: number) {
     const pos = layout.current[id] ?? d.positions[id];
@@ -391,7 +403,7 @@ export function Roles({ r, send, go, chosen }: Panels) {
   const [draft, set] = useState<Role[]>(() => kids.slice(0, 2).map((p) => ({ id: p.id, role: '' }))),
     [extra, setExtra] = useState(''),
     [role, edit] = useState(''),
-    [scene, select] = useState<Scene>(r.scene);
+    [scene, select] = useState<Scene | ''>(r.backdropId ? '' : r.scene);
   const cast = draft.filter((a) => kids.some((p) => p.id === a.id));
   const leadMissing = !!draft.length && cast[0]?.id !== draft[0].id;
   const available = kids.filter((p) => !d.cast.some((a) => a.id === p.id) && d.double?.id !== p.id);
@@ -604,7 +616,8 @@ export function Roles({ r, send, go, chosen }: Panels) {
       )}
       <label className="dt-label">
         תפאורה
-        <select value={scene} onChange={(e) => select(e.target.value as Scene)}>
+        <select value={scene} onChange={(e) => select(e.target.value as Scene | '')}>
+          {r.backdropId && <option value="">רקע מהתמונה שהועלתה</option>}
           {Object.entries(sceneNames).map(([k, n]) => (
             <option key={k} value={k}>
               {n}
@@ -620,7 +633,7 @@ export function Roles({ r, send, go, chosen }: Panels) {
           cast.some((a) => !a.role.trim() || !kids.some((p) => p.id === a.id))
         }
         onClick={async () => {
-          if ((await send(direct('launch', { lead: cast[0].id, cast }))) && scene !== r.scene)
+          if ((await send(direct('launch', { lead: cast[0].id, cast }))) && scene && (scene !== r.scene || r.backdropId))
             await send({ op: 'scene', value: scene });
         }}
       >
@@ -660,9 +673,7 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'swap'
         <p>גודל הפנים נשאר קבוע. משתתפים מחוברים בוחרים את גודל הגוף בעצמם.</p>
         {actors.map((p) => (
           <div className="dt-block" key={p.id}>
-            <strong>
-              {p.name} · {Math.round(100 * p.size)}%
-            </strong>
+            <strong>{p.name}</strong>
             <label className="dt-check">
               אפשר שינוי גודל
               <input
@@ -674,17 +685,8 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'swap'
               />
             </label>
             {p.simulated && (
-              <select
-                aria-label={'גודל הדמות של ' + p.name}
-                value={p.size}
-                onChange={(e) => send({ op: 'size', id: p.id, value: Number(e.target.value) })}
-              >
-                {[0.75, 1, 1.25, 1.5].map((v) => (
-                  <option key={v} value={v}>
-                    {v * 100}%
-                  </option>
-                ))}
-              </select>
+              <BodySize label={'גודל הדמות של ' + p.name} size={p.size}
+                change={(value) => send({ op: 'size', id: p.id, value })} />
             )}
           </div>
         ))}

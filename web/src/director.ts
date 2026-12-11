@@ -39,6 +39,12 @@ export const direct = (action: string, payload: Record<string, unknown> = {}) =>
   action,
   ...payload,
 })
+export const faceChoices: Record<string, { icon: string; label: string }> = {
+  joy: { icon: '🙂', label: 'שמחה' },
+  surprise: { icon: '😮', label: 'הפתעה' },
+  sad: { icon: '😢', label: 'עצב' },
+  calm: { icon: '😌', label: 'רוגע' },
+}
 /* All director commands via direct(action,payload) below.
  settings {title?,capacity?,duration?,hosts?,startsAt?,mode?,permissions?} (also top-level create)
  invite {value:'revoke'|'regenerate'}, transfer {id}, canEnd {value:boolean}

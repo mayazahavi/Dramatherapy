@@ -150,6 +150,8 @@ test('object styling and passes require an eligible holder and an active matchin
   assert.equal(d().turn, '')
   host('warmup', { value: 'theatre' })
   assert.deepEqual(d().poses, {})
+  assert.throws(() => action('a', 'pose', { id: a, value: 'wave' }))
+  host('warmup', { value: 'motion' })
   assert.throws(() => action('a', 'pose', { id: a, value: 'arbitrary text' }))
   action('a', 'pose', { id: a, value: 'wave' })
   assert.equal(d().poses[a], 'wave')

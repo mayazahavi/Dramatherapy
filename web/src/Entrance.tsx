@@ -12,7 +12,7 @@ const Preview = lazy(() =>
 );
 
 type Front = 'home' | 'login' | 'invite' | 'key' | 'activate';
-type Dialog = 'help' | 'privacy' | 'profile' | 'cancel' | 'logout' | 'guide' | null;
+type Dialog = 'help' | 'privacy' | 'profile' | 'cancel' | 'logout' | 'guide' | 'demo' | null;
 function front(): Front {
   const hash = location.hash.slice(1);
   if (!secureDeployment && hash === 'dev-key') return 'key';
@@ -41,6 +41,9 @@ function Start({
   const inv = invitation(),
     host = inv.host;
   const view = host && page !== 'activate' && page !== 'key' ? 'cohost' : page;
+  useEffect(() => {
+    if (view === 'login' && s.testEmail) setUsername((value) => value || s.testEmail);
+  }, [view, s.testEmail]);
   const disabled = !s.online || s.busy;
   const clear = () => {
     setPassword('');
@@ -422,7 +425,10 @@ function Start({
         {!secureDeployment && view === 'home' && (
           <button
             disabled={disabled}
-            onClick={() => void s.command({ op: 'create', seed: true, name: 'מנחה' })}
+            onClick={() => {
+              if (s.demoMediaAvailable) open('demo');
+              else void s.command({ op: 'create', seed: true, name: 'מנחה' });
+            }}
           >
             <Icon name="play" />
             פתיחת הדגמה
@@ -448,6 +454,9 @@ export function Entrance({ session: s }: { session: Session }) {
   const [popup, open] = useState<Dialog>(null),
     [alias, setAlias] = useState(() => room?.people.find((p) => p.id === room.selfId)?.name || 'מטפלת');
   const allowed = s.signedIn || !!room?.isHost;
+  async function beginDemo(demoMedia: boolean) {
+    if (await s.command({ op: 'create', seed: true, name: 'מנחה', demoMedia })) open(null);
+  }
   useEffect(() => {
     const me = room?.people.find((p) => p.id === room.selfId);
     if (me) setAlias(me.name);
@@ -574,6 +583,7 @@ export function Entrance({ session: s }: { session: Session }) {
               help: 'עזרה',
               guide: 'עזרה והדרכה',
               privacy: 'מדיניות פרטיות',
+              demo: 'פתיחת הדגמה',
               logout: 'יציאה מהחדר והתנתקות',
               cancel: 'ביטול המפגש',
             }[popup]
@@ -584,7 +594,20 @@ export function Entrance({ session: s }: { session: Session }) {
               <Preview />
             </Suspense>
           )}
-          {popup === 'help' ? (
+          {popup === 'demo' ? (
+            <>
+              <p>לבדיקת שיחה, הזמיני משתתף לחלון נוסף. כל משתתף מפעיל מצלמה ומיקרופון בחלון שלו.</p>
+              {s.error && <p role="alert">{s.error}</p>}
+              <div className="foyer-actions">
+                <button className="foyer-primary" disabled={!s.online || s.busy} onClick={() => void beginDemo(true)}>
+                  הדגמה עם שמע ווידאו
+                </button>
+                <button className="foyer-quiet" disabled={!s.online || s.busy} onClick={() => void beginDemo(false)}>
+                  הדגמה שקטה
+                </button>
+              </div>
+            </>
+          ) : popup === 'help' ? (
             <>
               <p>
                 מטפלות מורשות נכנסות עם כתובת דוא״ל וסיסמה. משתתפים נכנסים דרך קישור וממתינים לאישור
@@ -616,7 +639,7 @@ export function Entrance({ session: s }: { session: Session }) {
               </p>
               <p>
                 {s.mediaProfile === 'cloud'
-                  ? 'בחדר צוות השמע והתמונה עוברים דרך LiveKit Cloud.'
+                  ? 'במפגש ובהדגמה עם שמע ווידאו, השמע והתמונה עוברים דרך LiveKit Cloud.'
                   : 'השמע והתמונה מופעלים רק אחרי אישור כניסה ובחירה מפורשת במכשיר.'}{' '}
                 בדיקת הציוד לפני הכניסה נשארת במכשיר הזה.
               </p>

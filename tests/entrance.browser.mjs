@@ -1,6 +1,7 @@
 // Local-only acceptance flow. No test account is activated and no live call is started.
 import { chromium } from 'playwright';
 import { existsSync, readFileSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const root = new URL('../', import.meta.url);
@@ -68,7 +69,7 @@ async function capture(name) {
     assert.equal(await p.locator('video,.foyer-fallback,dialog[open]').count(), 0);
     const path = new URL(mobile ? 'test-results/entrance-mobile/' : 'test-results/entrance/', root);
     mkdirSync(path, { recursive: true });
-    await p.screenshot({ path: path.pathname + name + '.png', fullPage: true, animations: 'disabled' });
+    await p.screenshot({ path: fileURLToPath(new URL(name + '.png', path)), fullPage: true, animations: 'disabled' });
   }
 }
 try {

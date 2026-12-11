@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { type Snapshot, type useRoom } from './room';
-import { can, direct, type Permission } from './director';
+import { can, direct, faceChoices, type Permission } from './director';
 import { CreativePanel } from './CreativePanel';
 import { WorkshopPanel } from './Workshop';
+import { BodySize } from './RoomKit';
 
 type Props = {
   r: Snapshot;
@@ -367,7 +368,7 @@ export function PersonalTools({ r, send }: Pick<Props, 'r' | 'send'>) {
   const tools = [
     {
       id: 'body',
-      name: a.body ? 'הגוף שלי' : 'תנוחות',
+      name: a.body ? 'הגוף שלי' : a.motion ? 'תנועות והבעות' : 'תנוחות',
       icon: <Glyph name="masks" />,
       show: a.pose || a.size,
     },
@@ -396,23 +397,25 @@ export function PersonalTools({ r, send }: Pick<Props, 'r' | 'send'>) {
         <>
           {a.size && (
             <section className="dt-block">
-              <strong>
-                גודל הגוף שלי <bdi>{Math.round(me.size * 100)}%</bdi>
-              </strong>
-              <div className="dt-row">
-                {[0.75, 1, 1.25, 1.5].map((n) => (
-                  <button
-                    key={n}
-                    aria-pressed={me.size === n}
-                    onClick={() => send({ op: 'size', id: me.id, value: n })}
-                  >
-                    <bdi>{100 * n}%</bdi>
-                  </button>
-                ))}
-              </div>
+              <strong>גודל הגוף שלי</strong>
+              <BodySize label="גודל הגוף שלי" size={me.size}
+                change={(value) => send({ op: 'size', id: me.id, value })} />
               <button onClick={() => send({ op: 'size', id: me.id, value: 1 })}>חזרה לגודל רגיל</button>
               <small>רק הגוף משתנה. הפנים נשארות באותו גודל.</small>
             </section>
+          )}
+          {a.motion && (
+            <>
+              <h3>בחירת הבעה</h3>
+              <div className="child-toolgrid">
+                {Object.entries(faceChoices).map(([value, item]) => (
+                  <button key={value} aria-pressed={d.motionFaces?.[me.id] === value}
+                    onClick={() => send(direct('motionFace', { value }))}>
+                    <span aria-hidden="true">{item.icon}</span> {item.label}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
           {a.pose && (
             <>

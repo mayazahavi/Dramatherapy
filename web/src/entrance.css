@@ -1565,3 +1565,40 @@
     justify-content: center;
   }
 }
+@media (max-height: 720px) {
+  .foyer-portal:is(.foyer-home, .foyer-entry) {
+    padding-block: clamp(48px, 9svh, 62px) clamp(44px, 9svh, 68px);
+  }
+  .foyer-home .foyer-welcome {
+    padding-bottom: 0;
+  }
+  .foyer-home .foyer-welcome .foyer-logo,
+  .foyer-entry-content .foyer-logo {
+    margin-bottom: 12px;
+  }
+  .foyer-home .foyer-branches {
+    margin-top: 17px;
+  }
+  .foyer-entry-content .foyer-form {
+    gap: 8px;
+    padding: clamp(13px, 3vh, 22px);
+  }
+  .foyer-form .foyer-field {
+    min-height: 41px;
+  }
+  .foyer-prepare .foyer-preview {
+    max-height: 27svh;
+  }
+}
+@media (max-height: 540px) and (min-width: 610px) {
+  .foyer-start.foyer-home .foyer-branches {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: min(100%, 560px);
+  }
+  .foyer-home .foyer-branches :is(button.foyer-primary, button.foyer-secondary) {
+    min-height: 43px;
+  }
+  .foyer-home .foyer-welcome .foyer-logo {
+    font-size: 31px;
+  }
+}

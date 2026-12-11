@@ -23,6 +23,15 @@ if (
   process.exit(r.status ?? 1);
 }
 const env = { ...process.env };
+const portOption = process.argv.find((arg) => arg.startsWith('--port='));
+const webPort = portOption ? Number(portOption.slice('--port='.length)) : 4310;
+if (!Number.isInteger(webPort) || webPort < 1024 || webPort > 65534) {
+  console.error('Use --port=<number> between 1024 and 65534.');
+  process.exit(1);
+}
+const apiPort = webPort + 1;
+env.STAGE_PORT = String(apiPort);
+env.STAGE_DEV_WEB_PORT = String(webPort);
 if (process.argv.includes("--cloud")) Object.assign(env, cloudSettings());
 if (process.argv.includes("--shared-db")) {
   const db = sharedSettings();
@@ -89,7 +98,7 @@ function run(bin, args) {
     throw Error("Local setup failed: " + path.basename(bin));
 }
 try {
-  await Promise.all([4310, 4311].map(ensureFree));
+  await Promise.all([webPort, apiPort].map(ensureFree));
   const embedded =
     local +
     "tools/node_modules/@embedded-postgres/" +
@@ -179,8 +188,12 @@ try {
     start(lk, ["--config", conf]);
     await waitFor(7880);
   }
+  if (!env.DATABASE_URL && !env.LIVEKIT_URL && !process.argv.includes('--cloud')) {
+    env.STAGE_LOCAL_TEST_EMAIL ??= 'therapist@example.test';
+    env.STAGE_LOCAL_TEST_PASSWORD = privateValue('test-facilitator-password', 18);
+  }
   console.log(
-    "Room http://127.0.0.1:4310 | Media " +
+    `Room http://127.0.0.1:${webPort} | Media ` +
       (env.LIVEKIT_URL ? "configured" : "disabled") +
       " | Staff registry " +
       (env.DATABASE_URL ? "PostgreSQL" : "local key"),
@@ -192,9 +205,10 @@ try {
   );
   const webEnv = { ...env };
   for (const name of Object.keys(webEnv))
-    if (/^(LIVEKIT_|STAGE_|DATABASE_URL$|PGPASSWORD$|NODE_EXTRA_CA_CERTS$)/.test(name))
+    if (/^(LIVEKIT_|STAGE_|DATABASE_URL$|DIRECT_URL$|PGPASSWORD$|NODE_EXTRA_CA_CERTS$)/.test(name))
       delete webEnv[name];
-  start(process.execPath, [root + "node_modules/vite/bin/vite.js"], {
+  webEnv.STAGE_DEV_API_PORT = String(apiPort);
+  start(process.execPath, [root + "node_modules/vite/bin/vite.js", '--port', String(webPort)], {
     cwd: root + "web",
     env: webEnv,
   });

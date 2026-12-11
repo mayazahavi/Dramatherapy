@@ -68,6 +68,7 @@ export type Director = {
   pass: 'guided' | 'free'
   warmupPaused: boolean
   poses: Record<string, string>
+  motionFaces: Record<string, string>
   lead: string
   leadDirecting: boolean
   roleInvites: (Role & { ref: string; approved: boolean; accepted: boolean })[]
@@ -76,6 +77,7 @@ export type Director = {
   artConsent: string[]
   cast: Role[]
   originalCast: Role[]
+  stageOrder?: string[]
   activityPaused: boolean
   // View-only availability flags. Pending request identities are private.
   swapBusy?: boolean

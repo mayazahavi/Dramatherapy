@@ -1,6 +1,7 @@
 """Build a portable review file from the synthetic acceptance screenshots only."""
 from pathlib import Path
 from base64 import b64encode
+from shutil import which
 import subprocess
 from argparse import ArgumentParser
 parser=ArgumentParser(description='Export synthetic browser screenshots as a self-contained gallery')
@@ -28,7 +29,7 @@ states='''מעגל הפתיחה
 שליטה בתנועה
 אביזרים ותחפושות
 ציור על דמות
-בחירת תפאורה
+העלאת תמונת רקע
 יצירת רקע
 הרשאות לקבוצה ולמשתתף
 ניהול מטפלת נוספת
@@ -73,7 +74,15 @@ if child:
     assert len(states)==30
 def image(path,label):
     assert path.is_file() and path.resolve().is_relative_to(screens) and not path.is_symlink()
-    data=subprocess.check_output(['cwebp','-quiet','-q','84',str(path),'-o','-'])
+    if which('cwebp'):
+        data=subprocess.check_output(['cwebp','-quiet','-q','84',str(path),'-o','-'])
+    else:
+        from io import BytesIO
+        from PIL import Image
+        buffer=BytesIO()
+        with Image.open(path) as source:
+            source.save(buffer, format='WEBP', quality=84)
+        data=buffer.getvalue()
     assert data[8:12]==b'WEBP'
     return '<button class="frame"><img src="data:image/webp;base64,'+b64encode(data).decode()+'" alt=""><span>'+escape(label)+'</span></button>'
 doc="""<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8">
@@ -84,8 +93,7 @@ doc="""<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8">
 main{max-width:1480px;margin:auto;padding:24px 4vw 80px}header{display:flex;align-items:baseline;gap:20px;justify-content:space-between;border-bottom:1px solid #d9cce2}header b{color:#763d8b}h1{font-size:clamp(25px,4vw,44px);margin:12px 0}h2{margin:30px 0 14px}a{color:#682c85}nav{display:flex;gap:24px;flex-wrap:wrap}
 section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(335px,100%),1fr))}button{font:inherit;cursor:pointer;border:1px solid #d6c1de;color:inherit;background:white;padding:7px 16px;border-radius:13px}button:hover,button:focus-visible{border-color:#7a469c;box-shadow:0 6px 18px #48215c25}
 .frame{text-align:right;overflow:hidden;padding:0}img{display:block;width:100%}.frame span{display:block;padding:10px 14px;font-weight:bold}.frame img{aspect-ratio:16/9;object-fit:cover;object-position:top}dialog{background:#291737;border:0;padding:12px;border-radius:18px;color:white;width:fit-content;max-width:99vw;max-height:99dvh}dialog::backdrop{background:#1a0a29da}dialog img{width:auto;max-width:94vw;max-height:80dvh;object-fit:contain;margin:auto;border-radius:10px}dialog button{color:white;background:#503166;border-color:#9675a6}footer{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:9px 0 0}footer strong{margin-inline-end:auto}footer button{padding:6px 12px}
-</style><main><header><h1>ממשק המטפלת</h1><b>Dramatherapy</b></header>
-<p>צילומי מסך של גרסת הפיתוח מיום 10.12.2026 עם משתתפים מדומים. לחצו על צילום להגדלה. אפשר לדפדף בחצים ולסגור עם Esc.</p>
+</style><main><header><h1>ממשק המטפלת</h1></header>
 """
 if child:
     doc=doc.replace('ממשק המטפלת','ממשק הילד')
@@ -108,6 +116,6 @@ all.forEach((b,n)=>b.onclick=()=>show(n));document.getElementById('next').onclic
 </script></html>'''
 assert doc.count('data:image/webp;base64,')==(30 if child else 35) and '#join=' not in doc and 'joinHost=' not in doc
 target=root/'docs'/('child-gallery.html' if child else 'therapist-gallery.html')
-target.write_text(doc)
-assert target.read_text()==doc
+target.write_text(doc, encoding='utf-8')
+assert target.read_text(encoding='utf-8')==doc
 print('Verified 30 child states.' if child else 'Verified 7 setup screens and 28 meeting states.')

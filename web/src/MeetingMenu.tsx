@@ -244,22 +244,25 @@ export function Detail(
     case 'stage':
       return (
         <>
-          <button className="primary" onClick={() => go('roles')}>
-            {d.cast.length ? 'ניהול המשחק' : 'הגדרת משחק תפקידים'}
-          </button>
           {!d.stageOpen ? (
-            <button onClick={() => send(direct('stageOpen', { value: true }))}>
-              פתיחת במה ללא משחק
+            <button className="primary" onClick={() => send(direct('stageOpen', { value: true }))}>
+              מעבר לבמה
             </button>
           ) : (
             <>
+              <div className="dt-grid" role="group" aria-label="פעילויות וכלים על הבמה">
+                {tools.map((key) => (
+                  <button key={key} onClick={() => go(key)}>
+                    {symbols[key]} {labels[key]}
+                  </button>
+                ))}
+              </div>
               {!d.cast.length &&
                 active(r).map((x) => (
                   <button key={x.id} onClick={() => send({ op: x.stage ? 'seat' : 'stage', id: x.id })}>
                     {x.name} · {x.stage ? 'החזרה לקהל' : 'העלאה לבמה'}
                   </button>
                 ))}
-              <button onClick={() => go('background')}>בחירת תפאורה</button>
               <button onClick={() => send(direct('circle'))}>סיום וחזרה למעגל</button>
             </>
           )}
@@ -300,7 +303,7 @@ export function Detail(
       return (
         <>
           <h3>וידאו ושמע</h3>
-          {r.seeded ? (
+          {r.seeded && !r.demoMedia ? (
             <p>בהדגמה אפשר להציג את המצלמה על דמות לבחירה. התמונה נשארת בחלון הזה והמיקרופון כבוי.</p>
           ) : media.status === 'connected' ? (
             <>

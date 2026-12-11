@@ -49,7 +49,7 @@ try {
         }),
       ),
       director: {
-        permissions: { move: true, props: true, draw: true, background: true },
+        permissions: { move: true, props: true, draw: true, background: true, warmup: true },
         positions: {},
         overrides: {},
         turn: '',
@@ -235,6 +235,7 @@ try {
   await validate()
   await set({ centerId: '', phase: 'warmup', warmup: 'motion', poses: { 1: 'wave' } }, 'props', 10)
   assert.equal(await p.locator('.actor.seated .body.pose-wave').count(), 1)
+  assert.equal(await p.locator('.actor.seated .body').count(), 10)
   await validate()
   await set({ warmup: 'object', object: 'פרח', turn: '2' }, 'props', 10)
   assert.equal(await p.locator('.actor .body').count(), 0)

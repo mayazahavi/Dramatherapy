@@ -19,6 +19,7 @@ export interface Person {
 export interface Snapshot {
   director: import('./director').Director;
   seeded: boolean;
+  demoMedia?: boolean;
   hostInvite?: string;
   workshop: WorkshopState;
   mode: 'group' | 'individual';
@@ -32,6 +33,7 @@ export interface Snapshot {
   waiting: { id: string; name: string }[];
   movement: boolean;
   scene: Scene;
+  backdropId?: string;
   swap: string | null;
 }
 export interface Ticket {
@@ -48,6 +50,7 @@ type Reply = {
   selfId?: string;
   token?: string;
   availability?: Availability;
+  image?: string;
 };
 type Cred = { roomId: string; token: string; isHost: boolean };
 const storage = 'stage.room.v1';
@@ -80,6 +83,18 @@ export const lostMedia = (generation: string) => {
   if (socket.connected) socket.emit('media:lost', { generation });
 };
 export const notifyMedia = (generation: string) => socket.emit('media:connected', { generation });
+export function useBackdrop(id: string | undefined) {
+  const [loaded, setLoaded] = useState<{ id: string; image: string }>();
+  useEffect(() => {
+    if (!id) return;
+    let canceled = false;
+    void send({ op: 'getBackdrop', id }).then(({ image }) => {
+      if (image && !canceled) setLoaded({ id, image });
+    });
+    return () => { canceled = true; };
+  }, [id]);
+  return id && loaded?.id === id ? loaded.image : undefined;
+}
 export async function checkInvite(roomId: string): Promise<Availability> {
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(roomId)) return 'invalid';
   const r = await send({ op: 'checkInvite', roomId });
@@ -113,9 +128,11 @@ export function useRoom() {
   const exiting = useRef(false);
   const withdraw = useRef<Cred | null>(null);
   const [localRecovery, setLocalRecovery] = useState(false);
+  const [testEmail, setTestEmail] = useState('');
   const [email, setEmail] = useState('');
   const [signedIn, setSignedIn] = useState(false);
   const [mediaProfile, setMediaProfile] = useState<string>('');
+  const [demoMediaAvailable, setDemoMediaAvailable] = useState(false);
   const [state, setState] = useState<Snapshot | null>(null),
     [online, setOnline] = useState(socket.connected),
     [busy, setBusy] = useState(false),
@@ -169,7 +186,7 @@ export function useRoom() {
     };
     const update = (v: Snapshot) => {
       if (exiting.current) return;
-      mediaAllowed = v.status === 'active' && v.started && !v.seeded;
+      mediaAllowed = v.status === 'active' && v.started && (!v.seeded || !!v.demoMedia);
       setState(v);
       if (!v.isHost && v.status !== 'removed' && v.status !== 'ended')
         setChildAdmitted(v.status === 'active' || v.status === 'paused');
@@ -181,12 +198,17 @@ export function useRoom() {
     };
     const mediaTicket = (value: Ticket | null) =>
       setTicket(mediaAllowed && !exiting.current ? value : null);
+    const updateMediaProfile = (profile: string, demoMedia: boolean) => {
+      setMediaProfile(profile);
+      setDemoMediaAvailable(demoMedia === true);
+    };
     socket.on('connect', connected);
     socket.on('disconnect', disconnected);
     socket.on('state', update);
     socket.on('media:ticket', mediaTicket);
-    socket.on('media:profile', setMediaProfile);
+    socket.on('media:profile', updateMediaProfile);
     socket.on('staff:localRecovery', setLocalRecovery);
+    socket.on('staff:testEmail', setTestEmail);
     socket.connect();
     return () => {
       live = false;
@@ -195,8 +217,9 @@ export function useRoom() {
       socket.off('disconnect', disconnected);
       socket.off('state', update);
       socket.off('media:ticket', mediaTicket);
-      socket.off('media:profile', setMediaProfile);
+      socket.off('media:profile', updateMediaProfile);
       socket.off('staff:localRecovery', setLocalRecovery);
+      socket.off('staff:testEmail', setTestEmail);
       socket.disconnect();
     };
   }, []);
@@ -275,7 +298,9 @@ export function useRoom() {
     email,
     signedIn,
     mediaProfile,
+    demoMediaAvailable,
     localRecovery,
+    testEmail,
     state,
     online,
     busy,

@@ -164,6 +164,8 @@ try {
   }
   await act('warmup', { value: 'theatre' });
   await act('instruction', { value: 'בואו נדמיין שאנחנו הולכים על ענן' });
+  await act('turn', { id });
+  await p.getByText(/עכשיו תורך להציג/).waitFor();
   await shot(9);
   await act('warmup', { value: 'motion' });
   await click('הכלים שלי');
@@ -240,7 +242,7 @@ try {
   await click('הכלים שלי');
   await shot(21);
   await click('הגוף שלי');
-  await click('125%');
+  await click('הגדלת הגוף');
   await until(() => state.people.find((q) => q.id === id).size === 1.25);
   await shot(14);
   await click('חזרה לגודל רגיל');

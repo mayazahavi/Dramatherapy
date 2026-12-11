@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { RoomAudio, VideoFace, useStageMedia } from '@stage/media/react';
-import { Icon, Mark } from './Art';
+import { Icon, RoomBrand } from './Art';
 import { Glyph } from './Glyph';
 import { palette } from './Workshop';
 import { Stage } from './StudioStage';
@@ -153,7 +153,11 @@ function cue(r: Snapshot) {
     if (d.turn !== id) return what + ' אצל ' + getName(r, d.turn);
     return what + ' אצלך' + (a.pass ? '! למי למסור?' : '');
   }
-  if (d.phase === 'warmup') return d.instruction || 'אפשר להצטרף לתרגיל עם הקבוצה';
+  if (d.phase === 'warmup' && d.warmup === 'theatre') {
+    const turn = d.turn === id ? 'עכשיו תורך להציג' : d.turn ? getName(r, d.turn) + ' מציג/ה עכשיו' : '';
+    return [turn, d.instruction].filter(Boolean).join(' · ') || 'מחכים לתרגיל האלתור';
+  }
+  if (d.phase === 'warmup') return d.instruction || 'אפשר לחקות תנועה והבעה עם הקבוצה';
   if (a.shadow) return 'בתפקיד הכפיל לצד ' + getName(r, d.double!.target);
   if (a.actor) return 'בתפקיד ' + a.actor.role;
   if (d.stageOpen) return 'צופים יחד בסצנה';
@@ -312,23 +316,14 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
         }
       }}
     >
-      <header className="child-header">
-        <div className="child-wordmark" dir="ltr">
-          <Mark />
-          <span>
-            <b>Drama</b>therapy
-          </span>
-        </div>
-        <h1>
-          <bdi>{d.title}</bdi>
-        </h1>
-        <span className="child-connection" data-live={!frozen}>
+      <header className="dt-top child-header">
+        <span className="dt-signal" data-on={!frozen}>
           <i />
           {!s.online
             ? 'מתחברים מחדש'
             : frozen
               ? 'בהפסקה'
-              : r.seeded
+              : r.seeded && !r.demoMedia
                 ? 'בהדגמה'
                 : connected
                   ? 'מחוברים לשיחה'
@@ -336,6 +331,10 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                     ? 'מתחברים לשיחה'
                     : 'בחדר ללא וידאו'}
         </span>
+        <h1 title={d.title}>
+          <bdi>{d.title}</bdi>
+        </h1>
+        <RoomBrand />
       </header>
       {frozen ? (
         <section className="dt-frozen child-pause">
@@ -550,7 +549,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                         <Devices media={media} />
                       ) : (
                         <p>
-                          {r.seeded
+                          {r.seeded && !r.demoMedia
                             ? 'בחדר ההדגמה אין שידור של קול או וידאו.'
                             : 'בחירת ציוד תופיע אחרי החיבור לשיחה.'}
                         </p>
@@ -584,35 +583,45 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             {me?.mediaLost && (
               <button onClick={() => send({ op: 'recoverMedia' })}>חיבור מחדש לשיחה</button>
             )}
-            <div className="child-dock" role="group" aria-label="הפעולות שלי">
-              <button
-                aria-label={media.microphone ? 'השתקת מיקרופון' : 'הפעלת מיקרופון'}
-                disabled={!connected}
-                aria-pressed={media.microphone}
-                onClick={media.toggleMicrophone}
-              >
-                <Icon name="mic" />
-                <span>{media.microphone ? 'השתקה' : 'מיקרופון'}</span>
-              </button>
-              <button
-                aria-label={media.camera ? 'כיבוי מצלמה' : 'הפעלת מצלמה'}
-                disabled={!connected}
-                aria-pressed={media.camera}
-                onClick={media.toggleCamera}
-              >
-                <Icon name="camera" />
-                <span>{media.camera ? 'כיבוי מצלמה' : 'מצלמה'}</span>
-              </button>
-              {a.active && d.handEnabled && (
-                <button aria-pressed={hand} onClick={() => send(direct('hand', { value: !hand }))}>
-                  <Icon name="hand" />
-                  <span>{hand ? 'הורדת יד' : 'הרמת יד'}</span>
+            <div className="child-dock dt-control-bar" role="group" aria-label="הפעולות שלי">
+              <div className="child-dock-group" role="group" aria-label="הגדרות ועזרה">
+                {tab('settings', <Glyph name="gear" />)}
+                {tab('help', <Icon name="guide" />)}
+              </div>
+              <div className="child-dock-group" role="group" aria-label="שמע ומצלמה">
+                <button
+                  className="child-device-control"
+                  aria-label={media.microphone ? 'השתקת מיקרופון' : 'הפעלת מיקרופון'}
+                  disabled={!connected}
+                  aria-pressed={media.microphone}
+                  onClick={media.toggleMicrophone}
+                >
+                  <Icon name="mic" />
+                  <span>{media.microphone ? 'השתקה' : 'מיקרופון'}</span>
                 </button>
+                <button
+                  className="child-device-control"
+                  aria-label={media.camera ? 'כיבוי מצלמה' : 'הפעלת מצלמה'}
+                  disabled={!connected}
+                  aria-pressed={media.camera}
+                  onClick={media.toggleCamera}
+                >
+                  <Icon name="camera" />
+                  <span>{media.camera ? 'כיבוי מצלמה' : 'מצלמה'}</span>
+                </button>
+              </div>
+              {((a.active && d.handEnabled) || available.move || available.tools) && (
+                <div className="child-dock-group child-participation" role="group" aria-label="השתתפות במפגש">
+                  {a.active && d.handEnabled && (
+                    <button aria-pressed={hand} onClick={() => send(direct('hand', { value: !hand }))}>
+                      <Icon name="hand" />
+                      <span>{hand ? 'הורדת יד' : 'הרמת יד'}</span>
+                    </button>
+                  )}
+                  {tab('move', <Glyph name="move" />)}
+                  {tab('tools', <Glyph name="kit" />)}
+                </div>
               )}
-              {tab('move', <Glyph name="move" />)}
-              {tab('tools', <Glyph name="kit" />)}
-              {tab('settings', <Glyph name="gear" />)}
-              {tab('help', <Icon name="guide" />)}
               {exit}
             </div>
           </footer>

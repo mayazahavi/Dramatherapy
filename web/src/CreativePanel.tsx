@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { PropArt, ChairArt, catalog, Ink, type Kind } from './CreativeArt'
-import type { Scene, Snapshot, useRoom } from './room'
+import { useBackdrop, type Scene, type Snapshot, type useRoom } from './room'
 import { can, direct, directs, type DrawStroke, type Prop } from './director'
 import type { Point } from './stageLayout'
 import './creative.css'
@@ -630,13 +630,41 @@ function DrawEditor({ room, send }: Panel) {
     </>
   )
 }
+async function readBackground(file: File) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 15 * 1024 * 1024)
+    throw Error('יש לבחור תמונת JPG, PNG או WebP בגודל עד 15 מגה־בייט.');
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 1280 / bitmap.width, 900 / bitmap.height);
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d', { alpha: false })!;
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.82, 0.65, 0.48, 0.3]) {
+      const image = canvas.toDataURL('image/jpeg', quality);
+      if (image.length <= 360_000 && image.startsWith('data:image/jpeg;')) return image;
+    }
+    throw Error('התמונה גדולה מדי לעיבוד. כדאי לנסות תמונה קטנה יותר.');
+  } finally {
+    bitmap.close();
+  }
+}
+
 function Background({
   room,
   send,
   paint,
   setPaint,
 }: Panel & { paint: boolean; setPaint: (v: boolean) => void }) {
-  const [scene, setScene] = useState<Scene>(room.scene)
+  const [selected, setSelected] = useState<Scene>();
+  const scene = selected ?? room.scene;
+  const [draft, setDraft] = useState('');
+  const [upload, setUpload] = useState({ busy: false, error: '' });
+  const current = useBackdrop(room.backdropId);
+  const image = draft || (!selected ? current : undefined);
   const mayChoose =
     room.isHost ||
     !room.director.cast.length ||
@@ -645,9 +673,6 @@ function Background({
   const mayPaint =
     room.isHost ||
     (can(room.director, room.selfId, 'draw') && can(room.director, room.selfId, 'background'))
-  useEffect(() => {
-    setScene(room.scene)
-  }, [room.scene])
   if (mayPaint && paint)
     return (
       <Sketch
@@ -664,25 +689,54 @@ function Background({
         <>
           <div
             className={'creation-preview scenery-' + scene}
+            style={image ? { backgroundImage: `url(${image})` } : undefined}
             role="img"
-            aria-label={'תצוגה מקדימה של ' + scenes[scene]}
+            aria-label={'תצוגה מקדימה של ' + (image ? 'רקע אישי' : scenes[scene])}
           />
           <div className="creation-toolbar creation-scenes">
             {(Object.keys(scenes) as Scene[]).map((k) => (
-              <button key={k} aria-pressed={scene === k} onClick={() => setScene(k)}>
+              <button key={k} aria-pressed={!image && scene === k} onClick={() => { setDraft(''); setSelected(k); }}>
                 <span aria-hidden="true" className={'scene-sample scenery-' + k} />
                 {scenes[k]}
               </button>
             ))}
           </div>
+          {room.isHost && (
+            <label className="creation-upload" aria-busy={upload.busy}>
+              <span>{upload.busy ? 'מכינים את התמונה…' : 'העלאת תמונת רקע'}</span>
+              <input type="file" aria-label="העלאת תמונת רקע" accept="image/jpeg,image/png,image/webp" disabled={upload.busy}
+                onChange={async (event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (!file) return;
+                  setUpload({ busy: true, error: '' });
+                  try {
+                    setDraft(await readBackground(file));
+                    setUpload({ busy: false, error: '' });
+                  } catch (error) {
+                    setUpload({ busy: false, error: error instanceof Error && /^[א-ת]/.test(error.message)
+                      ? error.message : 'לא הצלחנו לפתוח את התמונה. כדאי לנסות קובץ אחר.' });
+                  }
+                }} />
+            </label>
+          )}
+          {upload.error && <p role="alert">{upload.error}</p>}
           <small role="status">
-            {room.scene === scene
-              ? 'הרקע הנוכחי הוא ' + scenes[scene]
+            {!draft && !selected
+              ? 'הרקע הנוכחי הוא ' + (image ? 'רקע אישי' : scenes[scene])
               : 'תצוגה מקדימה בלבד. הרקע יתחלף לאחר ההחלה.'}
           </small>
           <button
             className="creation-apply"
-            onClick={() => void send({ op: 'scene', value: scene })}
+            disabled={upload.busy || (!!current && !draft && !selected)}
+            onClick={async () => {
+              if (draft) {
+                if (await send({ op: 'uploadBackdrop', image: draft })) {
+                  setDraft('');
+                  setSelected(undefined);
+                }
+              } else if (!image && await send({ op: 'scene', value: scene })) setSelected(undefined);
+            }}
           >
             החלת הרקע
           </button>
@@ -690,12 +744,13 @@ function Background({
             <button
               onClick={() => {
                 setPaint(false)
-                setScene(room.scene)
+                setSelected(undefined);
+                setDraft('');
               }}
             >
               ביטול
             </button>
-            <button onClick={() => void send({ op: 'scene', value: 'studio' })}>איפוס רקע</button>
+            <button onClick={() => { setDraft(''); setSelected(undefined); void send({ op: 'scene', value: 'studio' }); }}>איפוס רקע</button>
           </div>
         </>
       ) : (

@@ -58,6 +58,8 @@ function color(v: unknown) {
 const objectLook = (): Director['objectLook'] => ({ shape: 'auto', color: '#8b70c8', size: 1 })
 const round = (d: Director) => d.phase === 'checkin' || d.phase === 'sharing'
 const passing = (d: Director) => d.phase === 'warmup' && (d.warmup === 'object' || d.warmup === 'ball')
+const bodyPoses = ['', 'neutral', 'wave', 'handsUp', 'sit', 'walk', 'bow', 'dance'] as const
+const motionFaces = ['', 'joy', 'surprise', 'sad', 'calm'] as const
 const defaults = (primaryId: string): Director => ({
   title: 'מפגש משותף',
   duration: 0,
@@ -89,6 +91,7 @@ const defaults = (primaryId: string): Director => ({
   pass: 'guided',
   warmupPaused: false,
   poses: {},
+  motionFaces: {},
   lead: '',
   leadDirecting: false,
   artConsent: [],
@@ -145,6 +148,7 @@ function releaseActor(d: Director, id: string) {
   d.artConsent = d.artConsent.filter((q) => q !== id)
   d.roleInvites = []
   delete d.poses[id]
+  delete d.motionFaces[id]
   delete d.positions[id]
   removeDecor(d, id)
 }
@@ -169,6 +173,7 @@ function resetWarmup(d: Director) {
   d.instruction = ''
   d.object = ''
   d.poses = {}
+  d.motionFaces = {}
   d.warmupPaused = false
 }
 export function clearActivity(r: Room, close = false) {
@@ -178,6 +183,7 @@ export function clearActivity(r: Room, close = false) {
   d.lead = ''
   d.cast = []
   d.originalCast = []
+  delete d.stageOrder
   d.activityPaused = false
   d.swap = null
   d.double = null
@@ -194,6 +200,7 @@ export function clearActivity(r: Room, close = false) {
   r.swap = null
   if (close) {
     r.scene = 'studio'
+    delete r.backdrop
     d.stageOpen = false
     d.centerId = ''
     d.positions = {}
@@ -471,6 +478,7 @@ export class Direction {
       if (d.phase === 'warmup') {
         if (d.turn && !r.members.get(d.turn)?.isHost && !permitted(d, d.turn, 'warmup')) d.turn = ''
         for (const id of Object.keys(d.poses)) if (!permitted(d, id, 'warmup')) delete d.poses[id]
+        for (const id of Object.keys(d.motionFaces)) if (!permitted(d, id, 'warmup')) delete d.motionFaces[id]
       }
       if (d.chairRequest?.kind === 'swap' && !permitted(d, d.chair.actor, 'move')) d.chairRequest = null
       if (d.leadDirecting && !permitted(d, d.lead, 'role')) revokeDirection(d)
@@ -594,6 +602,7 @@ export class Direction {
     }
     if (action === 'position') {
       const id = get(r, c.id).id
+      check(!(d.double?.approved && d.double.accepted && d.double.id === id), 'הכפיל נע יחד עם הדמות שבחרתם')
       if (!p.isHost) {
         privilege('move')
         check(!d.activityPaused && !d.warmupPaused && d.movement !== 'locked')
@@ -667,6 +676,29 @@ export class Direction {
       d.warmupPaused = bool(c.value)
       return
     }
+    if (action === 'groupPose' || action === 'motionFace') {
+      check(d.phase === 'warmup' && d.warmup === 'motion' && !d.warmupPaused)
+      if (action === 'groupPose') {
+        host(p)
+        const value = choice(c.value, bodyPoses)
+        for (const q of r.members.values()) {
+          if (q.online && q.membership === 'admitted' && (q.isHost || permitted(d, q.id, 'warmup')))
+            d.poses[q.id] = value
+        }
+        return
+      }
+      const value = choice(c.value, motionFaces)
+      if (!p.isHost) {
+        privilege('warmup')
+        d.motionFaces[p.id] = value
+      } else {
+        for (const q of r.members.values()) {
+          if (q.online && q.membership === 'admitted' && (q.isHost || permitted(d, q.id, 'warmup')))
+            d.motionFaces[q.id] = value
+        }
+      }
+      return
+    }
     if (action === 'turn') {
       check(['checkin', 'warmup', 'sharing'].includes(d.phase) && !d.warmupPaused, 'אין כרגע סבב פעיל')
       if (!p.isHost) {
@@ -681,24 +713,18 @@ export class Direction {
     }
     if (action === 'pose') {
       const actor = get(r, c.id)
+      const motion = d.phase === 'warmup' && d.warmup === 'motion'
       check(
-        (d.phase === 'warmup' && !passing(d)) || (d.stageOpen && (actor.stage || body(d, actor.id))),
+        (motion && (actor.isHost || permitted(d, actor.id, 'warmup'))) ||
+          (d.stageOpen && (actor.stage || body(d, actor.id))),
         'תנוחה זמינה בחימום או לדמות על הבמה',
       )
+      if (motion) check(!d.warmupPaused)
       if (!p.isHost) {
         privilege('warmup')
         check(!d.warmupPaused && !d.activityPaused && actor.id === p.id)
       }
-      d.poses[actor.id] = choice(c.value, [
-        '',
-        'neutral',
-        'wave',
-        'handsUp',
-        'sit',
-        'walk',
-        'bow',
-        'dance',
-      ])
+      d.poses[actor.id] = choice(c.value, bodyPoses)
       return
     }
     if (action === 'chair') {
@@ -807,6 +833,10 @@ export class Direction {
         q.role = entry.role
         q.stage = true
       }
+    }
+    const transferStagePosition = (from: string, to: string, positions: Director['positions']) => {
+      if (positions[from]) d.positions[to] = positions[from]
+      else delete d.positions[to]
     }
     if (action === 'launch') {
       host(p)
@@ -918,6 +948,7 @@ export class Direction {
           const slot = { id: actor.id, role: offer.role }
           d.cast.push(slot)
           d.originalCast.push({ ...slot })
+          d.stageOrder?.push(slot.id)
           delete d.positions[actor.id]
           delete d.poses[actor.id]
         }
@@ -987,6 +1018,7 @@ export class Direction {
       next.stage = true
       next.size = 1
       slot.id = next.id
+      if (d.stageOrder) d.stageOrder = d.stageOrder.map((id) => id === previous ? next.id : id)
       const original = d.originalCast.find((x) => x.id === previous)
       if (original) original.id = next.id
       if (d.lead === previous) {
@@ -1021,6 +1053,7 @@ export class Direction {
       }
       d.cast = d.cast.filter((a) => a.id !== q.id)
       d.originalCast = d.originalCast.filter((a) => a.id !== q.id)
+      if (d.stageOrder) d.stageOrder = d.stageOrder.filter((id) => id !== q.id)
       releaseActor(d, q.id)
       d.swap = null
       if (d.double?.target === q.id) clearDouble(d)
@@ -1051,6 +1084,7 @@ export class Direction {
       delete d.poses[id]
       d.cast.push(actor)
       d.originalCast.push({ ...actor })
+      d.stageOrder?.push(actor.id)
       sync()
       return
     }
@@ -1065,6 +1099,12 @@ export class Direction {
     }
     if (action === 'restoreRoles') {
       host(p)
+      const positions = { ...d.positions }
+      d.originalCast.forEach((entry, index) => {
+        const current = d.stageOrder?.[index]
+        if (current && current !== entry.id) transferStagePosition(current, entry.id, positions)
+      })
+      delete d.stageOrder
       d.cast = d.originalCast.map((q) => ({ ...q }))
       d.roleInvites = []
       d.swap = null
@@ -1129,6 +1169,12 @@ export class Direction {
     if (d.swap?.accepted && d.swap.approved) {
       const a = assigned(d.swap.from),
         b = assigned(d.swap.to)
+      const positions = { ...d.positions }
+      transferStagePosition(a.id, b.id, positions)
+      transferStagePosition(b.id, a.id, positions)
+      d.stageOrder = (d.stageOrder ?? d.cast.map((entry) => entry.id)).map((id) =>
+        id === a.id ? b.id : id === b.id ? a.id : id,
+      )
       ;[a.role, b.role] = [b.role, a.role]
       d.swap = null
       sync()

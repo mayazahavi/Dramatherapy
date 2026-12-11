@@ -99,7 +99,7 @@ export function arrange(
       const i = (p.stage ? cast : seats).findIndex((q) => q.id === p.id)
       const middle = p.id === center && !p.stage
       const face =
-        (p.stage ? castFace : open && !middle ? lower : base * (middle ? 1.05 : 1)) * scale
+        (p.stage ? castFace * (p.pairedWith ? 0.9 : 1) : open && !middle ? lower : base * (middle ? 1.05 : 1)) * scale
       const bodyHeight = p.stage && p.body ? face * 1.13 * p.size : p.compact ? face * 0.65 : 0
       const text = p.stage
         ? Math.min(44, Math.max(22, label * 1.6))
@@ -108,7 +108,7 @@ export function arrange(
           : label
       const h = face + (p.stage && p.body ? face * 1.13 * 1.5 : bodyHeight) + text + 3
       const w = p.stage
-        ? Math.min(slotWidth - 4, Math.max(face * 1.65, 60))
+        ? Math.min(slotWidth - 4, Math.max(face * (p.pairedWith ? 1.32 : 1.65), 60))
         : open && !middle
           ? Math.max(20, Math.min((W - 14) / seatCols - 5, face * 1.65))
           : Math.max(face, Math.min(face * 1.32, 164))
@@ -148,18 +148,28 @@ export function arrange(
     k++
   )
     result = make(1 - k * 0.042)
-  for (const a of result) {
-    let pos = positions[a.id]
+  for (const a of [...result.filter((q) => !q.pairedWith), ...result.filter((q) => q.pairedWith)]) {
+    const pos = positions[a.id]
     const target = a.pairedWith && result.find((q) => q.id === a.pairedWith)
-    if (!pos && target && positions[target.id]) {
-      const gap = (target.w + a.w) / 2 + 8
-      pos = unproject([target.x + (target.x < W / 2 ? gap : -gap), target.y], a, W, H)
+    const valid = (slot: Slot) => !result.some((b) => a !== b && collides(slot, b))
+    let destination = pos ? project(pos, a, W, H) : undefined
+    if (target) {
+      const gap = (target.w + a.w) / 2 + 5
+      const moved = !!positions[target.id]
+      const side = moved ? (target.x < W / 2 ? 1 : -1) : Math.sign(a.x - target.x) || 1
+      const adjacent = bounded({ ...a, x: target.x + side * gap, y: target.y }, W, H)
+      if (valid(adjacent)) {
+        a.x = adjacent.x
+        a.y = adjacent.y
+        continue
+      }
+      if (!moved) continue
+      destination = [adjacent.x, adjacent.y]
     }
-    if (!pos) continue
-    const [x, y] = project(pos, a, W, H)
+    if (!destination) continue
+    const [x, y] = destination
     // Avoid covering a peer on a drop. Try the nearest free point, leaving
     // the original seat available if no candidate fits at this resolution.
-    const valid = (slot: Slot) => !result.some((b) => a !== b && collides(slot, b))
     for (let r = 0; r <= Math.max(W, H); r += Math.max(6, Math.min(W, H) / 48)) {
       let found = false
       for (let j = 0; j < (r ? 24 : 1); j++) {

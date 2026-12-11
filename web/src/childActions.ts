@@ -22,10 +22,12 @@ export function childActions(r: Snapshot) {
   const props = play && d.stageOpen && allowed('props');
   const draw = play && d.stageOpen && body && allowed('draw');
   const background = play && d.stageOpen && allowed('background') && (!audience || allowed('draw'));
-  const pose = play && allowed('warmup') && (body || (d.phase === 'warmup' && !passing));
+  const motion = d.phase === 'warmup' && d.warmup === 'motion' && allowed('warmup');
+  const pose = play && allowed('warmup') && (body || motion);
   const size = play && r.exercise && !!me?.stage && allowed('size');
   const move =
     play &&
+    !shadow &&
     allowed('move') &&
     !audience &&
     d.movement !== 'locked' &&
@@ -48,6 +50,7 @@ export function childActions(r: Snapshot) {
     draw,
     background,
     pose,
+    motion: play && motion,
     size,
     move,
     swap,

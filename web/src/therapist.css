@@ -1,7 +1,7 @@
 .dt-workspace {
   height: 100dvh;
   display: grid;
-  grid-template-rows: clamp(58px, 8vh, 76px) minmax(0, 1fr);
+  grid-template-rows: var(--room-header-height) minmax(0, 1fr);
   background: linear-gradient(155deg, #734584, #c7a6d4 54%, #8e629f);
   color: #382044;
   overflow: hidden;
@@ -11,6 +11,11 @@
     sans-serif;
   --violet: #7436a1;
   --edge: #c6a5d260;
+  --room-header-height: clamp(58px, 8vh, 76px);
+  --room-bar: radial-gradient(ellipse at 25% -10%, #834e99, transparent 60%),
+    linear-gradient(100deg, #3d1854, #572970 40%, #321743);
+  --room-dock: linear-gradient(170deg, #492258f7, #2d123ef7);
+  --room-wordmark: clamp(17px, 1.35vw, 24px);
 }
 .dt-workspace .icon {
   width: 1.32em;
@@ -34,9 +39,7 @@
 .dt-top {
   padding: 0 2.25%;
   color: #fff;
-  background:
-    radial-gradient(ellipse at 25% -10%, #834e99, transparent 60%),
-    linear-gradient(100deg, #3d1854, #572970 40%, #321743);
+  background: var(--room-bar);
   border-bottom: 1px solid #f2c9ff52;
   box-shadow: 0 4px 12px #40164d35;
   z-index: 10;
@@ -46,7 +49,7 @@
 .dt-top > span,
 .dt-workspace .dt-step,
 .dt-workspace .dt-reveal,
-.dt-dock button {
+.dt-control-bar button {
   color: white;
   min-height: 0;
   padding: 8px 14px;
@@ -67,7 +70,7 @@
   gap: 8px;
 }
 .dt-top button:hover:not(:disabled),
-.dt-dock button:hover:not(:disabled),
+.dt-control-bar button:hover:not(:disabled),
 .dt-workspace .dt-step:hover,
 .dt-workspace .dt-reveal:hover {
   background: #76418b;
@@ -140,7 +143,8 @@
   color: #e4c4f6;
 }
 .dt-brand {
-  font-size: clamp(17px, 1.35vw, 24px);
+  flex-shrink: 0;
+  font-size: var(--room-wordmark);
   gap: 5px;
   border-right: 1px solid #ebc4f767;
   padding-right: clamp(13px, 2vw, 36px);
@@ -357,6 +361,16 @@
   right: 14px;
   left: auto;
 }
+.dt-control-bar {
+  background: var(--room-dock);
+  border: 1px solid #d1a0ec91;
+  box-shadow:
+    0 4px 18px #3011334a,
+    inset 0 2px 5px #a163c137;
+  border-radius: 60px;
+  color: white;
+  backdrop-filter: blur(12px);
+}
 .dt-dock {
   position: absolute;
   bottom: 11px;
@@ -366,14 +380,6 @@
   justify-content: space-evenly;
   padding: 8px 13px;
   gap: clamp(3px, 0.62vw, 14px);
-  background: linear-gradient(170deg, #492258f7, #2d123ef7);
-  border: 1px solid #d1a0ec91;
-  box-shadow:
-    0 4px 18px #3011334a,
-    inset 0 2px 5px #a163c137;
-  border-radius: 60px;
-  color: white;
-  backdrop-filter: blur(12px);
 }
 .dt-dock i {
   width: 1px;
@@ -543,6 +549,12 @@
 }
 .dt-row button {
   flex: 1;
+}
+.dt-body-size button {
+  flex: 0 0 46px;
+  font-size: 1.25rem;
+  min-height: 44px;
+  padding: 0;
 }
 .dt-modal .dt-row {
   justify-content: center;
@@ -747,12 +759,19 @@
 }
 @media (max-width: 900px) {
   .dt-title .icon,
-  .dt-brand,
   .dt-top .dt-presence {
     display: none;
   }
   .dt-title {
     font-size: 14px;
+  }
+  .dt-brand {
+    padding-inline: 0;
+    border: 0;
+  }
+  .dt-brand .mark {
+    width: 34px;
+    height: 30px;
   }
   .dt-dock button {
     min-width: 32px;
@@ -783,7 +802,7 @@
     box-shadow: -10px 0 45px #22073159;
   }
   .dt-workspace {
-    grid-template-rows: 53px minmax(0, 1fr);
+    --room-header-height: 53px;
   }
   .dt-workspace .dt-step {
     top: 8px;
@@ -841,10 +860,6 @@
   }
 }
 @media (max-width: 460px) {
-  .dt-dock button[title='מסך מלא'],
-  .dt-dock button[title='הגדרות'] {
-    display: none;
-  }
   .dt-top {
     gap: 3px;
   }
@@ -862,16 +877,24 @@
     font-size: 13px;
   }
   .dt-top .dt-signal {
-    max-width: 105px;
+    max-width: 90px;
     white-space: normal;
   }
   .dt-dock button.dt-mute {
     min-width: 32px;
   }
 }
+@media (max-width: 360px) {
+  .dt-top .dt-bell {
+    width: 34px;
+  }
+  .dt-top .dt-account bdi {
+    max-width: 4.5em;
+  }
+}
 @media (max-height: 510px) {
   .dt-workspace {
-    grid-template-rows: 44px minmax(0, 1fr);
+    --room-header-height: 44px;
   }
   .dt-dock {
     position: relative;

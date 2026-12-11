@@ -27,12 +27,14 @@ export type Room = {
   hostInvite?: string
   recovering: boolean
   seeded: boolean
+  demoMedia: boolean
   mode: 'group' | 'individual'
   started: boolean
   exercise: boolean
   members: Map<string, Persona>
   movement: boolean
   scene: 'studio' | 'classroom' | 'garden' | 'home'
+  backdrop?: { id: string; image: string }
   swap: string | null
   manualPause: boolean
   lostAt: number | null
@@ -71,7 +73,7 @@ export class Rooms {
         : 'active'
   }
   private needsMedia(r: Room) {
-    return this.useMedia && !r.seeded && r.started
+    return this.useMedia && (!r.seeded || r.demoMedia) && r.started
   }
   private supervising(r: Room, p: Persona) {
     return p.isHost && p.online && (!this.needsMedia(r) || p.media === 'ready')
@@ -113,6 +115,7 @@ export class Rooms {
     this.workshops.close(r.id)
     r.direction = new Direction(r.host)
     delete r.hostInvite
+    delete r.backdrop
     r.endedAt = this.now()
     r.swap = null
     for (const p of r.members.values()) {
@@ -179,6 +182,7 @@ export class Rooms {
       host: h.id,
       recovering: false,
       seeded,
+      demoMedia: seeded && this.useMedia && config.demoMedia === true,
       started: seeded,
       exercise: false,
       mode: !seeded && mode === 'individual' ? 'individual' : 'group',
@@ -314,7 +318,7 @@ export class Rooms {
   }
   mediaRoom(s: string) {
     const r = this.sockets.get(s)?.room
-    return !!r && !r.seeded
+    return !!r && (!r.seeded || r.demoMedia)
   }
   authorized(s: string) {
     const ref = this.sockets.get(s)
@@ -331,6 +335,12 @@ export class Rooms {
   roomStatus(id: string) {
     const r = this.rooms.get(id)
     return r ? this.status(r) : 'ended'
+  }
+  backdrop(s: string, id: unknown) {
+    const ref = this.sockets.get(s)
+    if (!ref || !this.authorized(s) || !ref.room.direction.data.stageOpen) return
+    const backdrop = ref.room.backdrop
+    return backdrop?.id === id ? backdrop?.image : undefined
   }
   roomSockets(id: string) {
     return [...this.sockets].filter(([, v]) => v.room.id === id).map(([s]) => s)
@@ -366,6 +376,7 @@ export class Rooms {
     return {
       roomId: r.id,
       seeded: visible && r.seeded,
+      demoMedia: visible && r.demoMedia,
       director: visible ? r.direction.view(r, p, this.now()) : undefined,
       hostInvite: visible && p.isHost ? r.hostInvite : undefined,
       mode: visible ? r.mode : 'group',
@@ -400,6 +411,7 @@ export class Rooms {
           : [],
       movement: visible && r.movement,
       scene: visible ? r.scene : 'studio',
+      backdropId: visible && lifecycle === 'active' ? r.backdrop?.id : undefined,
       swap: visible ? r.swap : null,
     }
   }
@@ -526,6 +538,19 @@ export class Rooms {
       if (c.value !== 'studio' && c.value !== 'classroom' && c.value !== 'garden' && c.value !== 'home')
         return fail('רקע לא מוכר')
       r.scene = c.value
+      delete r.backdrop
+      return
+    }
+    if (op === 'uploadBackdrop') {
+      host()
+      if (!r.started || !r.direction.data.stageOpen || r.direction.data.activityPaused)
+        fail('העלאת רקע זמינה כשהבמה פעילה')
+      if (typeof c.image !== 'string' || c.image.length > 360_000 ||
+          !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(c.image) ||
+          !Buffer.from(c.image.slice(23), 'base64').subarray(-2).equals(Buffer.from([0xff, 0xd9])))
+        return fail('לא ניתן להחיל את התמונה. כדאי לנסות קובץ אחר')
+      r.scene = 'studio'
+      r.backdrop = { id: randomUUID(), image: c.image }
       return
     }
     if (op === 'reset') {

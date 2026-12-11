@@ -55,12 +55,12 @@ export function previewSettings(env: Config): Preview | null {
     )
   return { origin: origin.origin, host: origin.host, certPath, keyPath, mediaOrigin: media.origin }
 }
-export function allowSocket(preview: Preview | null, port: number, host?: string, origin?: string) {
+export function allowSocket(preview: Preview | null, port: number, host?: string, origin?: string, webPort?: number) {
   if (preview) return host === preview.host && origin === preview.origin
-  const local = ['127.0.0.1', 'localhost'].some((h) =>
-    [4310, 4312, port].some((n) => host === h + ':' + n),
-  )
-  return local && (origin === undefined || /^http:\/\/(127\.0\.0\.1|localhost):431[012]$/.test(origin))
+  const hosts = ['127.0.0.1', 'localhost']
+  const local = hosts.some((h) => [4310, 4312, port, webPort].some((n) => host === `${h}:${n}`))
+  const origins = hosts.flatMap((h) => [4310, 4311, 4312, webPort].map((n) => `http://${h}:${n}`))
+  return local && (origin === undefined || origins.includes(origin))
 }
 
 // Snapshot only the build artifacts before serving requests. Request paths never

@@ -38,6 +38,22 @@ const localStaff = (h: Buffer) =>
     (k) => raw(k) && timingSafeEqual(h, digest(k)),
   );
 
+let localTestAccount: { username: string; password_salt: Buffer; password_hash: Buffer; key_hash: Buffer } | undefined;
+
+export async function prepareLocalTestAccount() {
+  const password = process.env.STAGE_LOCAL_TEST_PASSWORD;
+  const username = name(process.env.STAGE_LOCAL_TEST_EMAIL);
+  if (process.env.DATABASE_URL || process.env.LIVEKIT_URL || !username || !safePassword(password)) return;
+  const salt = randomBytes(16);
+  localTestAccount = {
+    username,
+    password_salt: salt,
+    password_hash: (await derive(password, salt, 64)) as Buffer,
+    key_hash: randomBytes(32),
+  };
+  return username;
+}
+
 type ResetRow = {
   key_hash: Buffer;
   password_hash: Buffer;
@@ -142,7 +158,7 @@ export async function authenticateFacilitator(
             [user],
           )
         ).rows[0]
-      : testRegistry.get(user);
+      : (user === localTestAccount?.username ? localTestAccount : testRegistry.get(user));
     const hash = (await derive(
       c.password,
       row?.password_salt ?? Buffer.alloc(16),
@@ -150,7 +166,7 @@ export async function authenticateFacilitator(
     )) as Buffer;
     return row &&
       timingSafeEqual(hash, row.password_hash) &&
-      (process.env.DATABASE_URL || localStaff(row.key_hash))
+      (process.env.DATABASE_URL || row === localTestAccount || localStaff(row.key_hash))
       ? row.key_hash.toString("hex")
       : null;
   } catch {

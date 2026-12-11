@@ -6,6 +6,7 @@ import { StageMedia } from '@stage/media/server'
 import { Rooms } from './rooms.js'
 import {
   authenticateFacilitator,
+  prepareLocalTestAccount,
   registerFacilitator,
   resetFacilitatorPassword,
 } from './facilitator.js'
@@ -15,6 +16,7 @@ import { allowSocket, previewHandler, previewSettings } from './secure.js'
 @Module({})
 class StageModule {}
 const preview = previewSettings(process.env)
+const localTestEmail = preview ? undefined : await prepareLocalTestAccount()
 const httpsOptions = preview
   ? {
       key: readFileSync(preview.keyPath),
@@ -25,17 +27,19 @@ const httpsOptions = preview
 const app = await NestFactory.create(StageModule, { logger: ['warn', 'error'], httpsOptions })
 if (preview) app.use(previewHandler(preview))
 const port = Number(process.env.STAGE_PORT ?? 4311)
+const devWebPort = Number(process.env.STAGE_DEV_WEB_PORT)
 const io = new Server(app.getHttpServer(), {
   serveClient: false,
   ...(preview ? { transports: ['websocket' as const] } : {}),
-  maxHttpBufferSize: 48_000,
+  maxHttpBufferSize: 362_000,
   pingInterval: 2000,
   pingTimeout: 3000,
   allowRequest(req, done) {
-    done(null, allowSocket(preview, port, req.headers.host, req.headers.origin))
+    done(null, allowSocket(preview, port, req.headers.host, req.headers.origin, devWebPort))
   },
 })
 const media = new StageMedia()
+const demoMediaAvailable = !preview && media.enabled && Number.isInteger(devWebPort) && devWebPort >= 1024 && devWebPort <= 65534
 const rooms = new Rooms(Date.now, media.enabled)
 const current = new Map<string, string>()
 const activeMedia = new Set<string>()
@@ -186,6 +190,8 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   }
   let session
   switch (c.op) {
+    case 'getBackdrop':
+      return { image: rooms.backdrop(s, c.id) }
     case 'checkInvite':
       return { availability: rooms.checkInvite(c.roomId) }
     case 'withdraw':
@@ -217,6 +223,8 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       return
     case 'create': {
       if (preview && c.seed === true) throw Error('חדר הדגמה זמין בפיתוח מקומי בלבד')
+      if (c.seed === true && c.demoMedia === true && !demoMediaAvailable)
+        throw Error('הדגמה עם שמע ווידאו אינה זמינה בשרת הזה')
       const staff = c.seed === true ? undefined : await login()
       if (!socket.connected) return
       session = rooms.create(s, String(c.name ?? ''), c.seed === true, c.mode, staff, c)
@@ -248,6 +256,7 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   return session
 }
 io.on('connection', (socket) => {
+  if (localTestEmail) socket.emit('staff:testEmail', localTestEmail)
   socket.emit(
     'staff:localRecovery',
     !preview &&
@@ -258,6 +267,7 @@ io.on('connection', (socket) => {
   socket.emit(
     'media:profile',
     !endpoint ? 'off' : new URL(endpoint).hostname.endsWith('.livekit.cloud') ? 'cloud' : 'self-hosted',
+    demoMediaAvailable,
   )
   const times: number[] = []
   let busy = false
@@ -269,6 +279,8 @@ io.on('connection', (socket) => {
       requireBudget(times, 60, 5000)
       if (!input || typeof input !== 'object' || typeof input.op !== 'string')
         throw Error('הפעולה לא תקינה')
+      if (input.op !== 'uploadBackdrop' && Buffer.byteLength(JSON.stringify(input)) > 48_000)
+        throw Error('הפעולה גדולה מדי')
       const session = await processCommand(socket, input)
       cb({ ok: true, ...session })
     } catch (e) {

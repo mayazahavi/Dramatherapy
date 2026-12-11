@@ -421,3 +421,26 @@
   font-weight: 600;
   min-height: 42px;
 }
+.creation-upload {
+  position: relative;
+  display: block;
+  min-width: 0;
+  padding: 9px 10px;
+  background: #fffbff;
+  border: 1px dashed #9572ac;
+  border-radius: 10px;
+  cursor: pointer;
+  text-align: center;
+}
+.creation-upload:hover,
+.creation-upload:focus-within {
+  border-color: #754094;
+  background: #f3e5fa;
+}
+.creation-upload input {
+  position: absolute;
+  inset: 0;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
