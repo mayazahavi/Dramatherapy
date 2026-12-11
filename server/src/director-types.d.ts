@@ -13,7 +13,7 @@ export type Permissions = Record<Permission, boolean>
 export type Phase = 'open' | 'checkin' | 'warmup' | 'stage' | 'sharing'
 export type Movement = 'guided' | 'free' | 'locked'
 export type Warmup = 'ball' | 'object' | 'theatre' | 'motion'
-export type Role = { id: string; role: string }
+export type Role = { id: string; role: string; slot?: number }
 export type DrawStroke = {
   tool: 'brush' | 'eraser' | 'rect' | 'oval' | 'line'
   color: string
@@ -77,7 +77,6 @@ export type Director = {
   artConsent: string[]
   cast: Role[]
   originalCast: Role[]
-  stageOrder?: string[]
   activityPaused: boolean
   // View-only availability flags. Pending request identities are private.
   swapBusy?: boolean

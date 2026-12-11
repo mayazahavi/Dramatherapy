@@ -1,6 +1,7 @@
+import { BodySize } from './BodySize';
 import { useState } from 'react';
 import { can, direct, faceChoices, type Role, type Warmup } from './director';
-import { active, BodySize, getName, Pick, Requests, type Panels, type Base } from './RoomKit';
+import { active, getName, Pick, Requests, type Panels, type Base } from './RoomKit';
 import { sceneNames, Icon, colorNumber } from './Art';
 import { Glyph } from './Glyph';
 import { Portrait } from './Portrait';
@@ -19,6 +20,14 @@ const warmups: Record<Warmup, string> = {
   object: 'העברת חפץ דמיוני',
   theatre: 'תרגילי תיאטרון',
   motion: 'תנועה והבעות',
+};
+const exercises = {
+  theatre: [
+    'פתחת דלת ומצאת משהו מפתיע. מה קרה?',
+    'שחקו דמות שמחכה לאוטובוס בגשם',
+    'הציגו בלי מילים מה מסתתר בקופסה',
+  ],
+  motion: ['נעשה תנועה וכולם יחזרו אחרינו', 'ננוע כמו הרוח ואז נעצור', 'נחקה הבעת פנים יחד'],
 };
 export function Round({ r, send, sharing }: Base & { sharing: boolean }) {
   const d = r.director,
@@ -101,7 +110,8 @@ export function WarmupPanel({ r, send }: Base) {
     people = active(r).filter((p) => can(d, p.id, 'warmup')),
     motion = d.warmup === 'motion',
     theatre = d.warmup === 'theatre',
-    moving = motion || theatre;
+    moving = motion || theatre,
+    prompts = motion ? exercises.motion : theatre ? exercises.theatre : undefined;
   const [pick, setPick] = useState(''),
     [instruction, write] = useState(d.instruction),
     [pose, setPose] = useState('handsUp'),
@@ -117,6 +127,7 @@ export function WarmupPanel({ r, send }: Base) {
     if (value === 'object') await send(direct('object', { value: 'כוכב' }));
     write('');
     setPick('');
+    setPose('handsUp');
   }
   return (
     <>
@@ -133,7 +144,7 @@ export function WarmupPanel({ r, send }: Base) {
       </div>
       {d.phase === 'warmup' && (
         <>
-          {!people.length && <p>לפעילות נדרש משתתף עם הרשאת חימום.</p>}
+          {!prompts && !people.length && <p>לפעילות נדרש משתתף עם הרשאת חימום.</p>}
           {d.warmup === 'object' && (
             <label className="dt-label">
               החפץ שעובר
@@ -147,22 +158,17 @@ export function WarmupPanel({ r, send }: Base) {
               </select>
             </label>
           )}
-          {moving && (
+          {prompts && (
             <>
               <p>{motion ? 'מדגימים תנועה או הבעה והקבוצה מחקה יחד.' : 'בוחרים שחקן להצגת סצנה קצרה באלתור. שאר הקבוצה צופה.'}</p>
               <label className="dt-label">
                 בחירת תרגיל
-                <select value="" onChange={(e) => write(e.target.value)}>
+                <select
+                  value={prompts.includes(instruction) ? instruction : ''}
+                  onChange={(e) => write(e.target.value)}
+                >
                   <option value="">בחרו תרגיל או כתבו הנחיה</option>
-                  {(motion ? [
-                    'נעשה תנועה וכולם יחזרו אחרינו',
-                    'ננוע כמו הרוח ואז נעצור',
-                    'נחקה הבעת פנים יחד',
-                  ] : [
-                    'פתחת דלת ומצאת משהו מפתיע. מה קרה?',
-                    'שחקו דמות שמחכה לאוטובוס בגשם',
-                    'הציגו בלי מילים מה מסתתר בקופסה',
-                  ]).map((x) => (
+                  {prompts.map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>
@@ -685,8 +691,7 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'swap'
               />
             </label>
             {p.simulated && (
-              <BodySize label={'גודל הדמות של ' + p.name} size={p.size}
-                change={(value) => send({ op: 'size', id: p.id, value })} />
+              <BodySize person={p} send={send} />
             )}
           </div>
         ))}

@@ -81,7 +81,7 @@ export function Menu({ r, go, end, canEnd }: Panels & { end: () => void; canEnd:
             onClick={() => go(k)}
           >
             {symbols[k]}
-            {labels[k]}
+            {k === 'stage' ? 'מעבר לבמה' : labels[k]}
             <i />
           </button>
         ))}
@@ -253,7 +253,7 @@ export function Detail(
               <div className="dt-grid" role="group" aria-label="פעילויות וכלים על הבמה">
                 {tools.map((key) => (
                   <button key={key} onClick={() => go(key)}>
-                    {symbols[key]} {labels[key]}
+                    {symbols[key]} {key === 'roles' && !d.cast.length ? 'הגדרת משחק תפקידים' : labels[key]}
                   </button>
                 ))}
               </div>

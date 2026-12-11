@@ -219,8 +219,9 @@
   padding: 6px 12px;
 }
 .child-room .child-dock .icon {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
+  flex: none;
 }
 .child-room .child-dock button:is([aria-expanded='true'], [aria-pressed='true']) {
   background: #231439;
@@ -235,8 +236,8 @@
   background: #2e193d8c;
 }
 .child-room .child-exit {
-  background: #ffebe6;
-  color: #962f3f;
+  background: #b72f4c;
+  color: white;
 }
 .child-room .child-dock .child-exit {
   background: linear-gradient(#b63259, #921b3b);
@@ -283,6 +284,9 @@
     min-height: 35px;
   }
   .child-dock {
+    width: 100%;
+    border-radius: 0;
+    margin: 0;
     gap: 4px;
     padding: 4px 6px;
     border-radius: 22px;
@@ -294,6 +298,7 @@
     flex-direction: column;
     min-width: 0;
     flex: 1;
+    flex-direction: column;
     font-size: 12px;
     padding: 4px 2px;
     min-height: 55px;
@@ -364,10 +369,12 @@
     padding: 3px 8px;
   }
   .child-dock {
+    margin-block: 0;
     padding: 3px;
   }
   .child-room .child-dock button {
-    min-height: 39px;
+    min-height: 41px;
+    gap: 3px;
     flex-direction: row;
     padding: 4px;
     font-size: 12px;

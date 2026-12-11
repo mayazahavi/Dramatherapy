@@ -344,13 +344,62 @@
     padding-block: 48px 50px;
   }
   .child-content .foyer-logo {
+    font-size: 28px;
     margin-block-end: 10px;
+  }
+  .child-content h1 {
+    font-size: 30px;
+    line-height: 1.2;
+  }
+  .child-content p.child-caption {
+    margin-block-start: 3px;
+    font-size: 17px;
   }
   .child-portal .child-paper {
     margin-block-start: 13px;
     padding-block: 14px;
   }
+  .foyer-start.child-prepare {
+    padding-block-start: 10px;
+  }
+  .child-prepare .foyer-logo {
+    font-size: 22px;
+    margin-block-end: 4px;
+  }
+  .child-prepare .child-paper {
+    margin-block-start: 9px;
+  }
+  .child-equipment {
+    gap: 7px;
+  }
   .child-equipment .foyer-preview {
     height: clamp(90px, 24svh, 170px);
+  }
+}
+@media (min-width: 700px) and (max-height: 540px) {
+  .foyer-start.child-portal {
+    padding-block: 14px 64px;
+  }
+  .foyer-start.child-prepare {
+    padding-block: 10px;
+  }
+  .child-prepare .foyer-footer {
+    inset: 10px auto auto 16px;
+  }
+  .child-prepare .child-content {
+    width: min(100%, 830px);
+  }
+  .child-equipment {
+    grid-template-columns: minmax(390px, 1.3fr) minmax(0, 1fr);
+    column-gap: 16px;
+  }
+  .child-equipment > .foyer-preview {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    height: auto;
+    min-height: 160px;
+  }
+  .child-equipment > :not(.foyer-preview) {
+    grid-column: 1;
   }
 }

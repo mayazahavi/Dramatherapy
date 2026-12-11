@@ -1,9 +1,9 @@
+import { BodySize } from './BodySize';
 import { useState } from 'react';
 import { type Snapshot, type useRoom } from './room';
 import { can, direct, faceChoices, type Permission } from './director';
 import { CreativePanel } from './CreativePanel';
 import { WorkshopPanel } from './Workshop';
-import { BodySize } from './RoomKit';
 
 type Props = {
   r: Snapshot;
@@ -228,6 +228,7 @@ export function RoleTools(props: Props) {
           </button>
         </section>
       )}
+      {d.chair.visible && d.chair.actor === id && play && <Chair r={r} send={send} />}
       {mine && Array.isArray(d.pausedBy) && (
         <section className="dt-block" aria-label="השתתפות במשחק">
           <div className="dt-row">
@@ -310,7 +311,6 @@ export function RoleTools(props: Props) {
         </section>
       )}
 
-      {d.chair.visible && d.chair.actor === id && play && <Chair r={r} send={send} />}
       {r.workshop?.enabled && !d.cast.length && play && <WorkshopPanel room={r} send={send} />}
     </div>
   );
@@ -381,26 +381,26 @@ export function PersonalTools({ r, send }: Pick<Props, 'r' | 'send'>) {
     available.find((t) => t.id === chosen)?.id ?? (available.length === 1 ? available[0].id : undefined);
   return (
     <>
-      <div className="child-toolgrid">
-        {available.map((t) => (
-          <button
-            key={t.id}
-            aria-pressed={tool === t.id}
-            onClick={() => select(tool === t.id ? '' : t.id)}
-          >
-            {t.icon}
-            {t.name}
-          </button>
-        ))}
-      </div>
+      {available.length > 1 && (
+        <div className="child-toolgrid">
+          {available.map((t) => (
+            <button
+              key={t.id}
+              aria-pressed={tool === t.id}
+              onClick={() => select(tool === t.id ? '' : t.id)}
+            >
+              {t.icon}
+              {t.name}
+            </button>
+          ))}
+        </div>
+      )}
       {tool === 'body' ? (
         <>
           {a.size && (
             <section className="dt-block">
               <strong>גודל הגוף שלי</strong>
-              <BodySize label="גודל הגוף שלי" size={me.size}
-                change={(value) => send({ op: 'size', id: me.id, value })} />
-              <button onClick={() => send({ op: 'size', id: me.id, value: 1 })}>חזרה לגודל רגיל</button>
+              <BodySize person={me} send={send} label="גודל הגוף שלי" />
               <small>רק הגוף משתנה. הפנים נשארות באותו גודל.</small>
             </section>
           )}
