@@ -524,7 +524,8 @@ export function Stage(props: StageProps) {
     ),
     body: p.id !== twin?.id || !!twin.body,
     pairedWith: p.id === twin?.id ? twin.target : undefined,
-    compact: movementWarmup && (p.isHost || can(d, p.id, 'warmup')),
+    compact: !!d && (movementWarmup || (warmup === 'theatre' && d.turn === p.id)) &&
+      (p.isHost || can(d, p.id, 'warmup')),
   }));
   const middle = d?.centerId || '';
   const overlays = { ...s?.positions, ...d?.positions };

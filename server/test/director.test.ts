@@ -136,6 +136,7 @@ test('flexible phases, opening the stage, center, pass permissions, free movemen
   host('phase', { value: 'warmup' })
   host('warmup', { value: 'object' })
   host('object', { value: 'נוצה' })
+  host('pass', { value: 'guided' })
   host('turn', { id: a })
   assert.throws(() => doIt('alice', 'turn', { id: b }))
   host('pass', { value: 'free' })

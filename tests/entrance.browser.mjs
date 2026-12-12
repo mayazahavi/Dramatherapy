@@ -159,7 +159,11 @@ try {
   await p.getByLabel('מועד המפגש').click();
   await p.getByLabel('תאריך ושעת המפגש').fill('2027-01-10T10:00');
   await click('המשך להרשאות');
-  await p.getByRole('switch', { name: 'פעילויות חימום' }).click();
+  const warmupSwitch = p.getByRole('switch', { name: 'פעילויות חימום' });
+  assert.ok(await warmupSwitch.isChecked());
+  await warmupSwitch.click();
+  assert.ok(!(await warmupSwitch.isChecked()));
+  await warmupSwitch.click();
   assert.equal(await p.getByRole('switch', { checked: true }).count(), 6);
   await capture('permissions');
   await click('יצירת מפגש');

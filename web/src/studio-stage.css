@@ -265,6 +265,9 @@
   cursor: pointer;
   pointer-events: auto;
   touch-action: manipulation;
+  outline: 2px dashed #643388;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #fffc;
 }
 .shared-studio .figure .pass-target:is(:hover, :focus-visible, [aria-pressed='true']) {
   outline: 3px solid #663098;

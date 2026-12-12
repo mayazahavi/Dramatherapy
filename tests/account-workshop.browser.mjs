@@ -154,7 +154,7 @@ async function run() {
     await host.getByLabel('כינוי').fill(people[0].name);
     await click(host, 'שתי מטפלות');
     await click(host, 'המשך להרשאות');
-    await host.getByRole('switch', { name: 'פעילויות חימום' }).click();
+    assert.ok(await host.getByRole('switch', { name: 'פעילויות חימום' }).isChecked());
     await click(host, 'יצירת מפגש');
     await click(host, 'שיתוף קישור');
     const guestLink = await host.getByRole('link', { name: 'פתיחת חלון משתתף' }).getAttribute('href');
@@ -211,9 +211,35 @@ async function run() {
     }
     step = 'warm-up and shared ball';
     const warmup = await panel(host, 'פעילויות חימום');
-    await click(warmup, 'משחק כדור');
-    await click(warmup, 'מסירת הכדור');
-    await co.locator('.passing-item').waitFor();
+    for (const [activity, verb] of [['משחק כדור', 'מסירת הכדור'], ['העברת חפץ דמיוני', 'העברת החפץ']]) {
+      step = 'participant round trip: ' + activity;
+      await click(warmup, activity);
+      await co.locator('.passing-item').waitFor();
+      const mode = warmup.getByLabel('סדר העברה');
+      assert.equal(await mode.inputValue(), 'free');
+      const pick = 'בחירה למסירה אל ';
+      const target = button(lead, pick + 'משתתף 2');
+      await target.waitFor();
+      assert.equal(await helper.locator('.pass-target').count(), 0);
+      await target.click();
+      await mode.selectOption('guided');
+      await button(lead, 'ביטול בחירה').waitFor({ state: 'hidden' });
+      await lead.getByText(/המטפלת בוחרת למי להעביר/).waitFor();
+      await mode.selectOption('free');
+      await target.waitFor();
+      assert.equal(await button(lead, 'ביטול בחירה').count(), 0);
+      await target.click();
+      await click(lead, verb + ' למשתתף 2');
+      await click(helper, pick + 'משתתף 1');
+      await click(helper, verb + ' למשתתף 1');
+      await target.waitFor();
+      await click(warmup, 'השהיית הפעילות');
+      await target.waitFor({ state: 'hidden' });
+      await click(warmup, 'המשך הפעילות');
+      await target.waitFor();
+      await click(warmup, verb);
+      await target.waitFor({ state: 'hidden' });
+    }
     await click(warmup, 'סיום החימום');
     step = 'real volunteers can withdraw and cannot cast through the practice tools';
     const practice = await panel(host, 'מעבר לבמה');
@@ -321,7 +347,7 @@ async function run() {
     await click(host, 'התנתקות');
     assert.deepEqual(failures, []);
     console.log(
-      'PASS isolated accounts: email and password, two facilitators, seven admissions, nine faces, ball, volunteer and withdraw, scenery, refusal and consent for swap and double, role withdrawal, empty chair, sharing, cohost leave and recovery, end and logout.',
+      'PASS isolated accounts: email and password, two facilitators, seven admissions, nine faces, child-to-child ball and object passes, guided turns, volunteer and withdraw, scenery, refusal and consent for swap and double, role withdrawal, empty chair, sharing, cohost leave and recovery, end and logout.',
     );
   } finally {
     try {

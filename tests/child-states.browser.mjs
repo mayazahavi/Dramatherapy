@@ -78,6 +78,7 @@ async function mobile() {
     [390, 844],
     [844, 390],
     [912, 640],
+    [1024, 768],
   ]) {
     await p.setViewportSize({ width, height });
     await p.waitForTimeout(100);
@@ -150,7 +151,7 @@ try {
   await b('אני רוצה לדלג').waitFor({ state: 'hidden' });
   for (const value of ['ball', 'object']) {
     await act('warmup', { value });
-    await act('pass', { value: 'free' });
+    assert.equal(state.director.pass, 'free');
     await act('turn', { id });
     if (value === 'object') {
       await click('עיצוב החפץ');
@@ -165,6 +166,7 @@ try {
     await b('ביטול בחירה').waitFor();
     if (value === 'ball') {
       await shot(7);
+      await mobile();
       await click('ביטול בחירה');
       await click('בחירה למסירה אל ' + friend.name);
     }
@@ -177,6 +179,10 @@ try {
   await act('turn', { id });
   await p.getByText(/עכשיו תורך להציג/).waitFor();
   assert.equal(await p.locator('.child-cue').getByText(/הולכים על ענן/).count(), 0);
+  await click('הכלים שלי');
+  await click('ידיים למעלה');
+  await until(() => state.director.poses[id] === 'handsUp');
+  await close();
   await shot(9);
   await act('turn', { id: friend.id });
   await p.locator('.child-cue').getByText('עכשיו התור של ' + friend.name).waitFor();

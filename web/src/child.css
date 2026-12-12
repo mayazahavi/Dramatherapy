@@ -1,5 +1,6 @@
 .dt-workspace.child-room {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--room-header-height) auto minmax(0, 1fr) auto;
   color: #382044;
   background: #fffaf6;
@@ -263,7 +264,7 @@
 .child-room[data-large='true'] .dt-side {
   font-size: 1.15em;
 }
-@media (max-width: 850px) {
+@media (max-width: 1024px) {
   .child-header h1 {
     font-size: 0.96em;
   }
@@ -382,5 +383,13 @@
   .child-room .child-dock .icon {
     width: 18px;
     height: 18px;
+  }
+}
+@media (max-height: 500px) and (max-width: 650px) and (orientation: landscape) {
+  .child-room .child-dock button {
+    flex-direction: column;
+    padding: 3px 1px;
+    line-height: 1.1;
+    white-space: normal;
   }
 }

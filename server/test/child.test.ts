@@ -123,6 +123,31 @@ test('check-in and sharing give the child a private skip request and optional co
     assert.deepEqual(d().expressions, {})
   }
 })
+test('default passing follows the holder and respects facilitator controls', () => {
+  for (const value of ['ball', 'object']) {
+    const { host, action, d, a, b, c } = fixture()
+    host('warmup', { value })
+    host('turn', { id: a })
+    assert.equal(d('a').pass, 'free')
+    assert.deepEqual(d('b').passTargets, [])
+    assert.throws(() => action('b', 'turn', { id: c }))
+    host('permission', { id: c, key: 'warmup', value: false })
+    assert.ok(!d('a').passTargets.includes(c))
+    assert.throws(() => action('a', 'turn', { id: c }))
+    action('a', 'turn', { id: b })
+    assert.throws(() => action('a', 'turn', { id: c }))
+    host('warmupPaused', { value: true })
+    assert.throws(() => action('b', 'turn', { id: a }))
+    host('warmupPaused', { value: false })
+    action('b', 'turn', { id: a })
+    host('pass', { value: 'guided' })
+    assert.throws(() => action('a', 'pass', { value: 'free' }))
+    assert.throws(() => action('a', 'turn', { id: b }))
+    host('warmup', { value })
+    assert.equal(d().pass, 'guided')
+  }
+})
+
 test('object styling and passes require an eligible holder and an active matching warmup', () => {
   const { host, action, d, a, b } = fixture()
   const style = { shape: 'heart', color: '#124567', size: 1.25 }
@@ -137,6 +162,7 @@ test('object styling and passes require an eligible holder and an active matchin
   assert.deepEqual(d('b').objectLook, style)
   assert.throws(() => action('a', 'objectLook', { color: '#ffffff', size: 3 }))
   assert.deepEqual(d().objectLook, style)
+  host('pass', { value: 'guided' })
   assert.throws(() => action('a', 'turn', { id: b }))
   host('pass', { value: 'free' })
   assert.throws(() => action('a', 'turn', { id: a }))
@@ -150,6 +176,13 @@ test('object styling and passes require an eligible holder and an active matchin
   assert.equal(d().turn, '')
   host('warmup', { value: 'theatre' })
   assert.deepEqual(d().poses, {})
+  assert.throws(() => action('a', 'pose', { id: a, value: 'wave' }))
+  host('turn', { id: a })
+  action('a', 'pose', { id: a, value: 'wave' })
+  assert.throws(() => action('a', 'pose', { id: b, value: 'wave' }))
+  assert.throws(() => host('turn', { id: b }))
+  host('permission', { id: b, key: 'warmup', value: true })
+  host('turn', { id: b })
   assert.throws(() => action('a', 'pose', { id: a, value: 'wave' }))
   host('warmup', { value: 'motion' })
   assert.throws(() => action('a', 'pose', { id: a, value: 'arbitrary text' }))

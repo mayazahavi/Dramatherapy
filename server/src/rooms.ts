@@ -194,6 +194,11 @@ export class Rooms {
       lostAt: null,
       endedAt: null,
     }
+    if (seeded) {
+      // Standalone demo participants can move themselves. Explicit permissions still win.
+      r.direction.data.movement = 'free'
+      r.direction.data.permissions.move = true
+    }
     if (seeded)
       for (const n of ['אור', 'גל', 'טל']) {
         const p = this.make(n, false, true)

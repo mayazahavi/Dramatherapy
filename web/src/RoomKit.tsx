@@ -186,6 +186,9 @@ export function Invite({ r, send, staff = false }: Base & { staff?: boolean }) {
               <a className="dt-link" href={link} target="_blank" rel="noreferrer noopener">
                 {staff ? 'פתיחת חלון למטפלת נוספת' : 'פתיחת חלון משתתף'} <Icon name="expand" />
               </a>
+              {!staff && r.seeded && (
+                <small>זה המסך של המטפלת. כדי לנסות את הצד של הילד, פתחו חלון משתתף, בחרו כינוי וחזרו לכאן לאישור הכניסה דרך ״משתתפים״.</small>
+              )}
               <small>בגרסת הפיתוח הקישור פועל במחשב הזה בלבד.</small>
             </>
           )}

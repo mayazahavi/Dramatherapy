@@ -151,10 +151,11 @@ function cue(r: Snapshot) {
     const what = d.warmup === 'ball' ? 'הכדור' : 'החפץ';
     if (!d.turn) return 'עוד רגע מתחילים';
     if (d.turn !== id) return what + ' אצל ' + getName(r, d.turn);
-    return what + ' אצלך' + (a.pass ? '! למי למסור?' : '');
+    if (!a.pass) return what + ' אצלך. המטפלת בוחרת למי להעביר';
+    return what + ' אצלך! למי למסור? לחצו על דמות במעגל';
   }
   if (d.phase === 'warmup' && d.warmup === 'theatre') {
-    if (d.turn === id) return 'עכשיו תורך להציג';
+    if (d.turn === id) return a.pose ? 'עכשיו תורך להציג. אפשר לבחור תנוחה ב״הכלים שלי״' : 'עכשיו תורך להציג';
     return d.turn ? 'עכשיו התור של ' + getName(r, d.turn) : 'מחכים לבחירת שחקן';
   }
   if (d.phase === 'warmup')
@@ -298,6 +299,9 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     }
   }, [current, focusChair]);
   useEffect(() => pick(''), [d.turn, d.warmup, a.pass]);
+  useEffect(() => {
+    if (recipient && !target) pick('');
+  }, [recipient, target]);
   const hand = d.hands.includes(id);
   function tab(key: Panel, icon: ReactNode, label = titles[key]) {
     return (
@@ -409,7 +413,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                         : labels[d.phase]}
                 </span>
                 <strong role="status" dir="auto">
-                  {note || cue(r)}
+                  {target ? 'למסור ל' + getName(r, target) + '?' : a.passing ? cue(r) : note || cue(r)}
                 </strong>
                 {available.role && (
                   <button
@@ -437,7 +441,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   </button>
                 )}
                 {available.color && <button onClick={() => setPanel('color')}>בחירת צבע</button>}
-                {available.object && <button onClick={() => setPanel('object')}>עיצוב החפץ</button>}
+                {available.object && !target && <button onClick={() => setPanel('object')}>עיצוב החפץ</button>}
                 {target && (
                   <>
                     <button className="primary" onClick={() => send(direct('turn', { id: target }))}>
@@ -479,7 +483,10 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   selfId: id,
                   commit: (who, [x, y]) => void send(direct('position', { id: who, x, y })),
                 }}
-                onChooseRecipient={a.pass ? pick : undefined}
+                onChooseRecipient={a.pass ? (who) => {
+                  setPanel(null);
+                  pick(who);
+                } : undefined}
                 recipientId={target}
                 video={(who) => (media.room ? <VideoFace room={media.room} identity={who} /> : null)}
               />

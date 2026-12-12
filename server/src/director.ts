@@ -88,7 +88,7 @@ const defaults = (primaryId: string): Director => ({
   turn: '',
   warmup: 'ball',
   instruction: '',
-  pass: 'guided',
+  pass: 'free',
   warmupPaused: false,
   poses: {},
   motionFaces: {},
@@ -715,7 +715,7 @@ export class Direction {
       const theatre = d.phase === 'warmup' && d.warmup === 'theatre'
       check(
         (motion && (actor.isHost || permitted(d, actor.id, 'warmup'))) ||
-          (theatre && p.isHost && (actor.isHost || permitted(d, actor.id, 'warmup'))) ||
+          (theatre && (p.isHost || actor.id === d.turn) && (actor.isHost || permitted(d, actor.id, 'warmup'))) ||
           (d.stageOpen && (actor.stage || body(d, actor.id))),
         'תנוחה זמינה בחימום או לדמות על הבמה',
       )

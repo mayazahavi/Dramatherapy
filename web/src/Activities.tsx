@@ -123,7 +123,10 @@ export function WarmupPanel({ r, send }: Base) {
     '';
   async function choose(value: Warmup) {
     if (!(await send(direct('warmup', { value })))) return;
-    if ((value === 'ball' || value === 'object') && id) await send(direct('turn', { id }));
+    if (value === 'ball' || value === 'object') {
+      const first = people.find((p) => !p.simulated) ?? people[0];
+      if (first) await send(direct('turn', { id: first.id }));
+    }
     if (value === 'object') await send(direct('object', { value: 'כוכב' }));
     write('');
     setPick('');
@@ -225,26 +228,33 @@ export function WarmupPanel({ r, send }: Base) {
                 value={id}
                 change={setPick}
               />
-                  {d.turn && <strong>עכשיו אצל {getName(r, d.turn)}</strong>}
-                  <button
-                    className="primary"
-                    disabled={d.warmupPaused}
-                    onClick={async () => {
-                      if (await send(direct('turn', { id }))) setPick('');
-                    }}
-                  >
-                    {d.warmup === 'ball' ? 'מסירת הכדור' : 'העברת החפץ'}
-                  </button>
-                  <label className="dt-label">
-                    סדר העברה
-                    <select
-                      value={d.pass}
-                      onChange={(e) => send(direct('pass', { value: e.target.value }))}
-                    >
-                      <option value="guided">בהנחיית המטפלת</option>
-                      <option value="free">בחירה חופשית</option>
-                    </select>
-                  </label>
+              {d.turn && <strong>עכשיו אצל {getName(r, d.turn)}</strong>}
+              <small>
+                {d.pass === 'guided'
+                  ? 'רק את בוחרת למי להעביר. כדי שהילדים ימסרו בעצמם, בחרי ״בחירה חופשית״.'
+                  : people.some((p) => p.id === d.turn && p.simulated)
+                    ? 'זו דמות להדגמה. העבירי את התור למשתתף שנכנס מהקישור.'
+                    : 'מי שקיבל בוחר למי למסור. אפשר גם להעביר מכאן.'}
+              </small>
+              <button
+                className="primary"
+                disabled={d.warmupPaused}
+                onClick={async () => {
+                  if (await send(direct('turn', { id }))) setPick('');
+                }}
+              >
+                {d.warmup === 'ball' ? 'מסירת הכדור' : 'העברת החפץ'}
+              </button>
+              <label className="dt-label">
+                סדר העברה
+                <select
+                  value={d.pass}
+                  onChange={(e) => send(direct('pass', { value: e.target.value }))}
+                >
+                  <option value="guided">בהנחיית המטפלת</option>
+                  <option value="free">בחירה חופשית</option>
+                </select>
+              </label>
             </>
           )}
           <button onClick={() => send(direct('warmupPaused', { value: !d.warmupPaused }))}>

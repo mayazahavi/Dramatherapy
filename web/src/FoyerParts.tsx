@@ -342,7 +342,7 @@ export function defaults(room?: Snapshot | null): Settings {
           props: false,
           draw: false,
           background: false,
-          warmup: false,
+          warmup: true,
         },
   };
 }
