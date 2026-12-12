@@ -43,7 +43,10 @@ let localTestAccount: { username: string; password_salt: Buffer; password_hash: 
 export async function prepareLocalTestAccount() {
   const password = process.env.STAGE_LOCAL_TEST_PASSWORD;
   const username = name(process.env.STAGE_LOCAL_TEST_EMAIL);
-  if (process.env.DATABASE_URL || process.env.LIVEKIT_URL || !username || !safePassword(password)) return;
+  const loopback = process.env.STAGE_LOOPBACK_MEDIA === "yes" &&
+    process.env.LIVEKIT_URL === "ws://127.0.0.1:7880";
+  if (process.env.DATABASE_URL || process.env.STAGE_SHARED_DB === "yes" ||
+      (process.env.LIVEKIT_URL && !loopback) || !username || !safePassword(password)) return;
   const salt = randomBytes(16);
   localTestAccount = {
     username,

@@ -271,6 +271,11 @@ try {
   await act('chair', { visible: false });
   await close();
   await act('permission', { key: 'background', id, value: false });
+  const sharedPencil = p.getByRole('button', { name: 'עיפרון משותף', exact: true });
+  await sharedPencil.waitFor();
+  await act('permission', { key: 'draw', id, value: false });
+  await sharedPencil.waitFor({ state: 'hidden' });
+  await act('permission', { key: 'draw', id, value: true });
   await click('עיפרון משותף');
   await click('חמרה');
   const sheet = p.getByLabel('ציור ישירות על הבמה');

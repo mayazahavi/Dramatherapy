@@ -310,6 +310,9 @@ function Start({
                         </button>
                       </div>
                       {activating && <small>יש לבחור סיסמה באורך 12 תווים לפחות.</small>}
+                      {!secureDeployment && view === 'login' && s.testEmail && username === s.testEmail && (
+                        <small>סיסמת הבדיקה נמצאת בתיקיית הפרויקט בקובץ <bdi dir="ltr">.local/test-facilitator-password</bdi></small>
+                      )}
                     </>
                   )}
                 </>
@@ -432,7 +435,8 @@ function Start({
             }}
           >
             <Icon name="play" />
-            פתיחת הדגמה
+            <span>פתיחת הדגמה</span>
+            {s.mediaProfile === 'off' && <small aria-hidden="true">ללא שידור</small>}
           </button>
         )}
         {!secureDeployment && (view === 'login' || view === 'cohost') && (

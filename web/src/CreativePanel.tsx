@@ -873,12 +873,30 @@ export function CreativePanel({
   if (!d) return null
   const key = section === 'drawing' ? 'draw' : section
   const allowed = room.isHost || (key !== 'chair' && can(d, room.selfId, key))
+  const access = room.isHost && key !== 'chair' && (
+      <label className="creation-access">
+        <input
+          type="checkbox"
+          checked={!!d.permissions[key]}
+          onChange={(e) => void send(direct('permission', { key, value: e.target.checked }))}
+        />
+        {section === 'props'
+          ? 'לאפשר שימוש באביזרים'
+          : section === 'drawing'
+            ? 'לאפשר ציור למשתתפים'
+            : 'לאפשר החלפת רקע למשתתפים'}
+      </label>
+    )
   return (
     <section
       className={'creative-panel' + (paint && paintingAllowed ? ' is-painting' : '')}
       aria-label={labels[section]}
     >
       {!room.isHost && <h3>{labels[section]}</h3>}
+      {section === 'drawing' && access}
+      {room.isHost && section === 'drawing' && (
+        <small>העיפרון המשותף מופיע רק אצל מי שעל הבמה ויש לו אישור לצייר. אפשר לבדוק גם את ההרשאה האישית.</small>
+      )}
       {!allowed ? (
         <p>הכלי זמין באישור המנחה.</p>
       ) : !d.stageOpen ? (
@@ -904,20 +922,7 @@ export function CreativePanel({
       ) : (
         <DrawEditor room={room} send={send} />
       )}
-      {room.isHost && key !== 'chair' && (
-        <label className="creation-access">
-          <input
-            type="checkbox"
-            checked={!!d.permissions[key]}
-            onChange={(e) => void send(direct('permission', { key, value: e.target.checked }))}
-          />
-          {section === 'props'
-            ? 'לאפשר שימוש באביזרים'
-            : section === 'drawing'
-              ? 'לאפשר ציור למשתתפים'
-              : 'לאפשר החלפת רקע למשתתפים'}
-        </label>
-      )}
+      {section !== 'drawing' && access}
     </section>
   )
 }

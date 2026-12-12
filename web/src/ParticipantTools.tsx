@@ -381,6 +381,9 @@ export function PersonalTools({ r, send }: Pick<Props, 'r' | 'send'>) {
     available.find((t) => t.id === chosen)?.id ?? (available.length === 1 ? available[0].id : undefined);
   return (
     <>
+      {d.stageOpen && a.props && !a.draw && (!tool || tool === 'props') && (
+        <small>{a.body ? 'כדי לצייר צריך אישור מהמטפלת.' : 'אפשר לצייר כשעולים לבמה ומקבלים אישור מהמטפלת.'}</small>
+      )}
       {available.length > 1 && (
         <div className="child-toolgrid">
           {available.map((t) => (

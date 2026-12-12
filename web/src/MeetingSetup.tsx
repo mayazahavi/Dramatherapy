@@ -442,6 +442,11 @@ export function MeetingSetup(props: Props) {
       </ol>
       {preparing ? (
         <>
+          {s.mediaProfile === 'off' && (
+            <p role="status" className="foyer-explainer">
+              אין חיבור ל־LiveKit. אפשר לבדוק את הציוד כאן, אבל במפגש לא יועברו קול ותמונה.
+            </p>
+          )}
           <Preflight
             online={s.online}
             busy={s.busy}

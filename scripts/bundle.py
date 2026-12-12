@@ -18,7 +18,7 @@ sources += [root/'web/src/assets'/name for name in
             ('rubik-he.woff2','rubik-latin.woff2','Rubik-OFL.txt')]
 assert all(p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(root) for p in sources)
 # A shareable archive must never include actual secrets, even if one is pasted in a source file.
-secrets = [(root/'.local'/f).read_bytes().strip() for f in ('staff-key','staff-key-2','shared-staff-key','shared-staff-key-2','media-key','media-secret','postgres-password') if (root/'.local'/f).is_file()]
+secrets = [(root/'.local'/f).read_bytes().strip() for f in ('staff-key','staff-key-2','shared-staff-key','shared-staff-key-2','media-key','media-secret','postgres-password','test-facilitator-password') if (root/'.local'/f).is_file()]
 cloud = root/'.local/livekit-cloud.json'
 if cloud.is_file():
     import json

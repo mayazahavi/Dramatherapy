@@ -23,6 +23,21 @@ if (
   process.exit(r.status ?? 1);
 }
 const env = { ...process.env };
+const mediaEnv = process.argv.includes("--media-env");
+if (mediaEnv) {
+  if (env.DATABASE_URL || process.argv.includes("--cloud") || process.argv.includes("--shared-db")) {
+    console.error("dev:env is for media with local accounts only. Use a separate shell without DATABASE_URL.");
+    process.exit(1);
+  }
+  const { readFileSync } = await import("node:fs");
+  const { mediaSettings } = await import("./media-env.mjs");
+  try {
+    Object.assign(env, mediaSettings(readFileSync(root + ".env", "utf8")));
+  } catch {
+    console.error("Check .env in the project root. Set LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET as in .env.example.");
+    process.exit(1);
+  }
+}
 const portOption = process.argv.find((arg) => arg.startsWith('--port='));
 const webPort = portOption ? Number(portOption.slice('--port='.length)) : 4310;
 if (!Number.isInteger(webPort) || webPort < 1024 || webPort > 65534) {
@@ -109,7 +124,7 @@ try {
   const pgBin =
     env.STAGE_POSTGRES_BIN ||
     (existsSync(embedded + "/initdb") ? embedded : null);
-  if (pgBin && !env.DATABASE_URL) {
+  if (!mediaEnv && pgBin && !env.DATABASE_URL) {
     await ensureFree(55432);
     const pwd = privateValue("postgres-password", 32),
       data = local + "pgdata";
@@ -152,9 +167,9 @@ try {
     throw Error(
       "Incomplete LiveKit configuration. Set all three variables or unset all three.",
     );
-  const lk =
-    env.STAGE_LIVEKIT_BIN ||
-    (existsSync(local + "livekit-server") ? local + "livekit-server" : null);
+  const bundled = local + (process.platform === "win32" ? "livekit-server.exe" : "livekit-server");
+  const lk = env.STAGE_LIVEKIT_BIN || (existsSync(bundled) ? bundled : null);
+  delete env.STAGE_LOOPBACK_MEDIA;
   if (lk && !env.LIVEKIT_URL) {
     await ensureFree(7880);
     env.LIVEKIT_URL = "ws://127.0.0.1:7880";
@@ -187,8 +202,9 @@ try {
     );
     start(lk, ["--config", conf]);
     await waitFor(7880);
+    env.STAGE_LOOPBACK_MEDIA = "yes";
   }
-  if (!env.DATABASE_URL && !env.LIVEKIT_URL && !process.argv.includes('--cloud')) {
+  if (!env.DATABASE_URL && (!env.LIVEKIT_URL || env.STAGE_LOOPBACK_MEDIA === "yes") && !process.argv.includes('--cloud')) {
     env.STAGE_LOCAL_TEST_EMAIL ??= 'therapist@example.test';
     env.STAGE_LOCAL_TEST_PASSWORD = privateValue('test-facilitator-password', 18);
   }
