@@ -403,6 +403,8 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 <p>
                   {!s.online
                     ? 'מנסים לחדש את החיבור.'
+                    : host && me?.mediaLost
+                      ? 'החיבור לשמע ולווידאו אבד. בדקו את הרשת ואת הגדרות LiveKit בשרת ונסו להתחבר שוב.'
                     : host
                       ? 'השיחה נעצרה. אפשר להמשיך כשכולם מוכנים.'
                       : 'ממתינים לחזרת המטפלת.'}

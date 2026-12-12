@@ -193,6 +193,13 @@ try {
   await click('ידיים למעלה');
   await p.locator('[data-pose=handsUp]').first().waitFor();
   assert.equal(await p.locator('.actor-body').count(), state.people.length);
+  await click('שמחה');
+  const expression = p.locator('.studio-person[data-self] .studio-motion-face');
+  await expression.waitFor();
+  assert.ok(await expression.evaluate((node) => {
+    const face = node.parentElement.querySelector('.face');
+    return Number(getComputedStyle(node).zIndex) > Number(getComputedStyle(face).zIndex);
+  }));
   await shot(10);
   await close();
   const launch = (lead, second) =>

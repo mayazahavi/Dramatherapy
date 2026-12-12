@@ -1095,8 +1095,16 @@ export class Direction {
     const stageOrder = () =>
       [...d.cast].sort((a, b) => (a.slot ?? Number.MAX_SAFE_INTEGER) - (b.slot ?? Number.MAX_SAFE_INTEGER))
     const transferPlaces = (before: Role[], after: Role[]) => {
+      // Snapshot by role slot before assigning any of the new occupants.
+      const bodies = before.map(({ id }) => ({ size: child(r, id, true).size, pose: d.poses[id] }))
       const saved = before.map((actor) => d.positions[actor.id])
       after.forEach((actor, i) => {
+        const body = bodies[i]
+        if (body) {
+          child(r, actor.id, true).size = body.size
+          if (body.pose) d.poses[actor.id] = body.pose
+          else delete d.poses[actor.id]
+        }
         if (saved[i]) d.positions[actor.id] = saved[i]
         else delete d.positions[actor.id]
       })

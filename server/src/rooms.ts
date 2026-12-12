@@ -605,6 +605,7 @@ export class Rooms {
       if (op === 'approveSwap') {
         const [a, b] = staged()
         ;[a.role, b.role] = [b.role, a.role]
+        ;[a.size, b.size] = [b.size, a.size]
       }
       r.swap = null
       return

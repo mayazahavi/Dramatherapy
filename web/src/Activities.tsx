@@ -304,6 +304,7 @@ export function Space({ r, send, go, layout }: Panels) {
           onChange={(e) => send(direct('permission', { key: 'move', value: e.target.checked }))}
         />
       </label>
+      <p>אפשר לגרור דמות על הבמה בעכבר או במגע. כשהעיפרון פעיל, מסיימים לצייר לפני הגרירה.</p>
       {id && (
         <>
           <Pick title="מיקום משתתף" people={kids} value={id} change={set} />

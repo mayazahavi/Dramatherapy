@@ -309,7 +309,7 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
       )}
       {!!editable.length && (
         <>
-          <p>אפשר לגרור אביזר למקום חדש או לבחור בו לעריכה.</p>
+          <p>גוררים את האביזר על הבמה בעכבר או במגע. לעריכה בוחרים אותו ברשימה.</p>
           {editable.map((prop) => (
             <div className="creation-row" key={prop.id}>
               <button

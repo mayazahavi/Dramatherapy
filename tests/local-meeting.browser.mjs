@@ -23,7 +23,11 @@ try {
   await click(host, 'כניסת מטפלות');
   assert.equal(new URL(host.url()).origin, base);
   let password;
-  if (process.argv.includes('--local-env')) {
+  if (process.argv.includes('--key')) {
+    await host.getByText('כלי פיתוח', { exact: true }).click();
+    await click(host, 'כניסה עם מפתח');
+    await host.getByLabel('מפתח מנחה מקומי').fill(readFileSync(local + 'staff-key', 'utf8').trim());
+  } else if (process.argv.includes('--local-env')) {
     await host.getByText('כלי פיתוח', { exact: true }).click();
     await click(host, 'הפעלת חשבון מנחה');
     const user = randomBytes(8).toString('hex') + '@example.test';
@@ -38,7 +42,7 @@ try {
     await host.getByText('.local/test-facilitator-password', { exact: true }).waitFor();
     password = readFileSync(local + 'test-facilitator-password', 'utf8').trim();
   }
-  await host.getByLabel('סיסמה', { exact: true }).fill(password);
+  if (password) await host.getByLabel('סיסמה', { exact: true }).fill(password);
   await click(host, 'התחברות');
   await host.getByRole('button', { name: /יצירת מפגש טיפולי חדש/ }).click();
   await host.getByLabel('כינוי').fill('מנחה לבדיקה');
@@ -54,20 +58,28 @@ try {
   await click(host, 'אישור כניסה');
   await guest.getByRole('heading', { name: 'הכניסה אושרה' }).waitFor();
   await click(host, 'התחלת המפגש');
-  for (const p of [host, guest]) {
-    await click(p, 'הפעלת מצלמה');
-    await click(p, 'הפעלת מיקרופון');
-  }
-  for (const p of [host, guest]) {
-    await p.waitForFunction(() => ['video', 'audio'].every((kind) =>
-      [...document.querySelectorAll(kind)].some((el) =>
-        !el.style.transform && !el.paused && el.currentTime > 0 && el.srcObject?.active &&
-        (kind === 'audio' || el.videoWidth > 0))));
-  }
+  const verifyCall = async () => {
+    for (const p of [host, guest]) {
+      await click(p, 'הפעלת מצלמה');
+      await click(p, 'הפעלת מיקרופון');
+    }
+    for (const p of [host, guest]) {
+      await p.waitForFunction(() => ['video', 'audio'].every((kind) =>
+        [...document.querySelectorAll(kind)].some((el) =>
+          !el.style.transform && !el.paused && el.currentTime > 0 && el.srcObject?.active &&
+          (kind === 'audio' || el.videoWidth > 0))));
+    }
+  };
+  await verifyCall();
+  await click(host, 'השהיה');
+  await host.getByRole('heading', { name: 'המפגש מושהה' }).waitFor();
+  for (const p of [host, guest]) await p.locator('video, audio').first().waitFor({ state: 'detached' });
+  await click(host, 'המשך המפגש');
+  await verifyCall();
   await click(host, 'סיום המפגש');
   await click(host, 'סיום לכולם');
   await guest.getByRole('heading', { name: 'המפגש הסתיים' }).waitFor();
-  console.log('PASS local password, meeting setup, admission, two-way synthetic audio/video and end');
+  console.log('PASS meeting setup, admission, two-way synthetic audio/video before and after pause, end');
 } finally {
   await browser.close();
 }

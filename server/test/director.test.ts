@@ -207,12 +207,17 @@ test('approved swaps exchange stage places, leaving identity and consent with ea
   assert.equal(d().lead, a)
   assert.equal(d().props[0].target, a)
   assert.equal(d().overrides[a].move, false)
-  assert.equal(view().people.find((q) => q.id === a)?.size, 1.25)
+  const sizeOf = (id: string) => view().people.find((q) => q.id === id)?.size
+  assert.equal(sizeOf(a), 1)
+  assert.equal(sizeOf(b), 1.25)
   host('swap', { from: b, to: c })
   accept('carol')
   assert.deepEqual(slots(), [1, 2, 0])
+  assert.equal(sizeOf(c), 1.25)
   assert.deepEqual(d().positions, { [c]: [24, 37], [b]: [82, 42] })
   host('restoreRoles')
+  assert.equal(sizeOf(a), 1.25)
+  assert.equal(sizeOf(c), 1)
   assert.deepEqual(d().positions, before)
   assert.deepEqual(d().cast, d().originalCast)
   for (let i = 0; i < 2; i++) {

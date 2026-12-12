@@ -361,6 +361,13 @@ try {
   await p.getByLabel('יעד האביזר').selectOption('1')
   await btn('הצמדה לגוף').click()
   await p.locator('.attached-prop').waitFor()
+  const crownBox = await p.locator('.attached-prop').boundingBox()
+  const cx = crownBox.x + crownBox.width / 2, cy = crownBox.y + crownBox.height / 2
+  await p.mouse.move(cx, cy)
+  await p.mouse.down()
+  await p.mouse.move(cx + 12, cy + 10, { steps: 4 })
+  await p.mouse.up()
+  await p.waitForFunction(() => window.ops.some(c => c.action === 'editProp' && c.x !== undefined))
   await set({}, 'drawing')
   const pad = p.getByLabel('משטח יצירה'),
     box = await pad.boundingBox()
