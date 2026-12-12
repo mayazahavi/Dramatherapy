@@ -36,8 +36,7 @@ function Dashboard({ session: s, go, cancel }: Props) {
   return (
     <section className="foyer-dashboard">
       <div className="foyer-dashboard-title">
-        <h1>שלום, ברוכה הבאה</h1>
-        <p>מה תרצי לעשות היום?</p>
+        <h1>המפגשים שלי</h1>
       </div>
       {!room && (
         <button className="foyer-create" onClick={() => go('details')}>
@@ -51,7 +50,7 @@ function Dashboard({ session: s, go, cancel }: Props) {
       <div className="foyer-sheet foyer-list">
         <h2>
           <SymbolIcon name="calendar" />
-          המפגשים שלך
+          {room ? 'המפגש הבא' : 'מפגשים קרובים'}
         </h2>
         {room ? (
           <>
@@ -88,7 +87,7 @@ function Dashboard({ session: s, go, cancel }: Props) {
         ) : (
           <div className="foyer-empty">
             <SymbolIcon name="calendar" />
-            <p>אין כרגע מפגשים שממתינים להתחלה.</p>
+            <p>עדיין אין מפגשים מתוכננים.</p>
           </div>
         )}
       </div>
@@ -346,9 +345,9 @@ function Invitations({
       <div className="foyer-check">
         <SymbolIcon name="check" />
       </div>
-      <h2>המפגש נוצר בהצלחה!</h2>
+      <h2>ההזמנה מוכנה</h2>
       <p>
-        קישור הצטרפות למשתתפים במפגש <bdi>{meetingName(room)}</bdi>
+        קישור למשתתפים במפגש <bdi>{meetingName(room)}</bdi>
       </p>
       <InvitationActions room={room} />
       <div className="foyer-pair foyer-edit">

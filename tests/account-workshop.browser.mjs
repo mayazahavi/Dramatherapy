@@ -316,7 +316,7 @@ async function run() {
     await click(host, 'כניסת מטפלות');
     await credentials(host, people[0]);
     await click(host, 'התחברות');
-    await host.getByRole('heading', { name: 'שלום, ברוכה הבאה' }).waitFor();
+    await host.getByRole('heading', { name: 'המפגשים שלי' }).waitFor();
     assert.equal(await host.evaluate(() => sessionStorage.getItem('stage.room.v1') === null), true);
     await click(host, 'התנתקות');
     assert.deepEqual(failures, []);

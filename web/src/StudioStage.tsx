@@ -576,7 +576,7 @@ export function Stage(props: StageProps) {
     warmup === 'motion'
       ? 'מסתכלים על התנועה ומחקים אותה'
       : warmup === 'theatre'
-        ? 'מקשיבים להנחיה ומציגים יחד'
+        ? 'מחכים לבחירת שחקן'
         : '';
   const question = pressure
     ? d?.warmupPaused
@@ -638,9 +638,9 @@ export function Stage(props: StageProps) {
         )}
       </div>
       <div className="studio-field" style={{ top: offset, height: H }}>
-        {!open && !drawing && !middle && !s?.strokes.length && !handoff && !question && !s?.enabled && (
+        {center && !open && !drawing && !middle && !s?.strokes.length && !handoff && !question && !s?.enabled && (
           <div className="circle-mid" style={{ top: H * 0.5 }}>
-            {center || <CenterPrompt title="מרכז המעגל" subtitle="מרחב לשיחה, לשיתוף ולפעילות" />}
+            {center}
           </div>
         )}
         {question && !drawing && (

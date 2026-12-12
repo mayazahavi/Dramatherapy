@@ -2,7 +2,7 @@
   height: 100dvh;
   display: grid;
   grid-template-rows: var(--room-header-height) minmax(0, 1fr);
-  background: linear-gradient(155deg, #734584, #c7a6d4 54%, #8e629f);
+  background: #e7dfec;
   color: #382044;
   overflow: hidden;
   font:
@@ -12,9 +12,8 @@
   --violet: #7436a1;
   --edge: #c6a5d260;
   --room-header-height: clamp(58px, 8vh, 76px);
-  --room-bar: radial-gradient(ellipse at 25% -10%, #834e99, transparent 60%),
-    linear-gradient(100deg, #3d1854, #572970 40%, #321743);
-  --room-dock: linear-gradient(170deg, #492258f7, #2d123ef7);
+  --room-bar: #34243f;
+  --room-dock: #34243ff7;
   --room-wordmark: clamp(17px, 1.35vw, 24px);
 }
 .dt-workspace .icon {
@@ -53,16 +52,18 @@
   color: white;
   min-height: 0;
   padding: 8px 14px;
-  border: 1px solid #e5bcff50;
-  border-radius: 40px;
-  background: linear-gradient(165deg, #28103655, #2f153b99);
-  box-shadow:
-    inset 0 1px 3px #16091e4d,
-    0 1px 2px #e4b1ff24;
+  border: 1px solid #ffffff36;
+  border-radius: 10px;
+  background: #ffffff0d;
+  box-shadow: none;
   font-size: 0.91em;
   font-weight: 400;
   white-space: nowrap;
   position: relative;
+}
+.dt-top > span {
+  background: transparent;
+  border-color: transparent;
 }
 .dt-top > span,
 .dt-top button {
@@ -171,12 +172,10 @@
   scrollbar-width: thin;
   scrollbar-color: #b692c5 transparent;
   margin: 10px 10px 10px 0;
-  background: linear-gradient(120deg, #f9f0fffa, #f3e4f9 40%, #f8edff);
-  border-radius: 24px;
-  border: 1px solid #fffc;
-  box-shadow:
-    0 4px 22px #3e1b5033,
-    inset 0 0 26px #fff9;
+  background: #fffdff;
+  border-radius: 15px;
+  border: 1px solid #d8cfde;
+  box-shadow: 0 2px 7px #3e1b5014;
   z-index: 6;
   font-size: clamp(15px, 1.15vw, 18px);
 }
@@ -229,11 +228,9 @@
 .dt-menu summary {
   font-weight: 550;
   min-height: 41px;
-  box-shadow:
-    0 2px 4px #6321780e,
-    inset 0 1px 0 #fffc;
-  background: linear-gradient(180deg, #ffffff70, #e9d4f28a);
-  border: 1px solid #d7bde74f;
+  box-shadow: none;
+  background: #f2eef5;
+  border: 1px solid transparent;
   margin: 4px 0;
 }
 .dt-mainlink > .icon:last-child,
@@ -268,12 +265,10 @@
 .dt-menu button.dt-phase[aria-current],
 .dt-menu button.dt-current,
 .dt-menu .dt-toolbox button[aria-pressed='true'] {
-  background: linear-gradient(105deg, #b575d4, #8949b2 53%, #7838a9);
-  border-color: #9d5cc2;
+  background: #674375;
+  border-color: #674375;
   color: white;
-  box-shadow:
-    inset 0 1px 2px #fff4,
-    0 3px 6px #4e256328;
+  box-shadow: none;
 }
 .dt-menu button.dt-phase[aria-current] > .icon,
 .dt-menu button[aria-pressed='true'] > .icon {
@@ -332,7 +327,7 @@
   z-index: 2;
   gap: 12px;
   padding: 8px 17px;
-  background: linear-gradient(175deg, #5c3069de, #38154edb);
+  background: #392543ed;
   border: 1px solid #fce1ff80;
   backdrop-filter: blur(12px);
   box-shadow: 0 3px 12px #2a103430;
@@ -363,11 +358,9 @@
 }
 .dt-control-bar {
   background: var(--room-dock);
-  border: 1px solid #d1a0ec91;
-  box-shadow:
-    0 4px 18px #3011334a,
-    inset 0 2px 5px #a163c137;
-  border-radius: 60px;
+  border: 1px solid #ffffff45;
+  box-shadow: 0 3px 12px #30113338;
+  border-radius: 16px;
   color: white;
   backdrop-filter: blur(12px);
 }
@@ -403,11 +396,9 @@
   border-color: transparent;
 }
 .dt-dock button.dt-stop {
-  background: linear-gradient(#f45978, #ba244c);
-  border-color: #ff85a8;
-  box-shadow:
-    inset 0 1px 3px #fff4,
-    0 3px 8px #1b091b5c;
+  background: #a32749;
+  border-color: #f49eb4;
+  box-shadow: none;
   padding-inline: 19px;
   font-weight: 500;
 }

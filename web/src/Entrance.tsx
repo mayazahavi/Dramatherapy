@@ -163,33 +163,35 @@ function Start({
     <main className={'foyer-start foyer-portal ' + (view === 'home' ? 'foyer-home' : 'foyer-entry')}>
       {view === 'home' ? (
         <>
-          <div className="foyer-language" lang="he">
-            <span>עברית</span>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <ellipse cx="12" cy="12" rx="4" ry="9" />
-              <path d="M3 12h18" />
-            </svg>
-          </div>
           <div className="foyer-welcome">
             <DramaLogo />
-            <h1>מרחב משותף ליצירה, משחק וביטוי</h1>
-            <p>מערכת למפגשי טיפול בדרמה מרחוק</p>
+            <h1>פסיכודרמה מרחוק</h1>
             <div className="foyer-branches">
-              <button className="foyer-primary" onClick={() => navigate('login')}>
+              <button
+                className="foyer-primary"
+                aria-labelledby="staff-entry"
+                aria-describedby="staff-action"
+                onClick={() => navigate('login')}
+              >
                 <SymbolIcon name="user" />
-                כניסת מטפלות
+                <span>
+                  <span id="staff-entry">כניסת מטפלות</span>
+                  <small id="staff-action">פתיחת חדר והזמנת הקבוצה</small>
+                </span>
                 <Icon name="left" />
               </button>
-              <button className="foyer-secondary" onClick={() => navigate('invite')}>
+              <button
+                className="foyer-secondary"
+                aria-labelledby="guest-entry"
+                aria-describedby="guest-action"
+                onClick={() => navigate('invite')}
+              >
                 <Icon name="people" />
-                הצטרפות למפגש
+                <span>
+                  <span id="guest-entry">הצטרפות למפגש</span>
+                  <small id="guest-action">יש לי קישור מהמטפלת</small>
+                </span>
+                <Icon name="left" />
               </button>
             </div>
           </div>
@@ -209,10 +211,10 @@ function Start({
                 : activating
                   ? 'להפעלה נדרש קוד אישי מצוות הפיתוח'
                   : host
-                    ? 'נדרש חשבון נפרד מהמטפלת שפתחה את החדר'
+                    ? 'היכנסי עם החשבון שלך כדי להצטרף למטפלת שכבר בחדר'
                     : useKey
                       ? 'לצוות הפיתוח בלבד'
-                      : 'גישה למרחב הניהול ולמפגשים הטיפוליים'}
+                      : 'היכנסי עם כתובת המייל והסיסמה שלך'}
             </p>
             <form className="foyer-form" onSubmit={submit} aria-busy={s.busy}>
               {created && <p role="status">החשבון הופעל. אפשר להתחבר.</p>}
@@ -336,8 +338,7 @@ function Start({
               <Popup title="שחזור סיסמה" close={clear}>
                 {!s.localRecovery ? (
                   <p>
-                    בחשבון צוות יש לפנות למנהל המערכת לאימות הזהות. שחזור עצמי עדיין אינו זמין בסביבה
-                    הזו. אין לשלוח סיסמה או קוד בקבוצה.
+                    לשחזור הסיסמה פני למנהל המערכת. אל תשלחי סיסמה או קוד בקבוצה.
                   </p>
                 ) : (
                   <>
@@ -596,16 +597,20 @@ export function Entrance({ session: s }: { session: Session }) {
           )}
           {popup === 'demo' ? (
             <>
-              <p>לבדיקת שיחה, הזמיני משתתף לחלון נוסף. כל משתתף מפעיל מצלמה ומיקרופון בחלון שלו.</p>
-              {s.error && <p role="alert">{s.error}</p>}
-              <div className="foyer-actions">
-                <button className="foyer-primary" disabled={!s.online || s.busy} onClick={() => void beginDemo(true)}>
+              <div className="foyer-demo-options">
+                <button className="foyer-primary" aria-describedby="call-hint" disabled={!s.online || s.busy} onClick={() => void beginDemo(true)}>
                   הדגמה עם שמע ווידאו
                 </button>
-                <button className="foyer-quiet" disabled={!s.online || s.busy} onClick={() => void beginDemo(false)}>
+                <p id="call-hint">
+                  {s.mediaProfile === 'cloud' ? 'השיחה עוברת דרך LiveKit Cloud. ' : 'השיחה עוברת דרך שרת מקומי. '}
+                  פותחים חלון נוסף למשתתף. בכל חלון בוחרים אם להפעיל מצלמה ומיקרופון.
+                </p>
+                <button className="foyer-secondary" aria-describedby="quiet-hint" disabled={!s.online || s.busy} onClick={() => void beginDemo(false)}>
                   הדגמה שקטה
                 </button>
+                <p id="quiet-hint">לשיתוף מסך בזום. רק אצלך רואים את המצלמה. אין שידור קול או וידאו בין החלונות.</p>
               </div>
+              {s.error && <p role="alert">{s.error}</p>}
             </>
           ) : popup === 'help' ? (
             <>

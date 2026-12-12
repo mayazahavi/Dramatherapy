@@ -116,7 +116,7 @@
   z-index: 3;
   padding: 9px 16px;
   justify-content: space-between;
-  background: linear-gradient(105deg, #f9f0ff, #f3e4f9);
+  background: #f5f0f7;
   border-bottom: 1px solid #dfc9e9;
 }
 .child-heading h2 {
@@ -240,7 +240,7 @@
   color: white;
 }
 .child-room .child-dock .child-exit {
-  background: linear-gradient(#b63259, #921b3b);
+  background: #a32749;
   border-color: #ff85a8;
   color: #fff;
 }

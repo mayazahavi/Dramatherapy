@@ -33,12 +33,10 @@
 .child-paper {
   width: 100%;
   margin-block-start: clamp(20px, 3.5vh, 35px);
-  background: linear-gradient(145deg, #fff8f5f5, #f6e6f4f5);
-  box-shadow:
-    0 15px 65px #2b113446,
-    inset 0 1px #fff;
+  background: #fffbf8;
+  box-shadow: 0 10px 30px #2b11342b;
   border: 1px solid #fff9;
-  border-radius: 32px;
+  border-radius: 20px;
   color: #3a234e;
   padding: clamp(22px, 2.4vw, 35px);
 }

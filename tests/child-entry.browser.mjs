@@ -143,7 +143,7 @@ try {
   await click('קישור אחר');
   await p.getByLabel('קישור ההזמנה מהמנחה').fill(link);
   await click('המשך לבחירת כינוי');
-  await heading('איזה כיף שהגעת!');
+  await heading('מצטרפים למפגש');
   await capture('join');
   await click('עזרה');
   await p.getByRole('dialog').waitFor();

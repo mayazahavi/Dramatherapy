@@ -24,7 +24,7 @@ try {
     step = 'authenticate unactivated invitation';
     await field.fill(readFileSync(local + name, 'utf8').trim());
     await click('התחברות');
-    await page.getByRole('heading', { name: 'שלום, ברוכה הבאה' }).waitFor();
+    await page.getByRole('heading', { name: 'המפגשים שלי' }).waitFor();
     await click('התנתקות');
     await page.getByRole('button', { name: 'כניסת מטפלות', exact: true }).waitFor();
   }

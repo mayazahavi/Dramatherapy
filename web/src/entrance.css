@@ -94,7 +94,7 @@
   pointer-events: none;
 }
 .foyer-portal::before {
-  background: linear-gradient(0deg, #23143392 0%, transparent 16%, transparent 90%, #30163b32);
+  background: linear-gradient(0deg, #241631be, #29182e24 21%, #29182e16 82%, #29182e44);
 }
 .foyer-welcome,
 .foyer-entry-content {
@@ -155,43 +155,66 @@
 .foyer-start .foyer-create {
   color: #fff;
   border-color: #ffffff80;
-  background: linear-gradient(166deg, #c96ea6 -20%, #854090 37%, #512468 93%);
-  box-shadow:
-    inset 0 1px 2px #ffffff5c,
-    0 4px 12px #4d235029;
+  background: #64366e;
+  border-radius: 12px;
+  box-shadow: 0 2px 5px #27152c1a;
 }
 :is(.foyer-start, .foyer-popup) .foyer-primary:not(:disabled):hover,
 .foyer-start .foyer-create:not(:disabled):hover {
-  background: linear-gradient(160deg, #ad5392, #56236f 72%);
+  background: #4c295c;
   border-color: #fff9;
 }
-.foyer-branches :is(button.foyer-primary, button.foyer-secondary) {
-  font-size: clamp(18px, 1.7vw, 32px);
-  min-height: clamp(67px, 6vw, 105px);
-  gap: 15px;
-  padding-inline: 18px;
-  box-shadow:
-    inset 0 1px 3px #ffffff97,
-    0 0 27px #ffc9eb4a,
-    0 8px 26px #25133442;
+.foyer-home .foyer-welcome h1 {
+  font-size: clamp(22px, 2vw, 34px);
+  font-weight: 400;
+  color: #fff2e1;
 }
-.foyer-branches button.foyer-secondary {
-  background: linear-gradient(155deg, #fff5eb, #e4ccea);
-  border: 2px solid #ffe7e0;
-  outline: 1px solid #bd8ca3;
-  color: #432d52;
+.foyer-branches :is(button.foyer-primary, button.foyer-secondary) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: clamp(8px, 1vw, 16px);
+  min-height: clamp(74px, 6vw, 102px);
+  padding: 13px clamp(14px, 1.55vw, 26px);
+  border-radius: 15px;
+  text-align: start;
+  font-size: clamp(19px, 1.6vw, 27px);
+  line-height: 1.3;
+  box-shadow: 0 4px 15px #2116292e;
 }
 .foyer-branches button.foyer-primary {
-  background: linear-gradient(153deg, #cb709c, #8d4587 45%, #5c326f);
-  border: 2px solid #e8a7ce8c;
+  background: #4c3057;
+  border-color: #dac2df;
 }
-.foyer-branches .icon,
-.foyer-branches .foyer-icon {
-  height: 1.4em;
-  width: 1.4em;
+.foyer-branches button.foyer-primary:not(:disabled):hover {
+  background: #654271;
 }
-.foyer-branches .foyer-primary .icon {
-  width: 1em;
+.foyer-branches button.foyer-secondary {
+  color: #38233e;
+  background: #fff6e9;
+  border-color: #fff6e9;
+}
+.foyer-branches button.foyer-secondary:not(:disabled):hover {
+  background: #ffe6c5;
+  color: #38233e;
+}
+.foyer-branches small {
+  display: block;
+  color: inherit;
+  margin-block-start: 3px;
+  font-size: clamp(14px, 1.1vw, 18px);
+  font-weight: 400;
+}
+.foyer-branches :is(.icon, .foyer-icon):first-child {
+  width: 1.38em;
+  height: 1.38em;
+}
+.foyer-branches .icon:last-child {
+  width: 0.88em;
+}
+@media (max-height: 475px) {
+  .foyer-branches small {
+    display: none;
+  }
 }
 .foyer-footer {
   position: absolute;
@@ -208,8 +231,7 @@
 .foyer-footer button,
 .foyer-footer summary,
 .foyer-start .foyer-back,
-.foyer-start .foyer-account,
-.foyer-language {
+.foyer-start .foyer-account {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -240,7 +262,6 @@
   background: #2613368c;
   border-color: #fff8;
 }
-.foyer-language,
 .foyer-start .foyer-back,
 .foyer-start .foyer-account {
   position: absolute;
@@ -251,13 +272,6 @@
   border: 1px solid #ffecf250;
   padding-inline: 16px;
   font-size: 15px;
-}
-.foyer-language {
-  direction: ltr;
-}
-.foyer-language svg {
-  width: 19px;
-  height: 19px;
 }
 .foyer-entry-content {
   width: min(100%, 560px);
@@ -278,8 +292,8 @@
   display: grid;
   gap: 17px;
   padding: clamp(24px, 2.6vw, 48px);
-  border-radius: 36px;
-  background: linear-gradient(150deg, #fff0f5ba, #ffdfecd9);
+  border-radius: 20px;
+  background: #fffaf7;
   color: var(--foyer-ink);
   border: 1px solid #fff9;
   box-shadow: 0 10px 50px #3415352d;
@@ -363,7 +377,7 @@
   background: #311d42;
 }
 .foyer-sidebar {
-  background: linear-gradient(160deg, #49275c, #301d40 75%);
+  background: #35243f;
   color: #fff;
   min-height: 100svh;
   padding: 30px 17px;
@@ -393,7 +407,7 @@
   border-color: #fff2;
 }
 .foyer-sidebar nav button[aria-current='page'] {
-  background: linear-gradient(115deg, #e3b8ec, #f5dbf0);
+  background: #f3e9f6;
   color: #412352;
   font-weight: 600;
 }
@@ -434,12 +448,12 @@
   justify-content: space-between;
   min-height: 90px;
   width: min(78%, 600px);
-  border-radius: 999px;
+  border-radius: 15px;
   padding: 13px 34px;
   font-size: clamp(19px, 1.66vw, 30px);
   font-weight: 570;
-  background: linear-gradient(155deg, #cb6f9e, #8b4285 48%, #562e72);
-  border: 2px solid #fff6;
+  background: #54315f;
+  border: 1px solid #edd2ed;
 }
 .foyer-create small {
   display: block;
@@ -467,7 +481,7 @@
     inset 0 1px 1px #fff9;
   border-radius: 26px;
   padding: clamp(19px, 2vw, 35px);
-  background: linear-gradient(156deg, #fffaffeb, #f8edfee8);
+  background: #fffaf9fa;
   backdrop-filter: blur(17px);
   width: 100%;
   min-width: 0;
@@ -867,6 +881,19 @@
   padding: 27px;
   box-shadow: 0 17px 67px #230c3b4f;
 }
+.foyer-demo-options {
+  display: grid;
+  margin-top: 20px;
+  gap: 8px;
+}
+.foyer-popup .foyer-demo-options p {
+  margin: 0;
+  line-height: 1.5;
+  font-size: 1rem;
+}
+.foyer-demo-options button + p + button {
+  margin-top: 12px;
+}
 .foyer-popup::backdrop {
   background: #241330a6;
   backdrop-filter: blur(4px);
@@ -1124,7 +1151,6 @@
     inset-inline-start: -10px;
     margin-inline-end: 5px;
   }
-  .foyer-language,
   .foyer-start .foyer-back,
   .foyer-start .foyer-account {
     top: 16px;
@@ -1255,15 +1281,13 @@
 
 /* Keep the portal's content inside the lit area of the stage. */
 .foyer-home .foyer-welcome {
-  padding-bottom: 12vh;
+  padding-bottom: 7vh;
 }
 .foyer-entry-content > h1,
 .foyer-dashboard-title > h1,
 .foyer-check {
   position: relative;
 }
-.foyer-entry-content > h1::before,
-.foyer-dashboard-title > h1::before,
 .foyer-check::before,
 .foyer-check::after {
   content: '';
@@ -1280,7 +1304,6 @@
   inset-inline-start: -41px;
   transform: rotate(12deg);
 }
-.foyer-dashboard-title > h1::before,
 .foyer-check::after {
   inset-inline-start: auto;
   inset-inline-end: -41px;
@@ -1297,16 +1320,10 @@
   padding-inline: 1px;
   font-weight: 500;
 }
-.foyer-entry-content .foyer-form {
-  background: linear-gradient(160deg, #f5ebf4ac, #ffe4edeb);
-  box-shadow:
-    inset 0 1px 0 #fff9,
-    0 18px 62px #36103038;
-}
 .foyer-form .foyer-field {
-  box-shadow:
-    0 0 0 3px #fff4,
-    inset 0 1px 4px #56255e12;
+  background: white;
+  box-shadow: none;
+  border-radius: 10px;
 }
 .foyer-start .foyer-account bdi {
   max-width: min(30vw, 220px);

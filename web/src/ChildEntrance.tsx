@@ -130,7 +130,7 @@ function Join({ s, roomId }: { s: Session; roomId: string }) {
     return (
       <Status
         title="מנסים להתחבר מחדש"
-        message="כדאי לבדוק את החיבור לאינטרנט. אפשר לנסות שוב כאן."
+        message="כדאי לבדוק את החיבור לאינטרנט ולנסות שוב."
         wait
       >
         <button className="foyer-primary" onClick={check}>
@@ -189,7 +189,7 @@ function Join({ s, roomId }: { s: Session; roomId: string }) {
     return (
       <Portal
         title="מתכוננים למפגש"
-        caption="כדאי לבדוק שרואים ושומעים אותך"
+        caption="אפשר לבדוק את המצלמה ואת המיקרופון"
         equipment
         help="לבדיקת התמונה או הקול לוחצים על המצלמה או המיקרופון. אם הדפדפן מבקש אישור, אפשר לאשר או להמשיך בלי הבדיקה. אף אחד בחדר לא רואה או שומע אותך עכשיו."
       >
@@ -214,8 +214,7 @@ function Join({ s, roomId }: { s: Session; roomId: string }) {
     );
   return (
     <Portal
-      title="איזה כיף שהגעת!"
-      caption="הצטרפות למפגש הטיפולי שלך"
+      title="מצטרפים למפגש"
       back={s.home}
       help="כותבים שם או כינוי שהמטפלת מכירה. בהמשך אפשר לבדוק מצלמה ומיקרופון, ואז לשלוח למטפלת בקשת כניסה."
     >
@@ -242,7 +241,7 @@ function Join({ s, roomId }: { s: Session; roomId: string }) {
             required
             dir="auto"
             value={name}
-            placeholder="השם שלך"
+            placeholder="שם או כינוי"
             aria-invalid={invalidName}
             aria-describedby={invalidName ? 'child-name-error' : 'child-name-hint'}
             onChange={(event) => {
@@ -256,7 +255,7 @@ function Join({ s, roomId }: { s: Session; roomId: string }) {
             צריך לכתוב שם או כינוי כדי להמשיך.
           </p>
         ) : (
-          <p id="child-name-hint">אפשר גם לכתוב כינוי שהמטפלת מכירה.</p>
+          <p id="child-name-hint">כדאי לבחור שם שהמטפלת תכיר.</p>
         )}
         <button type="submit" className="foyer-primary">
           המשך להכנה למפגש
@@ -264,7 +263,7 @@ function Join({ s, roomId }: { s: Session; roomId: string }) {
         </button>
         <p className="child-approval">
           <SymbolIcon name="privacy" />
-          הכניסה למפגש באישור המטפלת
+          המטפלת תאשר את הכניסה לחדר
         </p>
       </form>
     </Portal>
@@ -298,11 +297,11 @@ export function ChildEntrance({ s }: { s: Session }) {
         message={
           ended
             ? s.childAdmitted
-              ? 'תודה שהשתתפת. נתראה במפגש הבא! אפשר לסגור את החלון.'
+              ? 'תודה שהשתתפת. אפשר לסגור את החלון.'
               : 'המפגש נסגר בזמן ההמתנה. אפשר לסגור את החלון.'
             : s.childAdmitted
               ? 'אפשר לפנות למטפלת כדי לבדוק איך להמשיך.'
-              : 'אפשר לבדוק עם המטפלת שקיבלת את הקישור הנכון.'
+              : 'אפשר לשאול את המטפלת באיזה קישור להיכנס.'
         }
       >
         <button className="foyer-primary" onClick={s.home}>
@@ -335,7 +334,7 @@ export function ChildEntrance({ s }: { s: Session }) {
     return (
       <Status
         title="הכניסה אושרה"
-        message="ממתינים לתחילת המפגש. כשהמטפלת תתחיל, נעבור לחדר אוטומטית."
+        message="החדר ייפתח כאן כשהמטפלת תתחיל את המפגש."
         wait
       >
         {leave}
@@ -343,8 +342,7 @@ export function ChildEntrance({ s }: { s: Session }) {
     );
   return (
     <Portal
-      title="כמעט מתחילים!"
-      caption="הבקשה שלך נשלחה למטפלת."
+      title="ממתינים לאישור"
       help="לפעמים למטפלת לוקח כמה דקות לפתוח את החדר. אין צורך לשלוח שוב את הבקשה. כדאי להשאיר את החלון הזה פתוח."
     >
       <div className="child-status">
@@ -353,8 +351,7 @@ export function ChildEntrance({ s }: { s: Session }) {
           <i />
           <i />
         </div>
-        <h2>ממתינים לאישור</h2>
-        <p>כשהכניסה תאושר, נעבור אוטומטית לחדר המפגש.</p>
+        <p role="status">שלחנו למטפלת את הבקשה שלך. כשהיא תאשר, החדר ייפתח כאן.</p>
         {leave}
       </div>
     </Portal>

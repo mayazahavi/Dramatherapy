@@ -105,10 +105,7 @@
 .shared-studio .orbit-line {
   position: absolute;
   transform: translate(-50%, -50%);
-  border: clamp(2px, 0.4cqw, 4px) solid #f7d4ff;
-  box-shadow:
-    0 0 10px 2px #d481f4,
-    inset 0 0 10px 2px #d481f497;
+  border: clamp(2px, 0.27cqw, 3px) solid #fff6e9cb;
   border-radius: 50%;
   pointer-events: none;
 }
@@ -215,10 +212,8 @@
   height: var(--diam);
   border-radius: 50%;
   border: clamp(1.5px, 0.27cqw, 3px) solid #fff9ff;
-  background: linear-gradient(145deg, #ddc1ef, #ae80c3 93%);
-  box-shadow:
-    0 3px 10px #4924533b,
-    inset 0 0 10px #fff6;
+  background: #89749e;
+  box-shadow: 0 3px 8px #49245333;
   outline: 0;
   overflow: hidden;
   display: grid;
@@ -230,11 +225,8 @@
 }
 .shared-studio .facilitator .face,
 .shared-studio .lead-player .face {
-  border-color: #fadfff;
-  box-shadow:
-    0 0 0 2px #dda5f3,
-    0 0 14px #dd8ffc,
-    0 3px 8px #43235473;
+  border-color: #fff8e9;
+  box-shadow: 0 0 0 2px #654470, 0 3px 8px #43235442;
 }
 .shared-studio .studio-person[data-self] .face {
   border-color: #fffaff;
@@ -347,7 +339,7 @@
   margin: -2px auto 0;
   gap: 1px;
   color: #fff;
-  background: linear-gradient(180deg, #492656f7, #331744f7);
+  background: #392442;
   border: 1px solid #f0c6ff90;
   box-shadow: 0 2px 6px #391c5333;
   text-align: center;
@@ -385,13 +377,13 @@
   order: -1;
   margin: 0 auto 2px;
   max-width: 100%;
-  background: linear-gradient(#5664b6, #3d367f);
+  background: #3b477f;
   border: 1px solid #f5ddff;
   border-radius: 16px;
 }
 .shared-studio .studio-person.lead-player .actor-name,
 .shared-studio .studio-person.facilitator .actor-name {
-  background: linear-gradient(#9052b6, #592888);
+  background: #653580;
 }
 .shared-studio .studio-person.double-player .actor-name {
   background: #226561;

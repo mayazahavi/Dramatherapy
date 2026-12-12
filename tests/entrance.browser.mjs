@@ -58,6 +58,10 @@ async function capture(name) {
       }
     }
     await p.setViewportSize(initial);
+    // Let Chrome repaint the desktop layout after the narrow viewport pass.
+    await p.evaluate(() => new Promise((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => done())),
+    ));
   }
   assert.equal(
     await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
@@ -91,7 +95,7 @@ async function capture(name) {
     assert.equal(await p.locator('video,.foyer-fallback,dialog[open]').count(), 0);
     const path = new URL(mobile ? 'test-results/entrance-mobile/' : 'test-results/entrance/', root);
     mkdirSync(path, { recursive: true });
-    await p.screenshot({ path: fileURLToPath(new URL(name + '.png', path)), fullPage: true, animations: 'disabled' });
+    await p.screenshot({ path: fileURLToPath(new URL(name + '.png', path)), fullPage: mobile || name === 'available', animations: 'disabled' });
   }
 }
 try {
@@ -138,7 +142,7 @@ try {
   step = 'authenticated dashboard';
   await p.getByLabel('מפתח מנחה מקומי').fill(key);
   await click('התחברות');
-  await heading('שלום, ברוכה הבאה');
+  await heading('המפגשים שלי');
   await capture('dashboard');
   await click('הגדרות אישיות');
   await p.getByLabel('כינוי', { exact: true }).fill('מטפלת לדוגמה');
@@ -159,7 +163,7 @@ try {
   assert.equal(await p.getByRole('switch', { checked: true }).count(), 6);
   await capture('permissions');
   await click('יצירת מפגש');
-  await heading('המפגש נוצר בהצלחה!');
+  await heading('ההזמנה מוכנה');
   await capture('invitation');
   await p.evaluate(() =>
     Object.defineProperty(navigator, 'clipboard', {
@@ -202,7 +206,7 @@ try {
   await click('מטפלת אחת');
   await click('המשך להרשאות');
   await click('שמירת השינויים');
-  await heading('המפגש נוצר בהצלחה!');
+  await heading('ההזמנה מוכנה');
   assert.equal(await button(/הזמנת מטפלת נוספת/).count(), 0);
   await click(/חזרה לעריכה/);
   await click('שתי מטפלות');
@@ -235,10 +239,10 @@ try {
   await click('פתיחת מפגש');
   await click('ביטול');
   await click('חזרה');
-  await heading('המפגש נוצר בהצלחה!');
+  await heading('ההזמנה מוכנה');
   await click('ביטול');
   await click('כן, לבטל את המפגש');
-  await heading('שלום, ברוכה הבאה');
+  await heading('המפגשים שלי');
   await click('התנתקות');
   await button('כניסת מטפלות').waitFor();
   await click('כניסת מטפלות');
@@ -246,7 +250,7 @@ try {
   await click('כניסה עם מפתח');
   await p.getByLabel('מפתח מנחה מקומי').fill(key);
   await click('התחברות');
-  await heading('שלום, ברוכה הבאה');
+  await heading('המפגשים שלי');
   await click('התנתקות');
   await button('כניסת מטפלות').waitFor();
   assert.deepEqual(errors, []);

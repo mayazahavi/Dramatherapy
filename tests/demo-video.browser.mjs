@@ -28,6 +28,9 @@ async function demo() {
   });
   await p.goto(base);
   await click(p, 'פתיחת הדגמה');
+  const quiet = p.getByRole('button', { name: 'הדגמה שקטה' });
+  await quiet.or(p.locator('.actor.facilitator')).first().waitFor();
+  if (await quiet.isVisible()) await quiet.click();
   await p.locator('.actor.facilitator').waitFor();
   assert.equal(await p.evaluate(() => window.requests.length), 0);
   return p;

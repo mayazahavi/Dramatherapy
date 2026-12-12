@@ -140,7 +140,7 @@ const warmupNames = {
 function cue(r: Snapshot) {
   const { director: d, selfId: id } = r,
     a = childActions(r);
-  if (!a.play) return 'הפעילות בהפסקה קצרה';
+  if (!a.play) return 'עושים הפסקה';
   if (a.round)
     return d.turn
       ? d.turn === id
@@ -154,11 +154,12 @@ function cue(r: Snapshot) {
     return what + ' אצלך' + (a.pass ? '! למי למסור?' : '');
   }
   if (d.phase === 'warmup' && d.warmup === 'theatre') {
-    const turn = d.turn === id ? 'עכשיו תורך להציג' : d.turn ? getName(r, d.turn) + ' מציג/ה עכשיו' : '';
-    return [turn, d.instruction].filter(Boolean).join(' · ') || 'מחכים לתרגיל האלתור';
+    if (d.turn === id) return 'עכשיו תורך להציג';
+    return d.turn ? 'עכשיו התור של ' + getName(r, d.turn) : 'מחכים לבחירת שחקן';
   }
-  if (d.phase === 'warmup') return d.instruction || 'אפשר לחקות תנועה והבעה עם הקבוצה';
-  if (d.chair.visible && d.chair.actor === id) return 'עכשיו אפשר לדבר אל הכיסא הריק';
+  if (d.phase === 'warmup')
+    return a.motion ? 'אפשר לבחור תנועה או הבעה דרך ״הכלים שלי״' : 'אפשר לצפות ולחקות יחד';
+  if (d.chair.visible && d.chair.actor === id) return 'אפשר לדבר אל מי שיושב בכיסא בדמיון';
   if (a.shadow) return 'בתפקיד הכפיל לצד ' + getName(r, d.double!.target);
   if (a.actor) return 'בתפקיד ' + a.actor.role;
   if (d.stageOpen) return 'צופים יחד בסצנה';
@@ -373,7 +374,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             {drawing ? (
               <>
                 <strong role="status">
-                  {full ? 'אין מקום לקו נוסף. אפשר לבטל קו.' : 'כולם רואים כל קו מיד בסיום שלו'}
+                  {full ? 'אין מקום לקו נוסף. אפשר לבטל קו.' : 'בסוף כל קו כולם יראו אותו'}
                 </strong>
                 <div className="child-colors">
                   {palette.map(([hex, name]) => (

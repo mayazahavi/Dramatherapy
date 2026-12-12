@@ -663,6 +663,13 @@ function Background({
   const scene = selected ?? room.scene;
   const [draft, setDraft] = useState('');
   const [upload, setUpload] = useState({ busy: false, error: '' });
+  const generation = useRef(0);
+  function chooseScene(next?: Scene) {
+    generation.current++;
+    setUpload({ busy: false, error: '' });
+    setDraft('');
+    setSelected(next);
+  }
   const current = useBackdrop(room.backdropId);
   const image = draft || (!selected ? current : undefined);
   const mayChoose =
@@ -695,7 +702,7 @@ function Background({
           />
           <div className="creation-toolbar creation-scenes">
             {(Object.keys(scenes) as Scene[]).map((k) => (
-              <button key={k} aria-pressed={!image && scene === k} onClick={() => { setDraft(''); setSelected(k); }}>
+              <button key={k} aria-pressed={!image && scene === k} onClick={() => chooseScene(k)}>
                 <span aria-hidden="true" className={'scene-sample scenery-' + k} />
                 {scenes[k]}
               </button>
@@ -709,11 +716,16 @@ function Background({
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = '';
                   if (!file) return;
+                  chooseScene();
+                  const request = generation.current;
                   setUpload({ busy: true, error: '' });
                   try {
-                    setDraft(await readBackground(file));
+                    const decoded = await readBackground(file);
+                    if (request !== generation.current) return;
+                    setDraft(decoded);
                     setUpload({ busy: false, error: '' });
                   } catch (error) {
+                    if (request !== generation.current) return;
                     setUpload({ busy: false, error: error instanceof Error && /^[א-ת]/.test(error.message)
                       ? error.message : 'לא הצלחנו לפתוח את התמונה. כדאי לנסות קובץ אחר.' });
                   }
@@ -728,7 +740,7 @@ function Background({
           </small>
           <button
             className="creation-apply"
-            disabled={upload.busy || (!!current && !draft && !selected)}
+            disabled={upload.busy || (!draft && !selected)}
             onClick={async () => {
               if (draft) {
                 if (await send({ op: 'uploadBackdrop', image: draft })) {
@@ -744,20 +756,19 @@ function Background({
             <button
               onClick={() => {
                 setPaint(false)
-                setSelected(undefined);
-                setDraft('');
+                chooseScene();
               }}
             >
               ביטול
             </button>
-            <button onClick={() => { setDraft(''); setSelected(undefined); void send({ op: 'scene', value: 'studio' }); }}>איפוס רקע</button>
+            <button onClick={() => { chooseScene(); void send({ op: 'scene', value: 'studio' }); }}>איפוס רקע</button>
           </div>
         </>
       ) : (
         <p>בחירת רקע מוכן זמינה לשחקנים שעל הבמה.</p>
       )}
       {mayPaint && (
-        <button className="creation-paint" onClick={() => setPaint(true)}>
+        <button className="creation-paint" onClick={() => { chooseScene(); setPaint(true); }}>
           יצירת רקע
         </button>
       )}

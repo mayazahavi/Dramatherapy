@@ -106,6 +106,7 @@ try {
   const side = staff.locator(".dt-side");
   if (await button(side, "חזרה לתפריט").isVisible()) await pressEnabled(side, "חזרה לתפריט");
   await pressEnabled(side, "מעבר לבמה");
+  await pressEnabled(side, "מעבר לבמה");
   await pressEnabled(side, "הגדרת משחק תפקידים");
   await side.getByLabel("פרוטגוניסט · בעל הסיפור").selectOption({ label: "דמות א" });
   await side.getByLabel("אגו מסייע 1").selectOption({ label: "דמות ב" });

@@ -176,9 +176,13 @@ try {
   await act('instruction', { value: 'בואו נדמיין שאנחנו הולכים על ענן' });
   await act('turn', { id });
   await p.getByText(/עכשיו תורך להציג/).waitFor();
+  assert.equal(await p.locator('.child-cue').getByText(/הולכים על ענן/).count(), 0);
   await shot(9);
+  await act('turn', { id: friend.id });
+  await p.locator('.child-cue').getByText('עכשיו התור של ' + friend.name).waitFor();
   assert.equal(await b('הכלים שלי').count(), 0);
   await act('warmup', { value: 'motion' });
+  await p.locator('.child-cue').getByText(/אפשר לבחור תנועה או הבעה/).waitFor();
   await click('הכלים שלי');
   await click('ידיים למעלה');
   await p.locator('[data-pose=handsUp]').first().waitFor();
