@@ -5,9 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 const dir = new URL("../", import.meta.url);
 const secret = readFileSync(new URL(".local/staff-key", dir), "utf8").trim(),
   base =
-    process.env.STAGE_TEST_WEB === "4312"
-      ? "http://127.0.0.1:4312"
-      : "http://127.0.0.1:4310";
+    "http://127.0.0.1:" + (Number(process.env.STAGE_TEST_WEB) || 4310);
 const browser = await chromium.launch({
   executablePath:
     process.env.STAGE_BROWSER_BIN ||
@@ -73,7 +71,8 @@ try {
   await pressEnabled(staff, "אישור כניסה");
   await pressEnabled(staff, "התחלת המפגש");
   await button(staff, "הפעלת מצלמה").waitFor();
-  await button(actor, "הפעלת מצלמה").waitFor();
+  await button(actor, "כיבוי מצלמה").waitFor();
+  await button(actor, "השתקת מיקרופון").waitFor();
   await button(denied, "הפעלת מצלמה").waitFor();
   await pressEnabled(denied, "הפעלת מצלמה");
   await denied
@@ -86,10 +85,8 @@ try {
     .filter({ hasText: /אין גישה למיקרופון/ })
     .waitFor();
   assert.equal(await denied.locator(".actor").count(), 3);
-  for (const p of [staff, actor]) {
-    await pressEnabled(p, "הפעלת מצלמה");
-    await pressEnabled(p, "הפעלת מיקרופון");
-  }
+  await pressEnabled(staff, "הפעלת מצלמה");
+  await pressEnabled(staff, "הפעלת מיקרופון");
   for (const p of [staff, actor, denied])
     await p.waitForFunction(
       () =>

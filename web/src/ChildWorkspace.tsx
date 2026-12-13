@@ -3,13 +3,15 @@ import { RoomAudio, VideoFace, useStageMedia } from '@stage/media/react';
 import { Icon, RoomBrand } from './Art';
 import { Glyph } from './Glyph';
 import { palette } from './Workshop';
+import { usePencil } from './InkTools';
 import { Stage } from './StudioStage';
 import { getName, labels, Modal, type Base, type Session } from './RoomKit';
 import { Devices } from './MeetingMenu';
 import { PersonalTools, RoleTools } from './ParticipantTools';
 import { childActions } from './childActions';
+import { nextBallRecipient } from './ballPass';
 import { can, direct } from './director';
-import { readDeviceChoice } from './devices';
+import { readDeviceChoice, takeJoinDevices } from './devices';
 import { lostMedia, notifyMedia, type Snapshot } from './room';
 import './therapist.css';
 import './child.css';
@@ -152,6 +154,7 @@ function cue(r: Snapshot) {
     if (!d.turn) return 'עוד רגע מתחילים';
     if (d.turn !== id) return what + ' אצל ' + getName(r, d.turn);
     if (!a.pass) return what + ' אצלך. המטפלת בוחרת למי להעביר';
+    if (d.warmup === 'ball') return 'הכדור אצלך! אפשר למסור לפי הסדר או לבחור דמות במעגל';
     return what + ' אצלך! למי למסור? לחצו על דמות במעגל';
   }
   if (d.phase === 'warmup' && d.warmup === 'theatre') {
@@ -231,6 +234,36 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   );
   const connected = media.status === 'connected',
     me = r.people.find((p) => p.id === id);
+  const joined = useRef(false);
+  const stopped = useRef({ camera: 0, mic: 0 });
+  const [deviceNote, setDeviceNote] = useState('');
+  const stops = d.avStops;
+  useEffect(() => {
+    if (frozen || media.status === 'failed') {
+      takeJoinDevices();
+      joined.current = true;
+      return;
+    }
+    if (!connected) return;
+    const first = !joined.current;
+    const prefs = first ? takeJoinDevices() : null;
+    joined.current = true;
+    const stopCamera = !!stops?.camera && stops.camera !== stopped.current.camera;
+    const stopMic = !!stops?.mic && stops.mic !== stopped.current.mic;
+    if (stops) stopped.current = stops;
+    if (stopCamera) void media.setCamera(false);
+    else if (prefs?.cameraOn) void media.setCamera(true);
+    if (stopMic) void media.setMicrophone(false);
+    else if (prefs?.microphoneOn) void media.setMicrophone(true);
+    if (stopCamera || stopMic)
+      setDeviceNote(stopCamera && stopMic ? 'צוות ההנחיה כיבה את המצלמה והמיקרופון' :
+        stopCamera ? 'צוות ההנחיה כיבה את המצלמה' : 'צוות ההנחיה השתיק את המיקרופון');
+  }, [connected, frozen, media.status, stops?.camera, stops?.mic]);
+  useEffect(() => {
+    if (!deviceNote) return;
+    const t = setTimeout(() => setDeviceNote(''), 3500);
+    return () => clearTimeout(t);
+  }, [deviceNote]);
   const [panel, setPanel] = useState<Panel | null>(null),
     [leave, ask] = useState(false),
     [large, scale] = useState(false),
@@ -287,10 +320,14 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   const quick = a.draw && me?.stage && !frozen;
   const drawing = quick && pen && !current;
   const full = r.workshop.strokes.length >= 60;
+  const pencil = usePencil(!!drawing, id, ink, r.workshop.strokes, send);
   useEffect(() => {
     if (!quick || current) setPen(false);
   }, [quick, current]);
   const target = a.pass && d.passTargets.includes(recipient) ? recipient : '';
+  const passTo = target || (a.pass && d.warmup === 'ball'
+    ? nextBallRecipient(r.people, d.turn, who => d.passTargets.includes(who))
+    : '');
   useEffect(() => {
     if (!current) setPanel(null);
     else {
@@ -377,10 +414,10 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
           <section className="child-cue" aria-label="הנחיה לפעילות">
             {drawing ? (
               <>
-                <strong role="status">
+                {!pencil.adjusting && <strong className={full ? 'pad-full' : ''} role="status">
                   {full ? 'אין מקום לקו נוסף. אפשר לבטל קו.' : 'בסוף כל קו כולם יראו אותו'}
-                </strong>
-                <div className="child-colors">
+                </strong>}
+                {!pencil.adjusting && <div className="child-colors">
                   {palette.map(([hex, name]) => (
                     <button
                       key={hex}
@@ -390,13 +427,14 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                       onClick={() => setInk(hex)}
                     />
                   ))}
-                </div>
-                <button
+                </div>}
+                {pencil.controls}
+                {!pencil.adjusting && <button
                   disabled={!r.workshop.strokes.some((x) => x.author === id)}
                   onClick={() => send({ op: 'workshop', action: 'undoStroke', artist: id })}
                 >
                   ביטול הקו שלי
-                </button>
+                </button>}
                 <button className="primary" onClick={() => setPen(false)}>
                   סיום ציור
                 </button>
@@ -442,12 +480,12 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 )}
                 {available.color && <button onClick={() => setPanel('color')}>בחירת צבע</button>}
                 {available.object && !target && <button onClick={() => setPanel('object')}>עיצוב החפץ</button>}
-                {target && (
+                {passTo && (
                   <>
-                    <button className="primary" onClick={() => send(direct('turn', { id: target }))}>
-                      {d.warmup === 'ball' ? 'מסירת הכדור' : 'העברת החפץ'} ל{getName(r, target)}
+                    <button className="primary" onClick={() => send(direct('turn', { id: passTo }))}>
+                      {d.warmup === 'ball' ? 'מסירת הכדור' : 'העברת החפץ'} ל{getName(r, passTo)}
                     </button>
-                    <button onClick={() => pick('')}>ביטול בחירה</button>
+                    {target && <button onClick={() => pick('')}>ביטול בחירה</button>}
                   </>
                 )}
               </>
@@ -462,21 +500,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 people={r.people}
                 scene={r.scene}
                 workshop={r.workshop}
-                drawing={
-                  drawing && !full
-                    ? {
-                        color: ink,
-                        commit: (points) =>
-                          void send({
-                            op: 'workshop',
-                            action: 'stroke',
-                            artist: id,
-                            color: ink,
-                            points,
-                          }),
-                      }
-                    : undefined
-                }
+                drawing={pencil.drawing}
                 movement={{
                   layout,
                   host: false,
@@ -609,6 +633,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             )}
           </div>
           <footer className="child-footer">
+            {deviceNote && <div role="status">{deviceNote}</div>}
             {media.error && <div role="alert">{media.error}</div>}
             {media.audioBlocked && <button onClick={media.startAudio}>הפעלת שמע</button>}
             {me?.mediaLost && (
@@ -622,23 +647,23 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
               <div className="child-dock-group" role="group" aria-label="שמע ומצלמה">
                 <button
                   className="child-device-control"
-                  aria-label={media.microphone ? 'השתקת מיקרופון' : 'הפעלת מיקרופון'}
+                  aria-label={media.microphone ? 'השתקת מיקרופון' : media.openingMicrophone ? 'ביטול הפעלת מיקרופון' : 'הפעלת מיקרופון'}
                   disabled={!connected}
                   aria-pressed={media.microphone}
                   onClick={media.toggleMicrophone}
                 >
                   <Icon name="mic" />
-                  <span>{media.microphone ? 'השתקה' : 'מיקרופון'}</span>
+                  <span>{media.microphone ? 'השתקה' : media.openingMicrophone ? 'ביטול' : 'מיקרופון'}</span>
                 </button>
                 <button
                   className="child-device-control"
-                  aria-label={media.camera ? 'כיבוי מצלמה' : 'הפעלת מצלמה'}
+                  aria-label={media.camera ? 'כיבוי מצלמה' : media.openingCamera ? 'ביטול הפעלת מצלמה' : 'הפעלת מצלמה'}
                   disabled={!connected}
                   aria-pressed={media.camera}
                   onClick={media.toggleCamera}
                 >
                   <Icon name="camera" />
-                  <span>{media.camera ? 'כיבוי מצלמה' : 'מצלמה'}</span>
+                  <span>{media.camera ? 'כיבוי מצלמה' : media.openingCamera ? 'ביטול' : 'מצלמה'}</span>
                 </button>
               </div>
               {((a.active && d.handEnabled) || available.move || available.tools) && (

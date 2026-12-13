@@ -80,8 +80,8 @@ async function capture(id) {
       });
       const label = id + ' at ' + width + 'x' + height;
       assert.ok(w <= width + 1, 'Horizontal overflow ' + label);
-      if (width >= 844) assert.ok(h <= height + 1, 'Vertical overflow ' + label);
-      assert.ok(actionBottom <= height, 'Action below the fold ' + label);
+      if (width >= 844) assert.ok(h <= height + 1, 'Vertical overflow ' + label + ' height ' + h);
+      assert.ok(actionBottom <= height, 'Action below the fold ' + label + ' bottom ' + actionBottom);
     }
     await p.setViewportSize(initial);
   }

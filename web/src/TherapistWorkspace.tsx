@@ -4,6 +4,7 @@ import { DemoFace, useDemoCamera } from './DemoCamera';
 import { Icon, Mark, RoomBrand } from './Art';
 import { Stage } from './StudioStage';
 import { Glyph } from './Glyph';
+import { MeetingClock } from './MeetingClock';
 import { Detail, Menu } from './MeetingMenu';
 import { Modal, labels, type Section, type Session, Pick } from './RoomKit';
 
@@ -11,30 +12,9 @@ import { readDeviceChoice } from './devices';
 import { lostMedia, notifyMedia, type Snapshot } from './room';
 import { can, direct } from './director';
 import { palette } from './Workshop';
+import { usePencil } from './InkTools';
 import './therapist.css';
 
-function Clock({ start, duration }: { start: number | null; duration: number }) {
-  const [now, set] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => set(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const t = Math.max(0, Math.floor((now - (start || now)) / 1000));
-  return (
-    <span
-      className="dt-time"
-      title={duration ? 'משך מתוכנן ' + duration + ' דקות' : 'זמן מתחילת המפגש'}
-      data-over={!!duration && t >= duration * 60}
-    >
-      <Glyph name="clock" />
-      <bdi dir="ltr">
-        {[Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60]
-          .map((x) => String(x).padStart(2, '0'))
-          .join(':')}
-      </bdi>
-    </span>
-  );
-}
 export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   const d = r.director,
     host = r.isHost,
@@ -94,6 +74,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   );
   const drawing = artist && pen && !frozen && !d.activityPaused;
   const full = (r.workshop?.strokes.length || 0) >= 60;
+  const pencil = usePencil(!!drawing, artist?.id ?? '', ink, r.workshop?.strokes ?? [], send);
   function go(v: Section, id = '') {
     setSection(v);
     pick(id);
@@ -214,7 +195,12 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   ? 'חיבור לשיחה'
                   : 'ללא שיחת וידאו'}
         </span>
-        <Clock start={d.startedAt} duration={d.duration} />
+        {host && (
+          <MeetingClock start={d.startedAt} duration={d.duration} onReminder={message => {
+            update(xs => [message, ...xs].slice(0, 12));
+            if (section !== 'alerts') mark(true);
+          }} />
+        )}
         <div className="dt-title">
           <Icon name="people" />
           <bdi>
@@ -291,21 +277,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 selfId: r.selfId,
                 commit: (id, [x, y]) => void send(direct('position', { id, x, y })),
               }}
-              drawing={
-                drawing && !full
-                  ? {
-                      color: ink,
-                      commit: (points) =>
-                        void send({
-                          op: 'workshop',
-                          action: 'stroke',
-                          artist: artist.id,
-                          color: ink,
-                          points,
-                        }),
-                    }
-                  : undefined
-              }
+              drawing={pencil.drawing}
               video={(id) =>
                 sim ? (
                   preview.stream && id === faceId ? (
@@ -375,7 +347,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             </div>
             {drawing && (
               <div className="dt-pen" role="group" aria-label="כלי ציור">
-                {palette.map(([v, n]) => (
+                {!pencil.adjusting && palette.map(([v, n]) => (
                   <button
                     key={v}
                     aria-label={n}
@@ -384,12 +356,13 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                     onClick={() => color(v)}
                   />
                 ))}
-                <button
+                {pencil.controls}
+                {!pencil.adjusting && <button
                   disabled={!r.workshop.strokes.some((x) => x.author === artist.id)}
                   onClick={() => send({ op: 'workshop', action: 'undoStroke', artist: artist.id })}
                 >
                   ביטול קו
-                </button>
+                </button>}
                 <button onClick={() => draw(false)}>סיימתי</button>
                 {full && <small>הדף מלא</small>}
               </div>

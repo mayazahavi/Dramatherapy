@@ -1,0 +1,93 @@
+.shared-studio .stage-removal {
+  position: absolute;
+  z-index: 13;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px;
+  background: #392543f5;
+  border: 1px solid #fff8;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px #32173b33;
+  color: white;
+  font-size: 14px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.shared-studio .stage-removal span { padding-inline: 8px; }
+.shared-studio .stage-removal button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 10px;
+  background: transparent;
+  color: white;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  font: inherit;
+}
+.shared-studio .stage-removal button:hover { background: #ffffff26; }
+.shared-studio .stage-removal button.confirm-removal { background: #a82a48; }
+.shared-studio .stage-removal svg { width: 18px; height: 18px; }
+.shared-studio .removal-hits, .shared-studio .draft-removal {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.shared-studio .removal-hits.pencil-hits {
+  inset: 5% 12% auto;
+  width: 76%;
+  height: 59%;
+}
+.shared-studio .removal-hits path {
+  fill: transparent;
+  stroke: transparent;
+  outline: none;
+  stroke-width: 20px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  cursor: pointer;
+}
+.shared-studio .removal-hits path:is(:hover,:focus-visible) { stroke: #fff9; }
+.shared-studio .removal-hits path:focus-visible { filter: drop-shadow(0 0 2px #391453); }
+.shared-studio .removal-hits path[aria-pressed=true] { stroke: #94153977; }
+.shared-studio .set-object .pick-object {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: transparent;
+  border: 2px dashed white;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px #392543;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.shared-studio .pick-object:is(:hover,[aria-pressed=true]) {
+  border: 3px solid #a82a48;
+  background: #ffedef50;
+}
+.shared-studio[data-removing] .studio-field *,
+.shared-studio:has(.draft-removal .removal-hits) .direct-stage-pad {
+  pointer-events: none !important;
+}
+.shared-studio:has(.direct-stage-pad) > .stage-removal,
+.shared-studio:has(.direct-stage-pad) .floor > .removal-hits,
+.shared-studio:has(.direct-stage-pad) .scene-inset > .removal-hits,
+.shared-studio:has(.direct-stage-pad) .pick-object { display: none; }
+.shared-studio .draft-removal { z-index: 4; }
+.shared-studio .draft-removal .stage-removal { top: -12px; }
+.dt-stage:has(.dt-pen) .shared-studio > .stage-removal { top: 65%; }
+@container (max-width: 760px) {
+  .shared-studio > .stage-removal { top: 68%; }
+  .shared-studio .stage-removal { font-size: 13px; gap: 2px; }
+}

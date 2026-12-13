@@ -1,5 +1,6 @@
 import { BodySize } from './BodySize';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { nextBallRecipient } from './ballPass';
 import { can, direct, faceChoices, type Role, type Warmup } from './director';
 import { active, getName, Pick, Requests, type Panels, type Base } from './RoomKit';
 import { sceneNames, Icon, colorNumber } from './Art';
@@ -116,11 +117,19 @@ export function WarmupPanel({ r, send }: Base) {
     [instruction, write] = useState(d.instruction),
     [pose, setPose] = useState('handsUp'),
     [face, setFace] = useState('joy');
-  const id =
-    people.find((p) => p.id === pick)?.id ||
-    people.find((p) => p.id !== d.turn)?.id ||
-    people[0]?.id ||
-    '';
+  const ball = d.warmup === 'ball';
+  const recipients = ball ? people.filter(p => p.id !== d.turn) : people;
+  const selected = recipients.find(p => p.id === pick)?.id;
+  const id = selected ?? (ball
+    ? nextBallRecipient(r.people, d.turn, id => can(d, id, 'warmup'))
+    : (people.find(p => p.id !== d.turn) ?? people[0])?.id ?? '');
+  // A child or the second facilitator may have advanced the turn.
+  useEffect(() => {
+    if (ball && pick && !selected) setPick('');
+  }, [ball, pick, selected]);
+  useEffect(() => {
+    if (ball) setPick('');
+  }, [ball, d.turn]);
   async function choose(value: Warmup) {
     if (!(await send(direct('warmup', { value })))) return;
     if (value === 'ball' || value === 'object') {
@@ -222,15 +231,21 @@ export function WarmupPanel({ r, send }: Base) {
           )}
           {!moving && people.length > 0 && (
             <>
-              <Pick
-                title={d.turn ? 'למי להעביר?' : 'משתתף ראשון'}
-                people={people}
-                value={id}
-                change={setPick}
-              />
+              {recipients.length > 0 && (
+                <Pick
+                  title={d.turn ? 'למי להעביר?' : 'משתתף ראשון'}
+                  people={recipients}
+                  value={id}
+                  change={setPick}
+                />
+              )}
               {d.turn && <strong>עכשיו אצל {getName(r, d.turn)}</strong>}
               <small>
-                {d.pass === 'guided'
+                {ball
+                  ? !id
+                    ? 'ממתינים לעוד משתתף עם הרשאת חימום.'
+                    : 'הכדור עובר עם כיוון השעון. אפשר לבחור שם אחר למסירה אחת.'
+                  : d.pass === 'guided'
                   ? 'רק את בוחרת למי להעביר. כדי שהילדים ימסרו בעצמם, בחרי ״בחירה חופשית״.'
                   : people.some((p) => p.id === d.turn && p.simulated)
                     ? 'זו דמות להדגמה. העבירי את התור למשתתף שנכנס מהקישור.'
@@ -238,7 +253,7 @@ export function WarmupPanel({ r, send }: Base) {
               </small>
               <button
                 className="primary"
-                disabled={d.warmupPaused}
+                disabled={d.warmupPaused || !id}
                 onClick={async () => {
                   if (await send(direct('turn', { id }))) setPick('');
                 }}

@@ -115,3 +115,27 @@ test("drawing follows an acting child, never a spectator or a fabricated role", 
   act(host, "clearDrawing");
   assert.equal(w.view("room").strokes.length, 0);
 });
+
+test("a child can resize and rotate one drawing without changing other drawings or other artists", () => {
+  const w = new Workshops();
+  const roster = members.map(p => ({...p, stage: p === lead || p === cast}));
+  const send = (actor: typeof lead, action: string, extra = {}) =>
+    w.act('scene', actor, roster, {action, ...extra});
+  const first = { group: 'word', width: 2, points: [[10.12, 20], [20, 40]], color: '#365e66' };
+  for (const p of [lead, cast, lead]) send(p, 'stroke', first);
+  send(lead, 'stroke', {...first, group: 'other'});
+  const change = { group: 'word', scale: 0.5, rotation: 30 };
+  send(lead, 'transformDrawing', {...change, artist: cast.id});
+  const lines = () => w.view('scene').strokes;
+  assert.deepEqual(lines().map(s => s.scale ?? 1), [0.5, 1, 0.5, 1]);
+  assert.deepEqual(lines().map(s => s.rotation ?? 0), [30, 0, 30, 0]);
+  assert.equal(lines()[0].width, 2);
+  assert.deepEqual(lines()[0].points, first.points);
+  assert.throws(() => send(observer, 'transformDrawing', change));
+  assert.throws(() => send(host, 'transformDrawing', {...change, artist: lead.id}));
+  for (const bad of [{scale:0}, {rotation: NaN}, {scale:5}, {group:'missing'}])
+    assert.throws(() => send(lead, 'transformDrawing', {...change, ...bad}));
+  assert.throws(() => send(lead, 'stroke', {...first, width: 200}));
+  send(lead, 'transformDrawing', {...change, scale: 1, rotation: 0});
+  assert.deepEqual(lines()[0].points, first.points);
+});

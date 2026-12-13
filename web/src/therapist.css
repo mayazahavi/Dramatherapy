@@ -125,8 +125,56 @@
 .dt-time {
   font-variant-numeric: tabular-nums;
 }
-.dt-time[data-over='true'] {
+.dt-top .dt-time[data-over='true'] {
   color: #ffdb8d;
+}
+.dt-time-values {
+  display: grid;
+  text-align: center;
+  line-height: 1.15;
+}
+.dt-time-values small {
+  font-size: 12px;
+  margin-top: 2px;
+  color: #ffdfad;
+}
+.dt-top .dt-time-notice {
+  position: absolute;
+  top: calc(var(--room-header-height) + 68px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 20px);
+  width: max-content;
+  border: 1px solid #d7bc92;
+  background: #fff5df;
+  color: #40233f;
+  border-radius: 13px;
+  padding: 5px 12px 5px 5px;
+  font-size: 15px;
+  font-weight: 500;
+  box-shadow: 0 4px 14px #39244624;
+}
+@media (min-width: 1024px) {
+  .dt-top .dt-time-notice {
+    position: static;
+    transform: none;
+    margin-inline-end: auto;
+    padding-block: 2px;
+  }
+  .dt-top .dt-time-notice + .dt-title { display: none; }
+}
+.dt-top .dt-time-notice button {
+  padding: 7px;
+  color: inherit;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+.dt-top .dt-time-notice button:hover:not(:disabled) {
+  background: #f4dfbf;
 }
 .dt-title {
   flex: 1;
@@ -168,6 +216,7 @@
   flex: 0 0 clamp(272px, 22.2vw, 368px);
   align-self: stretch;
   overflow: auto;
+  scroll-padding-block: 8px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: #b692c5 transparent;
@@ -471,7 +520,7 @@
   border: 2px solid white;
 }
 .dt-pen button[aria-pressed='true'] {
-  outline: 2px solid #4d2a67;
+  box-shadow: 0 0 0 2px #4d2a67;
 }
 .dt-frozen {
   position: absolute;

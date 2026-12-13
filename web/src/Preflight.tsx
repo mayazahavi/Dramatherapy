@@ -153,7 +153,9 @@ type Props = {
 };
 export function Preflight({ online, busy, back, start, alias, cloud, child = false }: Props) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  const [selected, setSelected] = useState(readDeviceChoice);
+  const [selected, setSelected] = useState(() => ({
+    ...readDeviceChoice(), cameraOn: child, microphoneOn: child,
+  }));
   const [sound, setSound] = useState(''),
     [testing, setTesting] = useState(false);
   const speaker = useRef<Sink | null>(null);
@@ -230,7 +232,11 @@ export function Preflight({ online, busy, back, start, alias, cloud, child = fal
         </option>
       ));
   function proceed() {
-    chooseDevices({ ...selected, cameraOn: false, microphoneOn: false });
+    chooseDevices({
+      ...selected,
+      cameraOn: selected.cameraOn && !camera.error,
+      microphoneOn: selected.microphoneOn && !microphone.error,
+    });
     camera.stop();
     microphone.stop();
     stopSound();
@@ -248,7 +254,12 @@ export function Preflight({ online, busy, back, start, alias, cloud, child = fal
           className="child-device"
           aria-pressed={!!preview.current}
           aria-label={(preview.busy ? 'ביטול בדיקת ' : preview.current ? 'כיבוי ' : 'בדיקת ') + name}
-          onClick={() => (preview.busy || preview.current ? preview.stop() : void preview.open(id))}
+          onClick={() => {
+            if (preview.busy || preview.current) {
+              preview.stop();
+              setSelected({ ...selected, [video ? 'cameraOn' : 'microphoneOn']: false });
+            } else void preview.open(id);
+          }}
         >
           <Icon name={video ? 'camera' : 'mic'} />
           <span>
@@ -319,8 +330,17 @@ export function Preflight({ online, busy, back, start, alias, cloud, child = fal
             );
           })}
         </details>
+        <div className="child-join-devices" role="group" aria-label="שיתוף בכניסה למפגש">
+          <strong>בכניסה למפגש</strong>
+          <label><input type="checkbox" checked={selected.cameraOn && !camera.error}
+            disabled={!!camera.error} onChange={e => setSelected({ ...selected, cameraOn: e.target.checked })} />
+            מצלמה</label>
+          <label><input type="checkbox" checked={selected.microphoneOn && !microphone.error}
+            disabled={!!microphone.error} onChange={e => setSelected({ ...selected, microphoneOn: e.target.checked })} />
+            מיקרופון</label>
+        </div>
         <p className="child-privacy">
-          אף אחד במפגש לא רואה או שומע אותך עכשיו. בכניסה למפגש המצלמה והמיקרופון יהיו כבויים.
+          בזמן ההמתנה אף אחד לא רואה או שומע אותך. מה שמסומן יופעל אוטומטית בכניסה לחדר. ייתכן שהדפדפן יבקש אישור.
           {cloud && ' השיחה במפגש עוברת דרך LiveKit Cloud.'}
         </p>
         {!online && <p role="status">החיבור לאינטרנט נקטע. מנסים להתחבר מחדש.</p>}

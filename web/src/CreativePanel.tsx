@@ -12,7 +12,9 @@ import { PropArt, ChairArt, catalog, Ink, type Kind } from './CreativeArt'
 import { useBackdrop, type Scene, type Snapshot, type useRoom } from './room'
 import { can, direct, directs, type DrawStroke, type Prop } from './director'
 import type { Point } from './stageLayout'
+import { InkTools } from './InkTools'
 import './creative.css'
+import { DraftRemoval } from './StageRemoval'
 type Send = ReturnType<typeof useRoom>['command']
 type Panel = { room: Snapshot; send: Send }
 type Section = 'props' | 'drawing' | 'background' | 'chair'
@@ -367,24 +369,33 @@ function Sketch({
     [strokes, setStrokes] = useState(saved)
   const [tool, setTool] = useState<DrawStroke['tool']>('brush'),
     [color, setColor] = useState(colors[0]),
-    [width, setWidth] = useState(5)
+    [width, setWidth] = useState(target ? 5 : 1)
+  const group = useRef('')
+  const currentGroup = () => group.current ||= crypto.randomUUID()
   const [draft, setDraft] = useState<DrawStroke | null>(null),
     [notice, setNotice] = useState('')
   const pen = useRef<{ id: number; stroke: DrawStroke } | null>(null)
   const [cursor, moveCursor] = useState<Point>([50, 50])
   const previous = useRef(JSON.stringify(saved))
+  const [conflict, setConflict] = useState(false)
+  // A published scene returns with server-assigned IDs, sometimes after the command ack.
+  const artwork = (lines: DrawStroke[]) => JSON.stringify(lines, [
+    'tool', 'color', 'width', 'group', 'points', 'scale', 'rotation',
+  ])
   const incoming = JSON.stringify(saved)
   useEffect(() => {
     if (incoming === previous.current) return
     const original = previous.current
     previous.current = incoming
     if (incoming === JSON.stringify(strokes)) return
-    if (pen.current || original !== JSON.stringify(strokes)) {
-      setNotice('הציור המשותף השתנה. ביטול יטען את הגרסה העדכנית, והחלה תחליף אותה בציור שלך.')
+    if (pen.current || (original !== JSON.stringify(strokes) && artwork(saved) !== artwork(strokes))) {
+      setConflict(true)
+      setNotice('')
     } else {
       setStrokes(saved)
       setPast([])
       setFuture([])
+      setConflict(false)
       setNotice('הציור עודכן במפגש.')
     }
   }, [incoming, saved, strokes])
@@ -392,7 +403,7 @@ function Sketch({
   const full = used >= 899 || strokes.length >= 32
   const point = (e: PointerEvent<HTMLDivElement>): Point => {
     const box = e.currentTarget.getBoundingClientRect()
-    const n = (x: number) => Math.max(0, Math.min(100, Math.round(x * 100)))
+    const n = (x: number) => Math.max(0, Math.min(100, Math.round(x * 10000) / 100))
     return [n((e.clientX - box.left) / box.width), n((e.clientY - box.top) / box.height)]
   }
   const put = (next: DrawStroke[]) => {
@@ -404,7 +415,7 @@ function Sketch({
   function start(e: PointerEvent<HTMLDivElement>) {
     if (full || e.button !== 0 || !e.isPrimary || pen.current) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    const stroke = { tool, color, width, points: [point(e)] }
+    const stroke = { group: currentGroup(), tool, color, width, points: [point(e)] }
     pen.current = { id: e.pointerId, stroke }
     setDraft(stroke)
   }
@@ -467,7 +478,7 @@ function Sketch({
     } else if (!e.repeat && !full) {
       if (pen.current) commit()
       else {
-        const stroke = { tool, color, width, points: [cursor] }
+        const stroke = { group: currentGroup(), tool, color, width, points: [cursor] }
         pen.current = { id: -1, stroke }
         setDraft(stroke)
       }
@@ -510,8 +521,8 @@ function Sketch({
         ))}
       </div>
       <Palette color={color} onColor={setColor} />
-      <label>
-        עובי מברשת · {width}
+      <div className="ink-options">
+      <label>עובי מברשת · {width}
         <input
           type="range"
           aria-label="עובי מברשת"
@@ -521,6 +532,20 @@ function Sketch({
           onChange={(e) => setWidth(+e.target.value)}
         />
       </label>
+      {strokes.length > 0 && (
+        <details className="ink-adjust">
+          <summary>גודל וסיבוב</summary>
+          <InkTools lines={strokes} change={(id, values) => {
+            group.current = ''
+            put(strokes.map(line => (line.group ?? 'legacy') === id ? {...line, ...values} : line))
+          }} />
+          <button type="button" onClick={() => {
+            group.current = ''
+            setNotice('הקווים הבאים יישמרו כציור נפרד.')
+          }}>ציור נפרד</button>
+        </details>
+      )}
+      </div>
       <DrawingSurface roomId={close ? room.roomId : undefined}>
         <div
           aria-label="משטח יצירה"
@@ -555,6 +580,7 @@ function Sketch({
             style={{ left: cursor[0] + '%', top: cursor[1] + '%', background: color }}
           />
         </div>
+        {close && <DraftRemoval lines={strokes} room={room} change={put} />}
       </DrawingSurface>
       <small className="ink-hint">הזזה בחצים, רווח להתחלה ולסיום, Escape לביטול.</small>
       <small className={full ? 'pad-full' : 'pad-note'}>
@@ -580,9 +606,10 @@ function Sketch({
       <div className="creation-actions">
         <button
           className="creation-apply"
-          disabled={!!draft}
+          disabled={!!draft || conflict}
           onClick={async () => {
-            if (await send(direct('drawing', { target, strokes }))) {
+            if (await send(direct('drawing', { target, strokes, base: saved.map(s => s.id) }))) {
+              group.current = ''
               setPast([])
               setFuture([])
               setNotice('הציור עודכן אצל כל המשתתפים.')
@@ -598,6 +625,7 @@ function Sketch({
             setStrokes(saved)
             setPast([])
             setFuture([])
+            setConflict(false)
             setNotice('השינויים שלא הוחלו בוטלו.')
             close?.()
           }}
@@ -605,7 +633,8 @@ function Sketch({
           ביטול
         </button>
       </div>
-      {notice && <small role="status">{notice}</small>}
+      {conflict ? <small role="status">הציור המשותף השתנה. לחצו על ביטול כדי לטעון את הגרסה העדכנית.</small>
+        : notice && <small role="status">{notice}</small>}
     </>
   )
 }

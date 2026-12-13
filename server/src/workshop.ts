@@ -1,8 +1,15 @@
+import { removeLine } from './ink.js';
+import { randomUUID } from 'node:crypto';
 type Actor = { id: string; isHost: boolean; simulated: boolean };
 type Allowed = (id: string, key: "role" | "double" | "props") => boolean;
 type Member = Actor & { online: boolean; stage?: boolean };
 type Mode = "checkin" | "warmup" | "scene" | "chair" | "sharing";
-type Stroke = { author: string; color: string; points: [number, number][] };
+type Stroke = {
+  id: string;
+  pivot?: [number, number];
+  author: string; color: string; points: [number, number][];
+  group: string; width: number; scale?: number; rotation?: number;
+};
 const palette = ["#365e66", "#b96b54", "#d5aa57", "#82996a", "#7378a4"];
 const empty = () => ({
   enabled: false,
@@ -91,8 +98,15 @@ export class Workshops {
       s.strokes = [];
       return;
     }
+    if (op === "removeStroke") {
+      const i = s.strokes.findIndex(line => line.id === a.id);
+      if (i < 0 || (!actor.isHost && (!found(actor.id)?.stage || s.strokes[i].author !== actor.id)))
+        return reject();
+      s.strokes = removeLine(s.strokes, s.strokes[i]);
+      return;
+    }
     const artist = actor.isHost ? found(a.artist) : found(actor.id);
-    if (op === "undoStroke" || op === "stroke") {
+    if (op === "undoStroke" || op === "stroke" || op === "transformDrawing") {
       if (!artist || artist.isHost || (actor.isHost && !artist.simulated))
         return reject();
       const inScene =
@@ -102,6 +116,16 @@ export class Workshops {
           s.cast.includes(artist.id) ||
           s.double === artist.id);
       if (!artist.stage && !inScene) reject();
+      if (op === "transformDrawing") {
+        const { group, scale, rotation } = a;
+        const lines = s.strokes.filter(line => line.author === artist.id && line.group === group);
+        if (!lines.length ||
+            typeof scale !== 'number' || !Number.isFinite(scale) || scale < 0.25 || scale > 3 ||
+            typeof rotation !== 'number' || !Number.isFinite(rotation) || Math.abs(rotation) > 180)
+          return reject();
+        for (const line of lines) Object.assign(line, {scale, rotation});
+        return;
+      }
       if (op === "undoStroke") {
         const i = s.strokes.map((line) => line.author).lastIndexOf(artist.id);
         if (i < 0) return reject();
@@ -278,6 +302,12 @@ export class Workshops {
       return;
     }
     if (op === "stroke") {
+      const group = a.group ?? 'legacy', width = a.width ?? 3;
+      if (typeof group !== 'string' || !/^[a-zA-Z0-9_-]{1,48}$/.test(group) ||
+          typeof width !== 'number' || !Number.isFinite(width) || width < 1 || width > 12)
+        return reject();
+      if (s.strokes.some(line => line.author === artist!.id && line.group === group &&
+          (line.rotation || (line.scale ?? 1) !== 1))) return reject();
       if (s.strokes.length >= 60 || !palette.includes(String(a.color)))
         reject();
       const pts = a.points;
@@ -292,7 +322,7 @@ export class Workshops {
             p.every(
               (n) =>
                 typeof n === "number" &&
-                Number.isInteger(n) &&
+                Number.isFinite(n) &&
                 n >= 0 &&
                 n <= 100,
             ),
@@ -300,7 +330,9 @@ export class Workshops {
       )
         reject();
       s.strokes.push({
+        id: randomUUID(),
         author: artist!.id,
+        group, width,
         color: String(a.color),
         points: (pts as [number, number][]).map(([x, y]) => [x, y]),
       });

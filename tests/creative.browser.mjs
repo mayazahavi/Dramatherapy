@@ -305,6 +305,35 @@ try {
   await p.locator('.actor.onstage .body').first().waitFor()
   await validate()
   await capture('stage')
+
+  // Compare SVG joints in screen coordinates, including the transforms of each limb.
+  const joints = () => p.locator('.actor[data-id="1"]').evaluate((actor) => {
+    const point = (selector, x, y) => {
+      const matrix = actor.querySelector(selector).getScreenCTM()
+      const pt = new DOMPoint(x, y).matrixTransform(matrix)
+      return [pt.x, pt.y]
+    }
+    const face = actor.querySelector('.face').getBoundingClientRect()
+    return {
+      hip: point('.upper', 62, 62),
+      leg: point('.leg-left', 62, 62),
+      foot: point('.leg-right', 102, 119),
+      neck: point('.upper', 62, 0),
+      chin: [face.left + face.width / 2, face.bottom],
+      width: face.width,
+    }
+  })
+  const standing = await joints()
+  await set({ poses: { 1: 'bow' } })
+  await capture('bow')
+  const bow = await joints()
+  assert.deepEqual(bow.foot, standing.foot)
+  assert.ok(Math.hypot(bow.hip[0] - bow.leg[0], bow.hip[1] - bow.leg[1]) < 1, 'bow pivots at hips')
+  assert.ok(Math.abs(bow.chin[0] - bow.neck[0]) < 1 && Math.abs(bow.chin[1] - bow.neck[1]) < 5)
+  assert.ok(bow.chin[1] > standing.chin[1] + 0.1 * standing.width, 'head lowers with torso')
+  assert.equal(bow.width, standing.width)
+  await set({ poses: { 1: 'handsUp', 2: 'wave' } })
+  assert.deepEqual(await joints(), standing)
   assert.equal(await p.locator('.actor .body').count(), 2)
   await set(
     { double: { id: '3', target: '1', approved: true, accepted: true, body: true } },

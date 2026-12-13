@@ -15,6 +15,12 @@ export type Movement = 'guided' | 'free' | 'locked'
 export type Warmup = 'ball' | 'object' | 'theatre' | 'motion'
 export type Role = { id: string; role: string; slot?: number }
 export type DrawStroke = {
+  id?: string
+  author?: string
+  pivot?: [number, number]
+  group?: string
+  scale?: number
+  rotation?: number
   tool: 'brush' | 'eraser' | 'rect' | 'oval' | 'line'
   color: string
   width: number
@@ -95,5 +101,6 @@ export type Director = {
   drawings: Drawing[]
   props: Prop[]
   positions: Record<string, [number, number]>
+  avStops: { camera: number; mic: number }
   avRequest: { device: 'camera' | 'mic'; on: boolean; at: number } | null
 }

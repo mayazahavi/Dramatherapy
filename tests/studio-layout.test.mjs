@@ -1,6 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { arrange, unproject, project, handoffPoint } from '../web/src/stageLayout.ts'
+import { arrange, unproject, project, handoffPoint, chairRegion } from '../web/src/stageLayout.ts'
+import { nextBallRecipient } from '../web/src/ballPass.ts'
+
+test('ball follows clockwise seats, skipping facilitators, absences and blocked children', () => {
+  for (let count = 3; count <= 10; count++) {
+    const circle = ids(count).map((id, i) => ({
+      id, online: true, isHost: i === 0, stage: false, body: false, size: 1,
+    }))
+    const slots = arrange(1100, 640, circle, false, '', {})
+    for (let i = 1; i < count; i++) {
+      const next = nextBallRecipient(circle, circle[i].id, () => true)
+      assert.equal(next, circle[i === count - 1 ? 1 : i + 1].id)
+      const a = slots[i - 1], b = slots[i], c = slots[(i + 1) % count]
+      assert.ok((b.x - a.x) * (c.y - a.y) > (b.y - a.y) * (c.x - a.x))
+    }
+    if (count === 7) {
+      circle[2].online = false
+      circle[3].isHost = true
+      assert.equal(nextBallRecipient(circle, circle[1].id, id => id !== circle[4].id), circle[5].id)
+    }
+    assert.equal(nextBallRecipient(circle, circle[1].id, id => id === circle[1].id), '')
+    assert.equal(nextBallRecipient(circle, '', () => true), circle[1].id)
+  }
+})
 const ids = (n) => Array.from({ length: n }, (_, i) => 'person-' + i)
 function check(size, count, cast, open, center, positions = {}, compact = false) {
   const [width, height] = size
@@ -44,6 +67,22 @@ for (const size of [
       for (let stage = 0; stage <= n; stage++) check(size, n, stage, true, '')
     }
   })
+test('moving beside the empty chair keeps both actors clear of the chair and the audience', () => {
+  for (const [w,h] of [[1003,583], [820,470], [390,510]]) {
+    for (const size of [1,1.25,1.5]) {
+      const roster = ids(5).map((id,i) => ({id, stage:i === 1 || i === 4, size, body:true}))
+      const chair = chairRegion([w * .76,h * .66], w / 2, h * .045, {x:72,y:55})
+      const slots = arrange(w,h,roster,true,'',{'person-4':[50,55]},[{id:'person-4'},{id:'person-1'}],chair)
+      for (const actor of slots.filter(p => p.stage)) {
+        for (const other of [...slots,chair]) {
+          if (other === actor) continue
+          assert.ok(Math.abs(actor.x-other.x) >= (actor.w+other.w)/2 ||
+            Math.abs(actor.y-other.y) >= (actor.h+other.h)/2, 'overlap at ' + [w,h,size])
+        }
+      }
+    }
+  }
+})
 test('drag matches shared normalized position and refuses overlapping drops', () => {
   const pos = Object.fromEntries(ids(10).map((id) => [id, [50, 50]]))
   check([1000, 600], 10, 3, true, '', pos)
@@ -220,47 +259,49 @@ test('a double sits next to its own partner, even at row boundaries and after a 
   }
 })
 
-test('stage audience sits on the painted cushions, leaving the middle open for even groups', () => {
-  const seats = [[793], [1069, 519], [1329, 793, 271], [1329, 1069, 519, 271], [1329, 1069, 793, 519, 271]]
-  for (const [width, height] of [[1053, 644], [1600, 800], [390, 590], [320, 495]]) {
-    for (const [i, centers] of seats.entries()) {
-      for (const players of [0, 2]) {
-        const spectators = check([width, height], i + 1 + players, players, true, '').slice(players)
-        for (const [j, slot] of spectators.entries()) {
-          const x = 0.5 + (centers[j] / 1586 - 0.5) * (width < 620 ? 1.16 : 1)
-          assert.ok(Math.abs(slot.x - x * width) < 1, JSON.stringify({ width, players, i, j, x, slot }))
+test('one centered cushion per spectator, none on stage or in the circle', () => {
+  for (const size of [[1053,644], [1600,800], [1080,1760], [390,590], [320,495]]) {
+    for (let count = 1; count <= 12; count++) {
+      for (let players = 0; players <= count; players++) {
+        const slots = check(size, count, players, true, '')
+        assert.equal(slots.filter(p => p.cushionWidth).length, count - players)
+        for (const slot of slots) assert.equal(!!slot.cushionWidth, !slot.stage)
+      }
+      assert.ok(check(size, count, 0, false, '').every(p => !p.cushionWidth))
+    }
+  }
+})
+
+test('cushions fit inside the field above the dock, including both rows on narrow screens', () => {
+  for (const size of [[1053,644], [1600,800], [1080,1760], [390,590], [320,495], [680,330]]) {
+    const [w, h] = size
+    for (let n = 1; n <= 12; n++) {
+      const seats = check(size, n, 0, true, '')
+      const cushions = seats.map(p => {
+        const top = p.y + (p.face - p.label) / 2 - 0.27 * 0.56 * p.cushionWidth
+        return { x: p.x, top, bottom: top + 0.56 * p.cushionWidth, width: p.cushionWidth }
+      })
+      for (const [i, a] of cushions.entries()) {
+        const info = JSON.stringify([size, n, i, a])
+        assert.ok(a.x >= a.width / 2 && a.x + a.width / 2 <= w, info)
+        assert.ok(a.top >= 0 && a.bottom <= h, info)
+        for (const b of cushions.slice(i + 1)) {
+          assert.ok(Math.abs(b.x - a.x) >= (a.width + b.width) / 2 ||
+            b.top >= a.bottom || a.top >= b.bottom, info)
         }
       }
     }
   }
 })
 
-test('the name tag rests on the seat even when the toolbar changes the usable height', () => {
-  for (const [width, height, offset, usable] of [[1053, 707, 0, 644], [390, 791, 52, 590]]) {
-    const people = ids(4).map(id => ({ id, stage: false, size: 1, body: true }))
-    const seats = arrange(width, usable, people, true, '', {}, [], undefined, { height, offset })
-    for (const [i, seat] of seats.entries()) {
-      const top = i === 0 || i === 3 ? 765 : 811
-      const tagTop = offset + seat.y + (seat.face - seat.label) / 2
-      // If the dock covers a seat, the entire label must still clear it.
-      const safeTop = offset + usable - 4 - seat.label - 1.5
-      assert.ok(Math.abs(tagTop - Math.min(height * top / 992, safeTop)) < 1)
-      assert.ok(seat.y + seat.h / 2 <= usable - 4)
-    }
-  }
-})
-
-test('larger groups get centred extra cushions that stay put when a person moves', () => {
-  for (const size of [[1053, 644], [390, 590]]) {
-    for (let n = 6; n <= 10; n++) {
+test('a spectator can move without leaving a spare seat behind', () => {
+  for (const size of [[1053,644], [390,590]]) {
+    for (let n = 1; n <= 10; n++) {
       const resting = check(size, n, 0, true, '')
       const moved = check(size, n, 0, true, '', { 'person-0': [50, 30] })
-      for (const [i, person] of resting.entries()) {
-        assert.equal(person.extraSeat.x, person.x)
-        assert.deepEqual(moved[i].extraSeat, person.extraSeat)
-      }
       assert.notEqual(moved[0].y, resting[0].y)
-      assert.ok(check(size, n, 0, false, '').every(p => !p.extraSeat))
+      assert.equal(moved[0].cushionWidth, resting[0].cushionWidth)
+      assert.equal(moved.filter(s => s.cushionWidth).length, n)
     }
   }
 })

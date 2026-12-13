@@ -58,8 +58,12 @@ try {
   await click(host, 'אישור כניסה');
   await guest.getByRole('heading', { name: 'הכניסה אושרה' }).waitFor();
   await click(host, 'התחלת המפגש');
-  const verifyCall = async () => {
-    for (const p of [host, guest]) {
+  const verifyCall = async (first = false) => {
+    if (first) {
+      await guest.getByRole('button', {name:'כיבוי מצלמה', exact:true}).waitFor();
+      await guest.getByRole('button', {name:'השתקת מיקרופון', exact:true}).waitFor();
+    }
+    for (const p of first ? [host] : [host, guest]) {
       await click(p, 'הפעלת מצלמה');
       await click(p, 'הפעלת מיקרופון');
     }
@@ -70,7 +74,7 @@ try {
           (kind === 'audio' || el.videoWidth > 0))));
     }
   };
-  await verifyCall();
+  await verifyCall(true);
   await click(host, 'השהיה');
   await host.getByRole('heading', { name: 'המפגש מושהה' }).waitFor();
   for (const p of [host, guest]) await p.locator('video, audio').first().waitFor({ state: 'detached' });

@@ -1,8 +1,4 @@
 export type Point = [number, number]
-// Cushion centres on the seat tops in playhouse.webp (1586 x 992), right to left.
-const cushions: Point[] = [[1329, 765], [1069, 811], [793, 820], [519, 811], [271, 765]]
-const seatOrder = [[], [2], [1, 3], [0, 2, 4], [0, 1, 3, 4], [0, 1, 2, 3, 4]]
-export const playhouseScale = (width: number) => width < 620 ? 1.16 : 1
 type Entry = {
   id: string
   stage: boolean
@@ -19,7 +15,7 @@ export type Slot = Entry & {
   face: number
   label: number
   bodyHeight: number
-  extraSeat?: { x: number; y: number; width: number }
+  cushionWidth?: number
 }
 type Box = Pick<Slot, 'w' | 'h'>
 const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x))
@@ -73,7 +69,6 @@ export function arrange(
   positions: Record<string, Point>,
   roles: readonly { id: string; slot?: number }[] = [],
   chair?: Region,
-  floor = { height: H, offset: 0 },
 ): Slot[] {
   const cast = roster.filter((p) => p.stage),
     seats = roster.filter((p) => !p.stage && p.id !== center)
@@ -84,7 +79,7 @@ export function arrange(
   )
   const rank = new Map(ordered.map((q, i) => [q.id, i]))
   cast.sort((a, b) => (rank.get(a.id) ?? roles.length) - (rank.get(b.id) ?? roles.length))
-  const portrait = W < 620 && H > W * 1.12
+  const portrait = (open || W < 620) && H > W * 1.12
   const n = seats.length,
     m = cast.length,
     narrow = W < 570,
@@ -110,8 +105,6 @@ export function arrange(
   const label = clamp(Math.round(W * 0.036), 18, 26)
   const seatRows = portrait && n > 5 ? 2 : 1,
     seatCols = Math.max(1, Math.ceil(n / seatRows))
-  const fixedSeats = open && n <= cushions.length
-  const pitch = W * playhouseScale(W) * (248 / 1586)
   const seating = portrait ? H * (seatRows === 2 ? 0.38 : 0.265) : 0
   const zone = portrait ? H - (n ? seating : H * 0.13) : H * (n ? 0.695 : 0.88),
     slotHeight = zone / rows
@@ -130,18 +123,18 @@ export function arrange(
   const preferredFace = portrait
     ? Math.min(125, ((W - 12) * 0.81) / seatCols, (seating / seatRows) * 0.81 - label - 5)
     : Math.min(124, H * 0.18, ((W - 16) / Math.max(n, 1)) * 0.8)
-  const lower = fixedSeats && n >= 3 ? Math.min(preferredFace, pitch - 5) : preferredFace
+  const lower = Math.max(16, preferredFace)
   const base = Math.min(
     158,
     H * 0.226,
     W * (portrait ? (n > 7 ? 0.178 : n > 5 ? 0.214 : 0.261) : n > 7 ? 0.146 : 0.185),
   )
-  const make = (scale: number) => {
+  const make = (scale: number, castScale = 1) => {
     const slots = roster.map((p) => {
       const i = (p.stage ? cast : seats).findIndex((q) => q.id === p.id)
       const middle = p.id === center && !p.stage
       const face =
-        (p.stage ? castFace * (p.pairedWith ? 0.9 : 1) : open && !middle ? lower : base * (middle ? 1.05 : 1)) * scale
+        (p.stage ? castFace * castScale * (p.pairedWith ? 0.9 : 1) : open && !middle ? lower : base * (middle ? 1.05 : 1)) * scale
       const bodyHeight = p.stage && p.body ? face * 1.13 * p.size : p.compact ? face * 0.65 : 0
       const text = p.stage
         ? Math.min(44, Math.max(22, label * 1.6))
@@ -152,8 +145,11 @@ export function arrange(
       const w = p.stage
         ? Math.min(slotWidth - 4, Math.max(face * (p.pairedWith ? 1.32 : 1.65), 60))
         : open && !middle
-          ? Math.max(20, Math.min((W - 14) / seatCols - 5, face * 1.65, fixedSeats && n >= 3 ? pitch - 4 : W))
+          ? Math.max(20, Math.min((W - 14) / seatCols - 5, face * 1.65))
           : Math.max(face, Math.min(face * 1.32, 164))
+      const cushionWidth = open && !p.stage && !middle
+        ? Math.min((W - 12) / seatCols * 0.90, face * 1.6, H * 0.28)
+        : undefined
       let x = W * 0.5,
         y = H * 0.5
       if (p.stage) {
@@ -161,106 +157,98 @@ export function arrange(
           rowCount = Math.min(cols, m - row * cols)
         x += ((i % cols) - (rowCount - 1) / 2) * slotWidth
         y = portrait
-          ? (row + 1) * slotHeight - (castFace * scale * 2.695 + text + 3) / 2 - 4
+          ? (row + 1) * slotHeight - (castFace * castScale * scale * 2.695 + text + 3) / 2 - 4
           : H * (rows === 1 ? 0.047 : 0.018) + (row + 0.5) * slotHeight
-      } else if (!middle && fixedSeats) {
-        const [cx, cy] = cushions[seatOrder[n][i]]
-        x += (cx / 1586 - 0.5) * W * playhouseScale(W)
-        // The illustration fills the whole room, but the field excludes the toolbar.
-        // Rest the name tag on the cushion and keep the face above it.
-        y = (cy / 992) * floor.height - floor.offset - (face - text) / 2
-      } else if (!middle && open && portrait) {
-        const row = Math.floor(i / seatCols),
-          rowCount = Math.min(seatCols, n - row * seatCols)
-        const t = rowCount === 1 ? 0 : 1 - (2 * (i % seatCols)) / (rowCount - 1)
-        x += (t * (W - 12) * (rowCount - 1)) / (2 * rowCount)
-        y = H - seating + ((row + 0.53 - 0.115 * t * t) * seating) / seatRows
-      } else if (!middle && open) {
-        const t = n <= 1 ? 0 : (1 - (2 * i) / (n - 1)) * Math.min(1, 0.58 + 0.065 * n)
-        x += (W / 2 - Math.max(w / 2 + 7, W * 0.07)) * t
-        y = H * (0.892 - 0.135 * t * t)
+      } else if (cushionWidth) {
+        // Symmetric arc in the usable field. The last row is centered independently.
+        const row = Math.floor(i / seatCols)
+        const count = Math.min(seatCols, n - row * seatCols)
+        const t = count === 1 ? 0 : 1 - 2 * (i % seatCols) / (count - 1)
+        const pitch = Math.min((W - 12) / count, Math.max(w + 4, cushionWidth + 4, W * 0.344))
+        x += t * pitch * (count - 1) / 2
+        // The 250:140 cushion extends 73% of its height below the name tag.
+        const below = Math.max(h / 2, (face - text) / 2 + cushionWidth * 0.56 * 0.73)
+        const rowBottom = H - (seatRows - row - 1) * seating / seatRows
+        const arc = count > 2 ? H * (portrait ? 0.01 : 0.044) * t * t : 0
+        y = rowBottom - Math.max(below + 5, H * 0.105) - arc
       } else if (!middle) {
         const a = (i * Math.PI * 2) / Math.max(n, 1) + (n === 2 ? Math.PI / 2 : 0)
-        x -= W * (narrow ? 0.368 : 0.31) * Math.sin(a)
+        // Start at twelve o'clock and seat the roster clockwise in screen coordinates.
+        x += W * (narrow ? 0.368 : 0.31) * Math.sin(a)
         y -= H * 0.345 * Math.cos(a)
       }
-      const slot = bounded({ ...p, x, y, w, h, face, label: text, bodyHeight }, W, H)
-      if (open && !fixedSeats && !p.stage && !middle) {
-        // Keep the cushion in place even when its occupant moves manually.
-        slot.extraSeat = {
-          x: slot.x,
-          y: slot.y + (face - text) / 2,
-          width: Math.min(W / seatCols * 0.9, face * 1.55, H * 0.26),
-        }
-      }
-      return slot
+      return bounded({ ...p, x, y, w, h, face, label: text, bodyHeight, cushionWidth }, W, H)
     })
-    if (fixedSeats && m) {
-      for (const seat of slots.filter((p) => !p.stage && p.id !== center)) {
-        for (const actor of slots) {
-          if (actor.stage && collides(seat, actor)) {
-            seat.y = Math.min(H - seat.h / 2 - 4, actor.y + (actor.h + seat.h) / 2 + 3)
-          }
-        }
-      }
-    }
     return slots
   }
-  let result = make(1)
+  let scale = 1
+  let result = make(scale)
   // Prefer equal-sized heads. If small viewports crowd neighboring labels,
   // shrink the set uniformly before considering a moved position.
   for (
     let k = 1;
     k < 18 && result.some((a, i) => result.slice(i + 1).some((b) => collides(a, b)));
     k++
-  )
-    result = make(1 - k * 0.042)
-  // Process drops in stage order so a swap does not change collision priority.
-  // Resolve each double's position together with the target's own move.
-  const byId = new Map(result.map((q) => [q.id, q]))
-  for (const entry of [...cast, ...seats]) {
-    const a = byId.get(entry.id)!
-    if (a.pairedWith && byId.has(a.pairedWith)) continue
-    const twin = a.stage && result.find((q) => q.pairedWith === a.id)
-    const pos = positions[a.id]
-    const obstructed = (slot: Slot) => slot.stage && !!chair && collides(slot, chair)
-    if (!pos && !twin && !obstructed(a)) continue
-    const [x, y] = pos ? project(pos, a, W, H) : [a.x, a.y]
-    // Avoid covering a peer on a drop. Try the nearest free point, leaving
-    // the original seat available if no candidate fits at this resolution.
-    const valid = (slot: Slot) =>
-      !obstructed(slot) && !result.some((b) => a !== b && twin !== b && collides(slot, b))
-    for (let r = 0; r <= Math.max(W, H); r += Math.max(6, Math.min(W, H) / 48)) {
-      let found = false
-      for (let j = 0; j < (r ? 24 : 1); j++) {
-        const t = (Math.PI * j) / 12
-        const candidate = bounded({ ...a, x: x + r * Math.cos(t), y: y + r * Math.sin(t) }, W, H)
-        if (!valid(candidate)) continue
-        if (twin) {
-          const gap = (a.w + twin.w) / 2 + 5
-          const hint = positions[twin.id]
-          const preferredX = hint ? project(hint, twin, W, H)[0] : twin.x
-          const side = preferredX < candidate.x ? -1 : 1
-          const adjacent = [side, -side]
-            .map((s) => {
-              const x = candidate.x + s * gap
-              const y = candidate.y - (twin.body ? 0 : a.bodyHeight / 2)
-              return bounded({ ...twin, x, y }, W, H)
-            })
-            .find((q) => !collides(q, candidate) && valid(q))
-          if (!adjacent) continue
-          twin.x = adjacent.x
-          twin.y = adjacent.y
-        }
-        a.x = candidate.x
-        a.y = candidate.y
-        found = true
-        break
-      }
-      if (found) break
-    }
+  ) {
+    scale = 1 - k * 0.042
+    result = make(scale)
+  }
+  // If a chair is still hidden after moving the actors, retry with a smaller
+  // cast. Keep the audience scale and the shared positions unchanged.
+  for (const castScale of [1, 0.9, 0.8, 0.7, 0.6]) {
+    if (castScale < 1) result = make(scale, castScale)
+    place(result)
+    if (!chair || !result.some(p => p.stage && collides(p, chair))) break
   }
   return result
+
+  function place(result: Slot[]) {
+    // Process drops in stage order so a swap does not change collision priority.
+    // Resolve each double's position together with the target's own move.
+    const byId = new Map(result.map((q) => [q.id, q]))
+    for (const entry of [...cast, ...seats]) {
+      const a = byId.get(entry.id)!
+      if (a.pairedWith && byId.has(a.pairedWith)) continue
+      const twin = a.stage && result.find((q) => q.pairedWith === a.id)
+      const pos = positions[a.id]
+      const obstructed = (slot: Slot) => slot.stage && !!chair && collides(slot, chair)
+      if (!pos && !twin && !obstructed(a)) continue
+      const [x, y] = pos ? project(pos, a, W, H) : [a.x, a.y]
+      // Avoid covering a peer on a drop. Try the nearest free point, leaving
+      // the original seat available if no candidate fits at this resolution.
+      const valid = (slot: Slot) =>
+        !obstructed(slot) && !result.some((b) => a !== b && twin !== b && collides(slot, b))
+      for (let r = 0; r <= Math.max(W, H); r += Math.max(6, Math.min(W, H) / 48)) {
+        let found = false
+        for (let j = 0; j < (r ? 24 : 1); j++) {
+          const t = (Math.PI * j) / 12
+          const candidate = bounded({ ...a, x: x + r * Math.cos(t), y: y + r * Math.sin(t) }, W, H)
+          if (!valid(candidate)) continue
+          if (twin) {
+            const gap = (a.w + twin.w) / 2 + 5
+            const hint = positions[twin.id]
+            const preferredX = hint ? project(hint, twin, W, H)[0] : twin.x
+            const side = preferredX < candidate.x ? -1 : 1
+            const adjacent = [side, -side]
+              .map((s) => {
+                const x = candidate.x + s * gap
+                const y = candidate.y - (twin.body ? 0 : a.bodyHeight / 2)
+                return bounded({ ...twin, x, y }, W, H)
+              })
+              .find((q) => !collides(q, candidate) && valid(q))
+            if (!adjacent) continue
+            twin.x = adjacent.x
+            twin.y = adjacent.y
+          }
+          a.x = candidate.x
+          a.y = candidate.y
+          found = true
+          break
+        }
+        if (found) break
+      }
+    }
+  }
 }
 
 // Place the passing item towards the inside of the ring. Test its label as well as

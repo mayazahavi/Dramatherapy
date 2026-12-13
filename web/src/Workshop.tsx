@@ -1,6 +1,8 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { nextBallRecipient } from "./ballPass";
 import "./workshop.css";
 import { can } from "./director";
+import { drawingKey, inkMatrices, type Mark } from "./inkGeometry";
 import type { Snapshot } from "./room";
 export type WorkshopState = {
   enabled: boolean;
@@ -15,7 +17,7 @@ export type WorkshopState = {
   doubleApproved: boolean;
   decorate: boolean;
   cloth: Record<string, string>;
-  strokes: { author: string; color: string; points: [number, number][] }[];
+  strokes: (Mark & { id: string; author: string; color: string; width?: number })[];
   free: boolean;
   positions: Record<string, [number, number]>;
 };
@@ -49,21 +51,25 @@ type Send = (action: Actions) => Promise<boolean>;
 const line = (points: [number, number][]) =>
   points.map((p) => p.join(",")).join(" ");
 function StrokeArt({ s }: { s: WorkshopState }) {
+  const transforms = inkMatrices(s.strokes, 900, 490, true)
   return (
     <>
-      {s.strokes.map((stroke, i) => stroke.points.every(([x,y]) =>
-        x === stroke.points[0][0] && y === stroke.points[0][1]) ?
-        <circle key={i} cx={stroke.points[0][0]} cy={stroke.points[0][1]} r="1" fill={stroke.color} /> : (
+      {s.strokes.map((stroke, i) => {
+        const matrix = transforms.get(drawingKey(stroke))
+        return (
         <polyline
           key={i}
+          transform={matrix ? 'matrix(' + matrix.join(' ') + ')' : undefined}
           points={line(stroke.points)}
           stroke={stroke.color}
           fill="none"
-          strokeWidth="1.8"
+          vectorEffect="non-scaling-stroke"
+          strokeWidth={stroke.width ?? 3}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-      ))}
+        )
+      })}
     </>
   );
 }
@@ -100,6 +106,7 @@ export function WorkshopScene({
 }
 export type Drawing = {
   color: string;
+  width: number;
   commit: (points: [number, number][]) => void;
 };
 export function Paper({ drawing }: { drawing: Drawing }) {
@@ -108,7 +115,7 @@ export function Paper({ drawing }: { drawing: Drawing }) {
   const [draft, setDraft] = useState<XY[]>([]);
   const xy = (e: PointerEvent<SVGSVGElement>): XY => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const n = (x: number) => Math.max(0, Math.min(100, Math.round(100*x)));
+    const n = (x: number) => Math.max(0, Math.min(100, Math.round(10000*x) / 100));
     return [n((e.clientX-rect.left)/rect.width), n((e.clientY-rect.top)/rect.height)];
   };
   function cancel() { pen.current = null; setDraft([]); }
@@ -139,7 +146,7 @@ export function Paper({ drawing }: { drawing: Drawing }) {
       cancel();
     }}
     onPointerCancel={cancel} onLostPointerCapture={cancel}>
-    {draft.length > 0 && <polyline points={line(draft)} stroke={drawing.color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />}
+    {draft.length > 0 && <polyline points={line(draft)} stroke={drawing.color} vectorEffect="non-scaling-stroke" strokeWidth={drawing.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />}
   </svg>;
 }
 export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
@@ -154,6 +161,8 @@ export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
   const [choice, setChoice] = useState(""),
     [costume, setCostume] = useState(""),
     [who, setWho] = useState("");
+  const [ballPick, setBallPick] = useState("");
+  useEffect(() => setBallPick(""), [s?.turn, s?.mode, s?.enabled]);
   const id = kids.find((p) => p.id === choice)?.id || kids[0]?.id || "",
     dressId = host ? dressable.find((p) => p.id === costume)?.id || dressable[0]?.id || "" : own,
     target = online.find((p) => p.id === who)?.id || online[0]?.id || "";
@@ -194,6 +203,11 @@ export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
         <button onClick={() => act("enable", { value: true })}>פתיחת כלי המפגש</button>
       </section>
     ) : null;
+  const ball = s.mode === "warmup";
+  const receivers = ball ? online.filter(p => p.id !== s.turn && (p.isHost || can(d, p.id, "warmup"))) : online;
+  const passTo = ball
+    ? receivers.find(p => p.id === ballPick)?.id || nextBallRecipient(online, s.turn, id => can(d, id, "warmup")) || receivers[0]?.id
+    : target;
   const leadSim = host && kids.some((p) => p.id === s.lead);
   const volunteered = s.volunteers?.includes(own);
   const turnLabel = s.mode === "warmup" ? "הכדור אצל" : "רשות הדיבור אצל";
@@ -239,8 +253,8 @@ export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {
           )}
           {(host || (s.mode === "warmup" && canPass && s.turn === own)) && (
             <div className="wk-row">
-              {pick(target, setWho, online, "למי להעביר?")}
-              <button onClick={() => act("turn", { id: target })}>
+              {pick(passTo, ball ? setBallPick : setWho, receivers, "למי להעביר?")}
+              <button disabled={!passTo} onClick={() => act("turn", { id: passTo })}>
                 {s.mode === "warmup" ? "מסירת הכדור" : "העברת תור"}
               </button>
             </div>

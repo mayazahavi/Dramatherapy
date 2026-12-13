@@ -13,10 +13,11 @@ import { poses } from './Activities';
 import { Icon, colorNumber, colorSets, sceneNames } from './Art';
 import { Paper, WorkshopScene, type Drawing, type WorkshopState } from './Workshop';
 import { ChairArt, PropArt, catalog, Ink, type Kind } from './CreativeArt';
-import { arrange, chairRegion, chairWidth, handoffPoint, playhouseScale, unproject, type Point, type Slot } from './stageLayout';
+import { arrange, chairRegion, chairWidth, handoffPoint, unproject, type Point, type Slot } from './stageLayout';
 import { can, direct, directs, faceChoices, type Prop } from './director';
 import { useBackdrop, type Person, type Snapshot, type Scene, type useRoom } from './room';
 import './studio-stage.css';
+import { useStageRemoval } from './StageRemoval';
 type Media = Parameters<typeof useMediaActivity>[0];
 type Move = (pos: Point) => void;
 type StageProps = {
@@ -110,11 +111,13 @@ function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, s
 function StageObject({
   prop,
   chair,
+  pick,
   span,
   move,
 }: {
   prop?: Prop;
   chair?: Snapshot['director']['chair'];
+  pick?: ReturnType<ReturnType<typeof useStageRemoval>['pick']>;
   span: Point;
   move?: Move;
 }) {
@@ -135,7 +138,7 @@ function StageObject({
   return (
     <div
       {...attrs}
-      role={active ? 'group' : 'img'}
+      role={active || pick ? 'group' : 'img'}
       aria-label={(active ? 'הזזת ' : '') + name}
       title={name}
       className={[
@@ -151,6 +154,7 @@ function StageObject({
       <div style={{ transform: 'rotate(' + (prop?.rotation || 0) + 'deg)' }}>
         {prop ? <PropArt kind={prop.kind} color={prop.color} /> : <ChairArt />}
       </div>
+      {pick && <button type="button" className="pick-object" {...pick} />}
       {(chair || prop?.label) && <span className="set-label">{name}</span>}
     </div>
   );
@@ -322,6 +326,9 @@ function Avatar({
         } as CSSProperties
       }
     >
+      {box.cushionWidth && (
+        <div className="audience-cushion" aria-hidden="true" style={{ width: box.cushionWidth }} />
+      )}
       <div className="figure" style={{ '--body-scale': p.size } as CSSProperties}>
         {box.stage && activity.speaking && w >= 56 && (
           <svg className="actor-voice" viewBox="0 0 36 48" aria-hidden="true">
@@ -474,7 +481,7 @@ export function Stage(props: StageProps) {
     (d?.cast.length ?? 0) + Number((d?.double?.approved && d?.double?.accepted) || false) >= 3 ||
     people.filter((q) => q.stage).length >= 3 ||
     !!(workshop?.enabled && workshop.mode === 'scene');
-  const [[W, H, offset, floorHeight], setSize] = useState([1000, 630, 0, 630]);
+  const [[W, H, offset], setSize] = useState([1000, 630, 0]);
   useLayoutEffect(() => {
     const node = theater.current!;
     const shell = node.closest('.dt-stage');
@@ -495,7 +502,7 @@ export function Stage(props: StageProps) {
         badge && (w < 830 || ensemble)
           ? Math.min((h - bottom) * 0.23, badge.bottom - bounds.top + 5)
           : 0;
-      setSize([w, h - top - bottom, top, h]);
+      setSize([w, h - top - bottom, top]);
     };
     update();
     const observer = new ResizeObserver(update);
@@ -534,10 +541,7 @@ export function Stage(props: StageProps) {
   const top = offset + H * 0.045;
   const chair =
     open && d?.chair.visible ? chairRegion(sceneBox, W / 2, top - offset, d.chair) : undefined;
-  const slots = arrange(W, H, roster, open, middle, overlays, d?.cast, chair, {
-    height: floorHeight,
-    offset,
-  });
+  const slots = arrange(W, H, roster, open, middle, overlays, d?.cast, chair);
   useLayoutEffect(() => {
     if (movement?.layout)
       movement.layout.current = Object.fromEntries(
@@ -558,7 +562,9 @@ export function Stage(props: StageProps) {
         : '') || '';
   const paper = d?.drawings.find((x) => !x.target);
   const pressure = !!d?.activityPaused || !!d?.warmupPaused;
-  const actionable = !!room && !!send && room.status === 'active' && !drawing && !pressure;
+  const available = !!room && !!send && room.status === 'active' && !pressure;
+  const removal = useStageRemoval(available && d?.stageOpen ? room : undefined, send);
+  const actionable = available && !drawing && !removal.active;
   const edit = (item: Prop): Move | undefined =>
     actionable &&
     d &&
@@ -590,6 +596,7 @@ export function Stage(props: StageProps) {
   return (
     <div
       ref={theater}
+      data-removing={removal.active || undefined}
       data-crowded={count >= 8 || undefined}
       data-paused={pressure || undefined}
       className={
@@ -598,8 +605,9 @@ export function Stage(props: StageProps) {
       role="group"
       aria-label={open ? 'במה משותפת בסצנת ' + (backdrop ? 'רקע אישי' : sceneNames[scene]) : 'מעגל שיחה בחדר ניטרלי'}
     >
-      <div className="floor" style={open ? { backgroundSize: playhouseScale(W) * 100 + '% 100%' } : undefined}>
-        {slots.some((q) => q.extraSeat) && <div className="audience-rug" aria-hidden="true" />}
+      {removal.controls}
+      <div className="floor">
+        {open && <div className="audience-rug" aria-hidden="true" />}
         {open && (backdrop || scene !== 'studio') && (
           <div className={'backdrop ' + scene} style={backdrop ? { backgroundImage: `url(${backdrop})` } : undefined} aria-hidden="true" />
         )}
@@ -615,7 +623,8 @@ export function Stage(props: StageProps) {
           />
         )}
         <WorkshopScene workshop={workshop} />
-        {drawing && <Paper drawing={drawing} />}
+        {workshop && removal.layer(workshop.strokes, true)}
+        {drawing && !removal.active && <Paper drawing={drawing} />}
         {open && (
           <div
             className="scene-inset"
@@ -623,14 +632,16 @@ export function Stage(props: StageProps) {
             style={{ width: sceneBox[0], height: sceneBox[1], top }}
           >
             {paper && <Ink strokes={paper.strokes} />}
+            {paper && removal.layer(paper.strokes)}
             {d?.props
               .filter((p) => !p.target)
               .map((p) => (
-                <StageObject key={p.id} prop={p} span={sceneBox} move={edit(p)} />
+                <StageObject key={p.id} prop={p} span={sceneBox} move={edit(p)} pick={removal.pick(p.id)} />
               ))}
             {d?.chair.visible && (
               <StageObject
                 chair={d.chair}
+                pick={removal.pick('chair')}
                 span={sceneBox}
                 move={
                   actionable && room?.isHost
@@ -643,14 +654,6 @@ export function Stage(props: StageProps) {
         )}
       </div>
       <div className="studio-field" style={{ top: offset, height: H }}>
-        {slots.map(({ id, extraSeat }) => extraSeat && (
-          <div
-            key={'seat-' + id}
-            className="audience-cushion"
-            aria-hidden="true"
-            style={{ left: extraSeat.x, top: extraSeat.y, width: extraSeat.width }}
-          />
-        ))}
         {center && !open && !drawing && !middle && !s?.strokes.length && !handoff && !question && !s?.enabled && (
           <div className="circle-mid" style={{ top: H * 0.5 }}>
             {center}

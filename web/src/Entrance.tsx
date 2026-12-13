@@ -2,7 +2,7 @@ import { lazy, Suspense, useState, useEffect, type FormEvent } from 'react';
 import { Icon } from './Art';
 import { invitation, secureDeployment } from './room';
 import { DramaLogo, SymbolIcon, Profile, Popup, type Session } from './FoyerParts';
-import { MeetingSetup, type Screen } from './MeetingSetup';
+import { DurationField, MeetingSetup, type Screen } from './MeetingSetup';
 import { resetDevices } from './devices';
 import './entrance.css';
 const Preview = lazy(() =>
@@ -459,8 +459,9 @@ export function Entrance({ session: s }: { session: Session }) {
   const [popup, open] = useState<Dialog>(null),
     [alias, setAlias] = useState(() => room?.people.find((p) => p.id === room.selfId)?.name || 'מטפלת');
   const allowed = s.signedIn || !!room?.isHost;
+  const [demoDuration, setDemoDuration] = useState(0);
   async function beginDemo(demoMedia: boolean) {
-    if (await s.command({ op: 'create', seed: true, name: 'מנחה', demoMedia })) open(null);
+    if (await s.command({ op: 'create', seed: true, name: 'מנחה', demoMedia, duration: demoDuration })) open(null);
   }
   useEffect(() => {
     const me = room?.people.find((p) => p.id === room.selfId);
@@ -601,19 +602,24 @@ export function Entrance({ session: s }: { session: Session }) {
           )}
           {popup === 'demo' ? (
             <>
-              <div className="foyer-demo-options">
-                <button className="foyer-primary" aria-describedby="call-hint" disabled={!s.online || s.busy} onClick={() => void beginDemo(true)}>
+              <form className="foyer-demo-options" onSubmit={e => e.preventDefault()}>
+                <DurationField demo minutes={demoDuration} change={setDemoDuration} />
+                <button className="foyer-primary" aria-describedby="call-hint" disabled={!s.online || s.busy} type="button" onClick={e => {
+                  if (e.currentTarget.form?.reportValidity()) void beginDemo(true);
+                }}>
                   הדגמה עם שמע ווידאו
                 </button>
                 <p id="call-hint">
                   {s.mediaProfile === 'cloud' ? 'השיחה עוברת דרך LiveKit Cloud. ' : 'השיחה עוברת דרך שרת מקומי. '}
                   פותחים חלון נוסף למשתתף. בכל חלון בוחרים אם להפעיל מצלמה ומיקרופון.
                 </p>
-                <button className="foyer-secondary" aria-describedby="quiet-hint" disabled={!s.online || s.busy} onClick={() => void beginDemo(false)}>
+                <button className="foyer-secondary" aria-describedby="quiet-hint" disabled={!s.online || s.busy} type="button" onClick={e => {
+                  if (e.currentTarget.form?.reportValidity()) void beginDemo(false);
+                }}>
                   הדגמה שקטה
                 </button>
                 <p id="quiet-hint">לשיתוף מסך בזום. רק אצלך רואים את המצלמה. אין שידור קול או וידאו בין החלונות.</p>
-              </div>
+              </form>
               {s.error && <p role="alert">{s.error}</p>}
             </>
           ) : popup === 'help' ? (

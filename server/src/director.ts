@@ -1,3 +1,5 @@
+import { removeLine } from './ink.js'
+import { isDeepStrictEqual } from 'node:util'
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { Room, Persona } from './rooms.js'
 import type { Director, Permission, Permissions, Role, Prop, DrawStroke } from './director-types.js'
@@ -108,6 +110,7 @@ const defaults = (primaryId: string): Director => ({
   drawings: [],
   props: [],
   positions: {},
+  avStops: { camera: 0, mic: 0 },
   avRequest: null,
 })
 const get = (r: Room, id: unknown, offline = false) => {
@@ -213,6 +216,7 @@ export function clearActivity(r: Room, close = false) {
 }
 export class Direction {
   readonly data: Director
+  private readonly stops = new Map<string, Director['avStops']>()
   private readonly prompts = new Map<string, NonNullable<Director['avRequest']>>()
   constructor(primary: string) {
     this.data = defaults(primary)
@@ -267,6 +271,7 @@ export class Direction {
       artConsent: p.isHost || p.id === d.lead ? d.artConsent : d.artConsent.filter((id) => id === p.id),
       pausedBy: p.isHost ? d.pausedBy : d.pausedBy.filter((id) => id === p.id),
       overrides: p.isHost ? d.overrides : d.overrides[p.id] ? { [p.id]: d.overrides[p.id] } : {},
+      avStops: this.stops.get(p.id) ?? d.avStops,
       avRequest: this.prompts.get(p.id) ?? null,
     }
   }
@@ -310,6 +315,7 @@ export class Direction {
   lost(p: Persona) {
     const d = this.data
     this.prompts.delete(p.id)
+    this.stops.delete(p.id)
     d.hands = d.hands.filter((id) => id !== p.id)
     if (d.skipId === p.id) d.skipId = ''
     delete d.expressions[p.id]
@@ -359,11 +365,18 @@ export class Direction {
       turn: 'warmup',
       stroke: 'draw',
       undoStroke: 'draw',
+      removeStroke: 'draw',
+      transformDrawing: 'draw',
       cloth: 'props',
     }
     if (c.op === 'workshop' && typeof c.action === 'string' && Object.hasOwn(actions, c.action)) {
       const key = actions[c.action]
       requirePermission(d, p, key)
+      if (key === 'draw') {
+        if (c.action === 'removeStroke') check(d.stageOpen)
+        check(!d.activityPaused, 'הפעילות מושהית')
+        if (p.isHost && typeof c.artist === 'string') check(permitted(d, c.artist, 'draw'))
+      }
       if (!p.isHost && key === 'move') check(!d.warmupPaused && d.movement !== 'locked')
       if (!p.isHost && key === 'warmup') check(!d.warmupPaused)
     }
@@ -388,7 +401,7 @@ export class Direction {
     if (d.cast.length) {
       if (operation === 'workshop')
         check(
-          ['stroke', 'undoStroke', 'clearDrawing'].includes(String(c.action)),
+          ['stroke', 'undoStroke', 'removeStroke', 'transformDrawing', 'clearDrawing'].includes(String(c.action)),
           'יש לסיים את הפעילות תחילה',
         )
       check(
@@ -489,11 +502,16 @@ export class Direction {
       host(p)
       const target = get(r, c.id)
       check(!target.simulated && target.id !== p.id)
-      this.prompts.set(target.id, {
-        at: now,
-        on: bool(c.on),
-        device: choice(c.device, ['camera', 'mic'] as const),
-      })
+      const device = choice(c.device, ['camera', 'mic'] as const)
+      if (!bool(c.on)) {
+        check(r.started && !target.isHost)
+        // Keep independent counters so two quick stops survive batched snapshots.
+        const stops = this.stops.get(target.id) ?? d.avStops
+        this.stops.set(target.id, { ...stops, [device]: stops[device] + 1 })
+        if (this.prompts.get(target.id)?.device === device) this.prompts.delete(target.id)
+        return
+      }
+      this.prompts.set(target.id, { at: now, on: true, device })
       return
     }
     if (action === 'dismissAV') {
@@ -813,7 +831,7 @@ export class Direction {
       d.chairRequest = null
       return
     }
-    if (['prop', 'editProp', 'removeProp', 'clearProps', 'drawing'].includes(action)) {
+    if (['prop', 'editProp', 'removeProp', 'clearProps', 'drawing', 'removeMark'].includes(action)) {
       this.creative(r, p, c)
       return
     }
@@ -1198,6 +1216,17 @@ export class Direction {
       check(p.isHost || p.id === id || shared(id))
       return id
     }
+    const scene = d.drawings.find((q) => !q.target)
+    if (c.action === 'removeMark') {
+      requirePermission(d, p, 'draw')
+      requirePermission(d, p, 'background')
+      const mark = scene?.strokes.find((line) => line.id === c.id)
+      check(scene && mark && mark.tool !== 'eraser' && (p.isHost || mark.author === p.id))
+      scene.strokes = removeLine(scene.strokes, mark)
+      if (!scene.strokes.some((line) => line.tool !== 'eraser'))
+        d.drawings = d.drawings.filter((q) => q !== scene)
+      return
+    }
     if (c.action === 'drawing') {
       requirePermission(d, p, 'draw')
       const target = targetId(c.target)
@@ -1209,6 +1238,10 @@ export class Direction {
         'נדרשות הרשאות ציור ורקע כדי לצייר על הבמה',
       )
       check(Array.isArray(c.strokes) && c.strokes.length <= 32, 'ניתן לצייר עד 32 קווים')
+      const previous = scene?.strokes ?? []
+      const remaining = new Map(previous.map((line) => [line.id, line]))
+      if (!target && c.base !== undefined)
+        check(isDeepStrictEqual(c.base, previous.map((line) => line.id)), 'הציור השתנה. יש לטעון את הגרסה העדכנית.')
       let points = 0
       const strokes: DrawStroke[] = c.strokes.map((entry) => {
         check(
@@ -1219,7 +1252,12 @@ export class Direction {
         )
         points += entry.points.length
         check(points <= 900, 'הציור מפורט מדי')
-        return {
+        if (entry.group !== undefined)
+          check(typeof entry.group === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(entry.group))
+        const line: DrawStroke = {
+          ...(typeof entry.group === 'string' ? { group: entry.group } : {}),
+          ...(entry.scale !== undefined ? { scale: num(entry.scale, 0.25, 3) } : {}),
+          ...(entry.rotation !== undefined ? { rotation: num(entry.rotation, -180, 180) } : {}),
           tool: choice(entry.tool, ['brush', 'eraser', 'rect', 'oval', 'line'] as const),
           color: color(entry.color),
           width: num(entry.width, 1, 14),
@@ -1228,7 +1266,22 @@ export class Direction {
             return [num(pt[0]), num(pt[1])]
           }),
         }
+        if (target) return line
+        // IDs and authors come only from the server. A draft cannot revive a deleted line.
+        const old = typeof entry.id === 'string' ? remaining.get(entry.id) : undefined
+        check(entry.id === undefined || old, 'הציור השתנה. יש לטעון את הגרסה העדכנית.')
+        if (old) remaining.delete(old.id)
+        const next = {
+          ...line, id: old?.id ?? randomUUID(), author: old?.author ?? p.id,
+          ...(old?.pivot ? { pivot: old.pivot } : {}),
+        }
+        if (!p.isHost && old && old.author !== p.id) check(isDeepStrictEqual(next, old))
+        if (!p.isHost && !old && line.tool === 'eraser')
+          check(previous.every((s) => s.author === p.id), 'בציור משותף אפשר להסיר פריט שלך ישירות מהבמה.')
+        return next
       })
+      if (!target && !p.isHost)
+        check([...remaining.values()].every((s) => s.author === p.id), 'אפשר להסיר רק ציורים שלך')
       d.drawings = d.drawings.filter((v) => v.target !== target)
       if (strokes.length) d.drawings.push({ target, strokes })
       return

@@ -29,17 +29,21 @@
 .shared-studio.theater.performing .floor {
   background-image: url('./assets/playhouse.webp');
 }
-/* Beyond five spectators, replace the painted row with individual cushions. */
+/* Cover all five seats in the room artwork, even when the audience is empty. */
 .shared-studio .audience-rug {
   position: absolute;
-  inset: 72% -4% -10%;
-  border-radius: 50% 50% 0 0 / 9% 9% 0 0;
-  background: radial-gradient(ellipse at 50% 0%, #f4acc9, #d183b6 54%, #a74e8b);
-  box-shadow: inset 0 3px 8px #fff0f450, 0 -2px 5px #68234840;
+  inset: 70% 0 0;
+  pointer-events: none;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M0 4H10C23 4 23 21 50 21S77 4 90 4H100V100H0Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Cfilter id='t'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.64' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23t)' opacity='.18' d='M0 0h150v150H0z'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse at 50% 0%, #ffd0bd, #e59fc2 42%, #a45891 95%);
 }
 .shared-studio .audience-cushion {
   position: absolute;
   pointer-events: none;
+  left: 50%;
+  top: calc(50% + (var(--diam) - var(--caption)) / 2);
   aspect-ratio: 250 / 140;
   transform: translate(-50%, -27%);
   border-radius: 50% / 51% 51% 42% 42%;
@@ -190,6 +194,16 @@
   font-size: clamp(14px, 1.75cqw, 20px);
   -webkit-line-clamp: 2;
 }
+@property --bow-angle {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
+@property --body-h {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
 .shared-studio .studio-person {
   position: absolute;
   display: flex;
@@ -204,7 +218,9 @@
     top 0.52s ease,
     left 0.52s ease,
     width 0.32s ease,
-    height 0.32s ease;
+    height 0.32s ease,
+    --body-h 0.28s,
+    --bow-angle 0.48s ease-in-out;
   pointer-events: none;
 }
 .shared-studio .studio-person.onstage {
@@ -501,7 +517,6 @@
   stroke: currentColor;
 }
 .shared-studio .limb,
-.shared-studio .upper,
 .shared-studio .puppet {
   transform-origin: 62px 15px;
   transition: transform 0.48s cubic-bezier(0.35, 0.15, 0.28, 1.22);
@@ -511,9 +526,26 @@
 .shared-studio .puppet {
   transform-origin: 62px 62px;
 }
-.shared-studio .pose-bow .upper {
-  transform: skewX(-17deg) scaleY(0.79);
-  transform-origin: 62px 0;
+/* The neck follows a 62-unit arc around the hip in the 124 x 130 body.
+   Keep the video, labels and head accessories upright along that same arc. */
+.shared-studio .studio-person[data-pose='bow']:has(.actor-body) {
+  --bow-angle: 46deg;
+}
+.shared-studio .upper {
+  transform-origin: 62px 62px;
+  transform: rotate(var(--bow-angle));
+}
+.shared-studio .studio-person .figure > :not(.actor-body),
+.shared-studio .studio-person.onstage .actor-name {
+  --torso: calc(var(--body-h) * 62 / 130);
+  translate: calc(var(--torso) * sin(var(--bow-angle)))
+    calc(var(--torso) * (1 - cos(var(--bow-angle))));
+}
+.shared-studio .pose-bow .arm-left {
+  transform: rotate(-28deg);
+}
+.shared-studio .pose-bow .arm-right {
+  transform: rotate(14deg);
 }
 .shared-studio .pose-sit .leg-left {
   transform: rotate(42deg) scaleY(0.6);
@@ -578,6 +610,12 @@
   inset: 5% 12% auto;
   width: 76%;
   height: 59%;
+}
+/* While writing, names and draggable avatars must not intercept the pencil. */
+.shared-studio:has(.draw-paper) .studio-field,
+.shared-studio:has(.draw-paper) .studio-field *,
+.shared-studio:has(.draw-paper) .scene-inset * {
+  pointer-events: none !important;
 }
 .shared-studio .set-object {
   position: absolute;

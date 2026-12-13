@@ -15,7 +15,7 @@ type Status = 'off' | 'connecting' | 'connected' | 'failed'
 type Notify = (generation: string) => void
 type Devices = { cameraId?: string; microphoneId?: string; speakerId?: string }
 
-// Wait for explicit clicks before accessing a camera or microphone. Never persist a ticket.
+// Device capture is separate from connecting. Never persist a ticket.
 export function useStageMedia(
   ticket: MediaTicket | null | undefined,
   active: boolean,
@@ -27,7 +27,8 @@ export function useStageMedia(
   const [status, setStatus] = useState<Status>('off')
   const [error, setError] = useState<string | null>(null)
   const [audioBlocked, setBlocked] = useState(false)
-  const pending = useRef(new Set<string>())
+  type Opening = { owner: Room; cancelled: boolean; track?: { stop: () => void } }
+  const pending = useRef(new Map<string, Opening>())
   const connectedRoom = useRef<Room | null>(null)
   const [, refresh] = useReducer((n) => n + 1, 0)
   const handlers = useRef({ onConnected, onLost })
@@ -105,22 +106,43 @@ export function useStageMedia(
       closed = true
       connectedRoom.current = null
       clearTimeout(deadline)
+      for (const [source, entry] of pending.current) {
+        if (entry.owner !== instance) continue
+        entry.cancelled = true
+        entry.track?.stop()
+        pending.current.delete(source)
+      }
       instance.removeAllListeners()
       void instance.disconnect()
     }
   }, [active, url, token, generation])
 
   const current = active && ticket && status === 'connected' ? room : null
-  async function toggle(camera: boolean) {
+  const opening = (source: Track.Source) => {
+    const entry = pending.current.get(source)
+    return !!current && entry?.owner === current && !entry.cancelled
+  }
+  async function setPublishing(camera: boolean, enable?: boolean) {
     if (!current || connectedRoom.current !== current) return
     const local = current.localParticipant
     const source = camera ? Track.Source.Camera : Track.Source.Microphone
-    if (pending.current.has(source)) return
-    pending.current.add(source)
+    const published = local.getTrackPublication(source)?.track
+    const previous = pending.current.get(source)
+    const on = enable ?? !(published || previous)
+    if (!on && previous) {
+      previous.cancelled = true
+      previous.track?.stop()
+      refresh()
+      return
+    }
+    if (previous || on === Boolean(published)) return
+    const entry: Opening = { owner: current, cancelled: false }
+    if (on) pending.current.set(source, entry)
     setError(null)
+    refresh()
     try {
-      const published = local.getTrackPublication(source)?.track
-      if (published) {
+      if (!on && published) {
+        published.stop()
         await local.unpublishTrack(published, true)
       } else {
         // Ask for the device first. This avoids reserving an audio publication
@@ -129,7 +151,8 @@ export function useStageMedia(
         const options = preferred ? { deviceId: { exact: preferred } } : true
         const [track] = await local.createTracks(camera ? { video: options } : { audio: options })
         if (!track) throw new Error('No device track')
-        if (connectedRoom.current !== current) {
+        entry.track = track
+        if (entry.cancelled || connectedRoom.current !== current) {
           track.stop()
           return
         }
@@ -139,14 +162,15 @@ export function useStageMedia(
           track.stop()
           throw error
         }
-        if (connectedRoom.current !== current) {
+        if (entry.cancelled || connectedRoom.current !== current) {
           track.stop()
+          await local.unpublishTrack(track, true)
           return
         }
       }
       refresh()
     } catch {
-      if (connectedRoom.current === current) {
+      if (!entry.cancelled && connectedRoom.current === current) {
         setError(
           camera
             ? 'אין גישה למצלמה. בדקו את הרשאות הדפדפן.'
@@ -154,7 +178,10 @@ export function useStageMedia(
         )
       }
     } finally {
-      pending.current.delete(source)
+      if (pending.current.get(source) === entry) {
+        pending.current.delete(source)
+        refresh()
+      }
     }
   }
   async function startAudio() {
@@ -191,8 +218,12 @@ export function useStageMedia(
     switchDevice,
     camera: current?.localParticipant.isCameraEnabled ?? false,
     microphone: current?.localParticipant.isMicrophoneEnabled ?? false,
-    toggleCamera: () => toggle(true),
-    toggleMicrophone: () => toggle(false),
+    openingCamera: opening(Track.Source.Camera),
+    openingMicrophone: opening(Track.Source.Microphone),
+    setCamera: (on: boolean) => setPublishing(true, on),
+    setMicrophone: (on: boolean) => setPublishing(false, on),
+    toggleCamera: () => setPublishing(true),
+    toggleMicrophone: () => setPublishing(false),
   }
 }
 

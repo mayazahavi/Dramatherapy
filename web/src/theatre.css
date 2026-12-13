@@ -45,18 +45,18 @@ button.primary,
   background: linear-gradient(#8958b6, #653b92);
   color: #fff;
   border-color: #673c93;
+  /* Keep the lower edge inside the button, clear of the keyboard focus ring. */
   box-shadow:
     inset 0 1px #ffffff54,
-    0 3px 0 #48276a,
-    0 6px 13px #50275a22;
+    inset 0 -2px #48276a,
+    0 2px 6px #50275a18;
 }
 button.primary:hover:not(:disabled),
 .lobby button.primary:hover:not(:disabled) {
   background: linear-gradient(#7749a8, #57327e);
 }
 button.primary:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: 0 1px #48276a;
+  box-shadow: inset 0 2px 4px #31174d66;
 }
 button.danger {
   background: #b93e55;
@@ -195,8 +195,8 @@ button.danger:not(:disabled):hover {
   color: #51366b;
   background: linear-gradient(white, #f5ecfc);
   box-shadow:
-    0 3px 0 #c7acd4,
-    0 6px 15px #76486f1c;
+    inset 0 -2px #c7acd4,
+    0 2px 6px #76486f18;
 }
 .quick-links {
   display: flex;

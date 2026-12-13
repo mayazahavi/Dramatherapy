@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { DrawStroke } from './director'
+import { drawingKey, inkMatrices } from './inkGeometry'
 export const catalog = {
   cloth: 'בד',
   crown: 'כתר',
@@ -192,8 +193,12 @@ export function Ink({ strokes, body = false }: { strokes: DrawStroke[]; body?: b
     ctx.clearRect(0, 0, W, H)
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
+    const transforms = inkMatrices(strokes, W, H)
     for (const stroke of strokes) {
       if (!stroke.points.length) continue
+      const matrix = transforms.get(drawingKey(stroke))
+      ctx.save()
+      if (matrix) ctx.transform(...matrix)
       const { tool, color, width, points } = stroke
       const [a, b] = points[0],
         [z, t] = points[points.length - 1]
@@ -217,6 +222,7 @@ export function Ink({ strokes, body = false }: { strokes: DrawStroke[]; body?: b
         }
       }
       ctx.stroke()
+      ctx.restore()
     }
   }, [strokes, body])
   return (

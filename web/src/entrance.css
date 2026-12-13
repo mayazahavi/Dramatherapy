@@ -742,6 +742,17 @@
   min-width: 28px;
   text-align: center;
 }
+.foyer-duration {
+  min-width: 0;
+}
+.foyer-schedule #duration-help { margin-inline-start: auto; }
+.foyer-schedule #duration-help,
+.foyer-duration > small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #5e4869;
+}
 .foyer-schedule label {
   display: flex;
   gap: 8px;

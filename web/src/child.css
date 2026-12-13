@@ -59,9 +59,6 @@
   border: 2px solid white;
   box-shadow: 0 0 0 1px #8b7c96;
 }
-.child-room .child-cue .child-colors button[aria-pressed='true'] {
-  outline: 3px solid #382044;
-}
 .child-phase {
   font-size: 0.94em;
   color: #705377;
@@ -178,8 +175,9 @@
   width: 42px;
   height: 42px;
 }
-.child-room .child-colors button[aria-pressed='true'] {
-  outline: 3px solid #382044;
+.child-room .child-colors button[aria-pressed='true'],
+.child-room .child-cue .child-colors button[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px #382044;
 }
 .child-arrows button {
   width: 50px;

@@ -273,6 +273,11 @@ async function run() {
     await co.locator('.actor.onstage').nth(1).waitFor();
     await lead.locator('.workshop-panel').waitFor({ state: 'hidden' });
     await checkFaces(host, 9);
+    for (const page of [host, co, lead, helper, shadow]) {
+      await page.locator('.actor.onstage').nth(1).waitFor();
+      assert.equal(await page.locator('.actor.seated .audience-cushion').count(), 7);
+      assert.equal(await page.locator('.actor.onstage .audience-cushion').count(), 0);
+    }
     for (const p of [lead, helper])
       if (!(await p.locator('.dt-side').isVisible())) await click(p, 'התפקיד שלי');
     step = 'role swap requires participant and host consent';
@@ -313,6 +318,7 @@ async function run() {
     await click(chair, 'הסרת הכיסא');
     await click(await panel(host, 'שיתוף וסגירה'), 'מעבר לשיתוף');
     await helper.locator('.actor.onstage').first().waitFor({ state: 'hidden' });
+    assert.equal(await helper.locator('.audience-cushion').count(), 0);
     step = 'cohost exit and resume';
     await click(co, 'יציאה מהמפגש');
     await click(co, 'אישור יציאה');

@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { chromium } from 'playwright';
+import { joinChild } from './join-child.mjs';
+
+const origin = 'http://127.0.0.1:4312';
+assert.ok(process.env.STAGE_TEST_WEB === '4312' && process.env.STAGE_TEST_KEY_2);
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({
+  executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),
+});
+const click = (page, name) =>
+  page.getByRole('button', { name, exact: typeof name === 'string' }).click();
+async function open(url) {
+  assert.equal(new URL(url).origin, origin);
+  const page = await browser.newPage({ viewport: {width: 1366, height: 768}, locale: 'he-IL' });
+  page.setDefaultTimeout(6500);
+  await page.goto(url);
+  return page;
+}
+// Shift the display clock only. Keep socket timers and the actual room running.
+const skip = (page, minutes) => page.evaluate(n => {
+  window.originalNow ??= Date.now;
+  Date.now = () => window.originalNow() + n * 60000;
+  document.dispatchEvent(new Event('visibilitychange'));
+}, minutes);
+
+try {
+  const host = await open(origin + '/#dev-key');
+  await host.getByLabel('מפתח מנחה מקומי').fill(process.env.STAGE_TEST_KEY);
+  await click(host, 'התחברות');
+  await click(host, /יצירת מפגש טיפולי חדש/);
+  await host.getByLabel('כינוי').fill('מנחה ראשית');
+  await click(host, 'שתי מטפלות');
+  await host.getByLabel(/משך בדקות/).fill('45');
+  await click(host, 'המשך להרשאות');
+  await click(host, 'יצירת מפגש');
+  await click(host, 'שיתוף קישור');
+  const child = await open(await host.getByRole('link', {name:'פתיחת חלון משתתף'}).getAttribute('href'));
+  await host.keyboard.press('Escape');
+  await click(host, /הזמנת מטפלת נוספת/);
+  await click(host, 'שיתוף קישור למטפלת');
+  const second = await open(await host.getByRole('link', { name:'פתיחת חלון למטפלת נוספת' }).getAttribute('href'));
+  await host.keyboard.press('Escape');
+  await host.keyboard.press('Escape');
+  await click(host, 'המשך להכנת המפגש');
+  await second.getByText('כלי פיתוח', {exact:true}).click();
+  await click(second, 'כניסה עם מפתח');
+  await second.getByLabel('כינוי').fill('מנחה נוספת');
+  await second.getByLabel('מפתח מנחה מקומי').fill(process.env.STAGE_TEST_KEY_2);
+  await click(second, 'כניסה כמטפלת נוספת');
+  await second.getByRole('heading', {name:'הכנה למפגש'}).waitFor();
+  await joinChild(child, 'בדיקה');
+  await click(host, 'אישור כניסה');
+  await click(host, 'התחלת המפגש');
+  await child.locator('.child-room').waitFor();
+  await second.setViewportSize({width:390,height:844});
+  for (const page of [host, second]) {
+    await page.locator('.dt-time').getByText('נותרו 45 דק׳').waitFor();
+    await skip(page, 34);
+    await page.getByText('נותרו 11 דק׳').waitFor();
+    assert.equal(await page.locator('.dt-time-notice').count(), 0);
+  }
+  for (const n of [10, 5]) {
+    for (const page of [host, second]) {
+      await skip(page, 45 - n);
+      const notice = page.locator('.dt-time-notice');
+      await notice.getByText('נותרו ' + n + ' דקות לסיום המתוכנן').waitFor();
+      const bounds = await notice.boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width + 1);
+      if (process.env.STAGE_CLOCK_CAPTURE && n === 10)
+        await page.screenshot({path: process.env.STAGE_CLOCK_CAPTURE + page.viewportSize().width + '.png'});
+      await click(page, 'סגירת תזכורת הזמן');
+      await skip(page, 45 - n + 0.25);
+      assert.equal(await notice.count(), 0);
+    }
+    await skip(child, 45 - n);
+    assert.equal(await child.locator('.dt-time,.dt-time-notice').count(), 0);
+  }
+  await click(host, /התראות/);
+  for (const n of [10, 5])
+    assert.equal(await host.getByText('תזכורת של ' + n + ' דקות לפני הסיום המתוכנן').count(), 1);
+  for (const page of [host, second]) {
+    await skip(page, 48);
+    await page.getByText('מעבר לזמן').waitFor();
+    await page.locator('.dt-time bdi').getByText(/^00:48:/).waitFor();
+  }
+  // Socket.IO checks Date.now() against its real heartbeat deadline when sending.
+  for (const page of [host, second, child])
+    await page.evaluate(() => { Date.now = window.originalNow; });
+  await click(host, 'השהיה');
+  await host.getByRole('heading', {name:'המפגש מושהה'}).waitFor();
+  await child.locator('.dt-frozen').waitFor();
+  await click(host, 'המשך המפגש');
+  await child.locator('.child-room .shared-studio').waitFor();
+  await click(host, 'סיום המפגש');
+  await click(host, 'סיום לכולם');
+  await child.getByRole('heading', {name:'המפגש הסתיים'}).waitFor();
+  console.log('PASS two facilitators, private 10/5 reminders, dismiss, history, overtime and manual end');
+} finally {
+  await browser.close();
+}

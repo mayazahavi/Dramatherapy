@@ -326,7 +326,8 @@ export function Roster({ r, send, go, chosen }: Panels) {
   const d = r.director;
   async function request(id: string, device: string, on = true) {
     if (await send(direct('requestAV', { id, device, on })))
-      info('הבקשה נשלחה. הבחירה נשארת אצל המשתתף.');
+      info(on ? 'הבקשה נשלחה. הבחירה נשארת אצל המשתתף.' :
+        device === 'camera' ? 'נשלחה הוראה לכיבוי המצלמה.' : 'נשלחה הוראה להשתקת המיקרופון.');
   }
   return (
     <>
@@ -407,7 +408,8 @@ export function Roster({ r, send, go, chosen }: Panels) {
                     <>
                       <button onClick={() => request(p.id, 'camera')}>בקשה להפעלת מצלמה</button>
                       <button onClick={() => request(p.id, 'mic')}>בקשה להפעלת מיקרופון</button>
-                      <button onClick={() => request(p.id, 'mic', false)}>בקשת השתקה</button>
+                      <button onClick={() => request(p.id, 'mic', false)}>השתקת המיקרופון של {p.name}</button>
+                      <button onClick={() => request(p.id, 'camera', false)}>כיבוי המצלמה של {p.name}</button>
                       {sent && <small role="status">{sent}</small>}
                     </>
                   )}

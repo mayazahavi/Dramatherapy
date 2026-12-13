@@ -28,13 +28,14 @@ async function open() {
 try {
   const host = await open();
   const child = await open();
-  await host.goto('http://127.0.0.1:4310/');
+  const origin = 'http://127.0.0.1:' + (Number(process.env.STAGE_DEV_WEB_PORT) || 4310);
+  await host.goto(origin);
   await click(host, 'פתיחת הדגמה');
   await click(host, 'הדגמה עם שמע ווידאו');
   await host.getByText('השיחה מחוברת', { exact: true }).waitFor();
   await click(host, 'הזמנה למפגש');
   const link = await host.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href');
-  assert.equal(new URL(link).origin, 'http://127.0.0.1:4310');
+  assert.equal(new URL(link).origin, origin);
   await child.goto(link);
   await joinChild(child, 'יעל');
   await child.getByRole('heading', { name: 'ממתינים לאישור' }).waitFor();
@@ -42,11 +43,10 @@ try {
   await click(host, 'משתתפים במפגש');
   await click(host, 'אישור כניסה');
   await child.getByText('מחוברים לשיחה', { exact: true }).waitFor();
-  for (const page of [host, child]) {
-    assert.equal(await page.locator('video').count(), 0);
-    await click(page, 'הפעלת מצלמה');
-    await click(page, 'הפעלת מיקרופון');
-  }
+  await button(child, 'כיבוי מצלמה').waitFor();
+  await button(child, 'השתקת מיקרופון').waitFor();
+  await click(host, 'הפעלת מצלמה');
+  await click(host, 'הפעלת מיקרופון');
   for (const page of [host, child]) {
     await page.waitForFunction(() =>
       [...document.querySelectorAll('.face video')].filter((v) => v.videoWidth && v.currentTime > 0).length === 2 &&
@@ -54,6 +54,57 @@ try {
         a.srcObject?.getAudioTracks().some((t) => t.readyState === 'live')),
     );
   }
+  await click(host, 'פעולות עבור יעל');
+  await click(host, 'השתקת המיקרופון של יעל');
+  await button(child, 'הפעלת מיקרופון').waitFor();
+  await button(child, 'כיבוי מצלמה').waitFor();
+  await click(host, 'כיבוי המצלמה של יעל');
+  await button(child, 'הפעלת מצלמה').waitFor();
+  await host.waitForFunction(() => document.querySelectorAll('.face video').length === 1 &&
+    ![...document.querySelectorAll('audio')].some(el => el.srcObject?.active));
+  await click(host, 'בקשה להפעלת מצלמה');
+  await click(child, 'בקשה שממתינה לאישור שלך');
+  await child.getByText('המטפלת מבקשת להפעיל את המצלמה').waitFor();
+  await click(child, 'לא עכשיו');
+  await button(child, 'הפעלת מצלמה').waitFor();
+  await click(child, 'הפעלת מצלמה');
+  await click(child, 'הפעלת מיקרופון');
+  await button(child, 'כיבוי מצלמה').waitFor();
+  await button(child, 'השתקת מיקרופון').waitFor();
+  await click(child, 'כיבוי מצלמה');
+  await click(child, 'השתקת מיקרופון');
+  await button(child, 'הפעלת מצלמה').waitFor();
+  await button(child, 'הפעלת מיקרופון').waitFor();
+  // Opt out of video and stop a delayed mic before permission resolves.
+  const late = await open();
+  await late.addInitScript(() => {
+    const devices = navigator.mediaDevices;
+    const acquire = devices.getUserMedia.bind(devices);
+    window.calls = [];
+    devices.getUserMedia = async constraints => {
+      window.calls.push({ camera: !!constraints.video, mic: !!constraints.audio });
+      await new Promise(resolve => { window.releaseCapture = resolve; });
+      window.delayed = await acquire(constraints);
+      return window.delayed;
+    };
+  });
+  await late.goto(link);
+  await late.getByLabel('איך קוראים לך?', { exact:true }).fill('רוני');
+  await click(late, 'המשך להכנה למפגש');
+  await late.getByRole('checkbox', {name:'מצלמה', exact:true}).uncheck();
+  await click(late, 'הצטרפות למפגש');
+  await late.getByRole('heading', { name:'ממתינים לאישור' }).waitFor();
+  assert.deepEqual(await late.evaluate(() => window.calls), []);
+  await click(host, 'אישור כניסה');
+  await late.waitForFunction(() => !!window.releaseCapture);
+  assert.deepEqual(await late.evaluate(() => window.calls), [{camera:false, mic:true}]);
+  await click(host, 'פעולות עבור רוני');
+  await click(host, 'השתקת המיקרופון של רוני');
+  await late.getByText('צוות ההנחיה השתיק את המיקרופון').waitFor();
+  await late.evaluate(() => window.releaseCapture());
+  await late.waitForFunction(() => window.delayed && !window.delayed.active);
+  await button(late, 'הפעלת מיקרופון').waitFor();
+  await button(late, 'הפעלת מצלמה').waitFor();
   await click(host, 'השהיה');
   await child.locator('.dt-frozen').waitFor();
   await child.waitForFunction(() => !document.querySelector('video,audio'));
@@ -66,7 +117,7 @@ try {
   await click(host, 'סיום המפגש');
   await click(host, 'סיום לכולם');
   await child.getByRole('heading', { name: 'המפגש הסתיים' }).waitFor();
-  console.log('PASS live demo with independent consent, bidirectional media, pause, muted resume and end.');
+  console.log('PASS auto-join after admission, two-way live demo, host stops, voluntary restart, child stops, muted resume and end.');
 } finally {
   await browser.close();
 }

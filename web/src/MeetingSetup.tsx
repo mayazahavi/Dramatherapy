@@ -14,7 +14,35 @@ import {
   type Settings,
 } from './FoyerParts';
 import { Preflight } from './Preflight';
+import { reminders } from './meetingTime';
 import type { Snapshot } from './room';
+
+function DurationHelp({ minutes }: { minutes: number }) {
+  const times = reminders.filter(n => !minutes || minutes > n);
+  return (
+    <small id="duration-help">
+      {times.length === 2 ? 'תזכורות 10 ו־5 דקות לפני הסיום.' :
+        times.length === 1 ? 'תזכורת 5 דקות לפני הסיום.' : 'ללא תזכורות מראש.'}
+      {' '}הסיום ידני.
+    </small>
+  );
+}
+
+export function DurationField({ minutes, change, demo }: {
+  minutes: number; change: (value: number) => void; demo?: boolean;
+}) {
+  return (
+    <div className="foyer-duration">
+      <label>
+        משך בדקות <small>(אופציונלי)</small>
+        <input type="number" min="1" max="1440" step="1" dir="auto"
+          placeholder="משך מתוכנן" aria-describedby="duration-help"
+          value={minutes || ''} onChange={e => change(Number(e.target.value))} />
+      </label>
+      {demo && <DurationHelp minutes={minutes} />}
+    </div>
+  );
+}
 
 export type Screen = 'dashboard' | 'details' | 'permissions' | 'invitation' | 'equipment';
 
@@ -209,19 +237,7 @@ function Details({
             </span>
           </div>
         )}
-        <label>
-          משך בדקות <small>(אופציונלי)</small>
-          <input
-            type="number"
-            min="1"
-            max="1440"
-            step="1"
-            dir="auto"
-            placeholder="משך מתוכנן"
-            value={v.duration || ''}
-            onChange={(e) => update({ ...v, duration: Number(e.target.value) })}
-          />
-        </label>
+        <DurationField minutes={v.duration} change={duration => update({ ...v, duration })} />
       </div>
       <div className="foyer-schedule">
         <label>
@@ -245,6 +261,7 @@ function Details({
             onChange={(e) => update({ ...v, startsAt: e.target.value })}
           />
         )}
+        <DurationHelp minutes={v.duration} />
       </div>
       <div className="foyer-approval">
         <SymbolIcon name="privacy" />
