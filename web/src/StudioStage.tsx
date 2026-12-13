@@ -13,7 +13,7 @@ import { poses } from './Activities';
 import { Icon, colorNumber, colorSets, sceneNames } from './Art';
 import { Paper, WorkshopScene, type Drawing, type WorkshopState } from './Workshop';
 import { ChairArt, PropArt, catalog, Ink, type Kind } from './CreativeArt';
-import { arrange, chairRegion, chairWidth, handoffPoint, unproject, type Point, type Slot } from './stageLayout';
+import { arrange, chairRegion, chairWidth, handoffPoint, playhouseScale, unproject, type Point, type Slot } from './stageLayout';
 import { can, direct, directs, faceChoices, type Prop } from './director';
 import { useBackdrop, type Person, type Snapshot, type Scene, type useRoom } from './room';
 import './studio-stage.css';
@@ -474,7 +474,7 @@ export function Stage(props: StageProps) {
     (d?.cast.length ?? 0) + Number((d?.double?.approved && d?.double?.accepted) || false) >= 3 ||
     people.filter((q) => q.stage).length >= 3 ||
     !!(workshop?.enabled && workshop.mode === 'scene');
-  const [[W, H, offset], setSize] = useState([1000, 630, 0]);
+  const [[W, H, offset, floorHeight], setSize] = useState([1000, 630, 0, 630]);
   useLayoutEffect(() => {
     const node = theater.current!;
     const shell = node.closest('.dt-stage');
@@ -495,7 +495,7 @@ export function Stage(props: StageProps) {
         badge && (w < 830 || ensemble)
           ? Math.min((h - bottom) * 0.23, badge.bottom - bounds.top + 5)
           : 0;
-      setSize([w, h - top - bottom, top]);
+      setSize([w, h - top - bottom, top, h]);
     };
     update();
     const observer = new ResizeObserver(update);
@@ -534,7 +534,10 @@ export function Stage(props: StageProps) {
   const top = offset + H * 0.045;
   const chair =
     open && d?.chair.visible ? chairRegion(sceneBox, W / 2, top - offset, d.chair) : undefined;
-  const slots = arrange(W, H, roster, open, middle, overlays, d?.cast, chair);
+  const slots = arrange(W, H, roster, open, middle, overlays, d?.cast, chair, {
+    height: floorHeight,
+    offset,
+  });
   useLayoutEffect(() => {
     if (movement?.layout)
       movement.layout.current = Object.fromEntries(
@@ -595,7 +598,8 @@ export function Stage(props: StageProps) {
       role="group"
       aria-label={open ? 'במה משותפת בסצנת ' + (backdrop ? 'רקע אישי' : sceneNames[scene]) : 'מעגל שיחה בחדר ניטרלי'}
     >
-      <div className="floor">
+      <div className="floor" style={open ? { backgroundSize: playhouseScale(W) * 100 + '% 100%' } : undefined}>
+        {slots.some((q) => q.extraSeat) && <div className="audience-rug" aria-hidden="true" />}
         {open && (backdrop || scene !== 'studio') && (
           <div className={'backdrop ' + scene} style={backdrop ? { backgroundImage: `url(${backdrop})` } : undefined} aria-hidden="true" />
         )}
@@ -639,6 +643,14 @@ export function Stage(props: StageProps) {
         )}
       </div>
       <div className="studio-field" style={{ top: offset, height: H }}>
+        {slots.map(({ id, extraSeat }) => extraSeat && (
+          <div
+            key={'seat-' + id}
+            className="audience-cushion"
+            aria-hidden="true"
+            style={{ left: extraSeat.x, top: extraSeat.y, width: extraSeat.width }}
+          />
+        ))}
         {center && !open && !drawing && !middle && !s?.strokes.length && !handoff && !question && !s?.enabled && (
           <div className="circle-mid" style={{ top: H * 0.5 }}>
             {center}

@@ -1,4 +1,8 @@
 export type Point = [number, number]
+// Cushion centres on the seat tops in playhouse.webp (1586 x 992), right to left.
+const cushions: Point[] = [[1329, 765], [1069, 811], [793, 820], [519, 811], [271, 765]]
+const seatOrder = [[], [2], [1, 3], [0, 2, 4], [0, 1, 3, 4], [0, 1, 2, 3, 4]]
+export const playhouseScale = (width: number) => width < 620 ? 1.16 : 1
 type Entry = {
   id: string
   stage: boolean
@@ -15,6 +19,7 @@ export type Slot = Entry & {
   face: number
   label: number
   bodyHeight: number
+  extraSeat?: { x: number; y: number; width: number }
 }
 type Box = Pick<Slot, 'w' | 'h'>
 const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x))
@@ -68,6 +73,7 @@ export function arrange(
   positions: Record<string, Point>,
   roles: readonly { id: string; slot?: number }[] = [],
   chair?: Region,
+  floor = { height: H, offset: 0 },
 ): Slot[] {
   const cast = roster.filter((p) => p.stage),
     seats = roster.filter((p) => !p.stage && p.id !== center)
@@ -104,6 +110,8 @@ export function arrange(
   const label = clamp(Math.round(W * 0.036), 18, 26)
   const seatRows = portrait && n > 5 ? 2 : 1,
     seatCols = Math.max(1, Math.ceil(n / seatRows))
+  const fixedSeats = open && n <= cushions.length
+  const pitch = W * playhouseScale(W) * (248 / 1586)
   const seating = portrait ? H * (seatRows === 2 ? 0.38 : 0.265) : 0
   const zone = portrait ? H - (n ? seating : H * 0.13) : H * (n ? 0.695 : 0.88),
     slotHeight = zone / rows
@@ -119,16 +127,17 @@ export function arrange(
       H * (portrait ? 0.255 : 0.202),
     ),
   )
-  const lower = portrait
+  const preferredFace = portrait
     ? Math.min(125, ((W - 12) * 0.81) / seatCols, (seating / seatRows) * 0.81 - label - 5)
     : Math.min(124, H * 0.18, ((W - 16) / Math.max(n, 1)) * 0.8)
+  const lower = fixedSeats && n >= 3 ? Math.min(preferredFace, pitch - 5) : preferredFace
   const base = Math.min(
     158,
     H * 0.226,
     W * (portrait ? (n > 7 ? 0.178 : n > 5 ? 0.214 : 0.261) : n > 7 ? 0.146 : 0.185),
   )
   const make = (scale: number) => {
-    return roster.map((p) => {
+    const slots = roster.map((p) => {
       const i = (p.stage ? cast : seats).findIndex((q) => q.id === p.id)
       const middle = p.id === center && !p.stage
       const face =
@@ -143,7 +152,7 @@ export function arrange(
       const w = p.stage
         ? Math.min(slotWidth - 4, Math.max(face * (p.pairedWith ? 1.32 : 1.65), 60))
         : open && !middle
-          ? Math.max(20, Math.min((W - 14) / seatCols - 5, face * 1.65))
+          ? Math.max(20, Math.min((W - 14) / seatCols - 5, face * 1.65, fixedSeats && n >= 3 ? pitch - 4 : W))
           : Math.max(face, Math.min(face * 1.32, 164))
       let x = W * 0.5,
         y = H * 0.5
@@ -154,6 +163,12 @@ export function arrange(
         y = portrait
           ? (row + 1) * slotHeight - (castFace * scale * 2.695 + text + 3) / 2 - 4
           : H * (rows === 1 ? 0.047 : 0.018) + (row + 0.5) * slotHeight
+      } else if (!middle && fixedSeats) {
+        const [cx, cy] = cushions[seatOrder[n][i]]
+        x += (cx / 1586 - 0.5) * W * playhouseScale(W)
+        // The illustration fills the whole room, but the field excludes the toolbar.
+        // Rest the name tag on the cushion and keep the face above it.
+        y = (cy / 992) * floor.height - floor.offset - (face - text) / 2
       } else if (!middle && open && portrait) {
         const row = Math.floor(i / seatCols),
           rowCount = Math.min(seatCols, n - row * seatCols)
@@ -169,8 +184,27 @@ export function arrange(
         x -= W * (narrow ? 0.368 : 0.31) * Math.sin(a)
         y -= H * 0.345 * Math.cos(a)
       }
-      return bounded({ ...p, x, y, w, h, face, label: text, bodyHeight }, W, H)
+      const slot = bounded({ ...p, x, y, w, h, face, label: text, bodyHeight }, W, H)
+      if (open && !fixedSeats && !p.stage && !middle) {
+        // Keep the cushion in place even when its occupant moves manually.
+        slot.extraSeat = {
+          x: slot.x,
+          y: slot.y + (face - text) / 2,
+          width: Math.min(W / seatCols * 0.9, face * 1.55, H * 0.26),
+        }
+      }
+      return slot
     })
+    if (fixedSeats && m) {
+      for (const seat of slots.filter((p) => !p.stage && p.id !== center)) {
+        for (const actor of slots) {
+          if (actor.stage && collides(seat, actor)) {
+            seat.y = Math.min(H - seat.h / 2 - 4, actor.y + (actor.h + seat.h) / 2 + 3)
+          }
+        }
+      }
+    }
+    return slots
   }
   let result = make(1)
   // Prefer equal-sized heads. If small viewports crowd neighboring labels,

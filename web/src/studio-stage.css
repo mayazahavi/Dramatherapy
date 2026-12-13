@@ -29,6 +29,23 @@
 .shared-studio.theater.performing .floor {
   background-image: url('./assets/playhouse.webp');
 }
+/* Beyond five spectators, replace the painted row with individual cushions. */
+.shared-studio .audience-rug {
+  position: absolute;
+  inset: 72% -4% -10%;
+  border-radius: 50% 50% 0 0 / 9% 9% 0 0;
+  background: radial-gradient(ellipse at 50% 0%, #f4acc9, #d183b6 54%, #a74e8b);
+  box-shadow: inset 0 3px 8px #fff0f450, 0 -2px 5px #68234840;
+}
+.shared-studio .audience-cushion {
+  position: absolute;
+  pointer-events: none;
+  aspect-ratio: 250 / 140;
+  transform: translate(-50%, -27%);
+  border-radius: 50% / 51% 51% 42% 42%;
+  background: url('./assets/playhouse.webp') 50% 91.55% / 634.4% 708.57%;
+  box-shadow: 0 5px 6px #5f224980;
+}
 .shared-studio .studio-field {
   position: absolute;
   inset-inline: 0;
@@ -62,7 +79,6 @@
     background-position: 48% center;
   }
   .shared-studio.theater.performing .floor {
-    background-size: 146% 100%;
     background-position: center;
   }
   .shared-studio.theater .floor .backdrop {

@@ -219,3 +219,48 @@ test('a double sits next to its own partner, even at row boundaries and after a 
     assert.ok(Math.abs(target.x - twin.x) < width * 0.5)
   }
 })
+
+test('stage audience sits on the painted cushions, leaving the middle open for even groups', () => {
+  const seats = [[793], [1069, 519], [1329, 793, 271], [1329, 1069, 519, 271], [1329, 1069, 793, 519, 271]]
+  for (const [width, height] of [[1053, 644], [1600, 800], [390, 590], [320, 495]]) {
+    for (const [i, centers] of seats.entries()) {
+      for (const players of [0, 2]) {
+        const spectators = check([width, height], i + 1 + players, players, true, '').slice(players)
+        for (const [j, slot] of spectators.entries()) {
+          const x = 0.5 + (centers[j] / 1586 - 0.5) * (width < 620 ? 1.16 : 1)
+          assert.ok(Math.abs(slot.x - x * width) < 1, JSON.stringify({ width, players, i, j, x, slot }))
+        }
+      }
+    }
+  }
+})
+
+test('the name tag rests on the seat even when the toolbar changes the usable height', () => {
+  for (const [width, height, offset, usable] of [[1053, 707, 0, 644], [390, 791, 52, 590]]) {
+    const people = ids(4).map(id => ({ id, stage: false, size: 1, body: true }))
+    const seats = arrange(width, usable, people, true, '', {}, [], undefined, { height, offset })
+    for (const [i, seat] of seats.entries()) {
+      const top = i === 0 || i === 3 ? 765 : 811
+      const tagTop = offset + seat.y + (seat.face - seat.label) / 2
+      // If the dock covers a seat, the entire label must still clear it.
+      const safeTop = offset + usable - 4 - seat.label - 1.5
+      assert.ok(Math.abs(tagTop - Math.min(height * top / 992, safeTop)) < 1)
+      assert.ok(seat.y + seat.h / 2 <= usable - 4)
+    }
+  }
+})
+
+test('larger groups get centred extra cushions that stay put when a person moves', () => {
+  for (const size of [[1053, 644], [390, 590]]) {
+    for (let n = 6; n <= 10; n++) {
+      const resting = check(size, n, 0, true, '')
+      const moved = check(size, n, 0, true, '', { 'person-0': [50, 30] })
+      for (const [i, person] of resting.entries()) {
+        assert.equal(person.extraSeat.x, person.x)
+        assert.deepEqual(moved[i].extraSeat, person.extraSeat)
+      }
+      assert.notEqual(moved[0].y, resting[0].y)
+      assert.ok(check(size, n, 0, false, '').every(p => !p.extraSeat))
+    }
+  }
+})
