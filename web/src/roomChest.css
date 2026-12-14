@@ -110,3 +110,7 @@
     font-size: 12px;
   }
 }
+
+.chest-activity-items { display: flex; flex-wrap: wrap; align-items: center; }
+.prop-shelf .chest-activity-items { grid-column: 1 / -1; }
+.chest-items button:disabled { opacity: .45; cursor: default; }
