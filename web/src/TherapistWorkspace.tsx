@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RoomAudio, VideoFace, useStageMedia } from '@stage/media/react';
 import { DemoFace, useDemoCamera } from './DemoCamera';
 import { Icon, Mark, RoomBrand } from './Art';
+import { FeedbackBar } from './SessionPanel';
 import { Stage } from './StudioStage';
 import { Glyph } from './Glyph';
 import { MeetingClock } from './MeetingClock';
@@ -201,6 +202,8 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             if (section !== 'alerts') mark(true);
           }} />
         )}
+        {r.tools?.summary !== 'off' && r.tools?.summary && !frozen &&
+          <button onClick={() => go('summary')}>{r.tools.summary === 'asking' ? 'ממתינים להסכמה' : 'סיכום פעיל'}</button>}
         <div className="dt-title">
           <Icon name="people" />
           <bdi>
@@ -263,6 +266,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
         </aside>
         <section className="dt-stage" aria-label="מרחב המפגש">
           <div className="dt-scene" inert={frozen}>
+            {!frozen && <FeedbackBar r={r} send={send} />}
             <Stage
               room={r}
               send={send}
@@ -320,8 +324,8 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
               {!host &&
                 (d.avRequest ||
                   d.roleInvites?.some((x) => x.id === r.selfId) ||
-                  d.swap?.to === r.selfId ||
-                  (d.double && d.lead === r.selfId && !d.double.accepted)) &&
+                  d.swap?.pendingIds.includes(r.selfId) ||
+                  (d.double?.approved && d.double.pendingIds.includes(r.selfId))) &&
                 hidden && (
                   <button className="primary" onClick={() => hide(false)}>
                     בקשה שממתינה לאישור שלך
@@ -382,6 +386,8 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                       ? 'השיחה נעצרה. אפשר להמשיך כשכולם מוכנים.'
                       : 'ממתינים לחזרת המטפלת.'}
                 </p>
+                {s.online && r.tools && r.tools.summary !== 'off' &&
+                  <button onClick={() => send({op:'session', action:'stopSummary'})}>הפסקת הסיכום</button>}
                 {host && s.online && (
                   <button className="primary" onClick={() => send({ op: 'continue' })}>
                     המשך המפגש
@@ -518,6 +524,9 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   : 'המפגש יושהה עד לחזרת מטפלת.'
                 : 'כדי להיכנס שוב יידרש אישור מטפלת.'}
           </p>
+          {confirm === 'end' && r.tools?.facts && (
+            <p>הסיכום הזמני יימחק בסיום. <button onClick={() => {ask(''); go('summary')}}>לעיון בסיכום</button></p>
+          )}
           <div className="dt-row">
             <button onClick={() => ask('')}>חזרה למפגש</button>
             <button

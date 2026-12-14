@@ -255,12 +255,17 @@ function Join({ s, roomId }: { s: Session; roomId: string }) {
             צריך לכתוב שם או כינוי כדי להמשיך.
           </p>
         ) : (
-          <p id="child-name-hint">כדאי לבחור שם שהמטפלת תכיר.</p>
+          <p id="child-name-hint">כדאי לבחור כינוי שהמטפלת תכיר. בהתנסות משתמשים בשם בדוי.</p>
         )}
         <button type="submit" className="foyer-primary">
           המשך להכנה למפגש
           <Icon name="left" />
         </button>
+        <details className="child-privacy">
+          <summary>מה רואים ושומעים?</summary>
+          <p>לפני אישור הכניסה הקבוצה לא רואה או שומעת אותך. במפגש אפשר לכבות מצלמה ומיקרופון בכל רגע.</p>
+          <p>אם הצוות יבקש לסכם זמני משחק ומסירות, אפשר לסרב ולהמשיך לשחק. הסיכום נמחק בסיום.</p>
+        </details>
         <p className="child-approval">
           <SymbolIcon name="privacy" />
           המטפלת תאשר את הכניסה לחדר

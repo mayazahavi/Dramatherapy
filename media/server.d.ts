@@ -14,6 +14,7 @@ export class StageMedia {
     identity: string,
     generation: string,
     authorized: () => boolean,
+    microphone?: boolean,
   ): Promise<boolean>
   present(roomId: string, identity: string): Promise<boolean>
   remove(roomId: string, identity: string): Promise<void>

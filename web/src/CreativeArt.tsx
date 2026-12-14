@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef } from 'react'
-import type { DrawStroke } from './director'
-import { drawingKey, inkMatrices } from './inkGeometry'
+import { useLayoutEffect, useRef } from 'react';
+import type { DrawStroke } from './director';
+import { drawingKey, inkMatrices } from './inkGeometry';
 export const catalog = {
   cloth: 'בד',
   crown: 'כתר',
@@ -11,8 +11,14 @@ export const catalog = {
   ball: 'כדור',
   scarf: 'צעיף',
   flower: 'פרח',
-}
-export type Kind = keyof typeof catalog
+  bag: 'תיק',
+  book: 'ספר',
+  umbrella: 'מטרייה',
+  heart: 'לב',
+  cube: 'קופסה',
+  seat: 'כיסא לתפאורה',
+};
+export type Kind = keyof typeof catalog;
 export function PropArt({ kind, color }: { kind: string; color: string }) {
   return (
     <svg
@@ -26,7 +32,36 @@ export function PropArt({ kind, color }: { kind: string; color: string }) {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {kind === 'heart' ? (
+      {kind === 'bag' ? (
+        <g>
+          <path d="M37 25V17Q37 8 49 8T62 17V25" strokeWidth="6" fill="none" />
+          <rect x="14" y="24" width="72" height="64" rx="12" />
+          <path d="M12 36Q12 21 22 21H78Q88 21 88 36V50Q50 72 12 50Z" />
+          <path d="M24 31H52" stroke="white" strokeWidth="5" opacity=".55" />
+          <rect x="43" y="53" width="14" height="17" rx="3" fill="#ffcf59" />
+        </g>
+      ) : kind === 'book' ? (
+        <g transform="rotate(-13 50 50)">
+          <path d="M14 15H83V73H22L14 81Z" />
+          <path d="M17 71H83Q77 79 83 87H17Q9 79 17 71Z" fill="#fff3d7" />
+          <path d="M26 16V70M17 82H75" fill="none" />
+          <rect x="34" y="28" width="37" height="17" rx="3" fill="#fff3d7" />
+          <path d="M41 36H64" />
+          <path d="M54 78H66V93L60 88 54 93Z" fill="#e05a71" />
+        </g>
+      ) : kind === 'umbrella' ? (
+        <g>
+          <path d="M50 9V79C50 96 31 96 31 79" strokeWidth="6" fill="none" />
+          <path d="M5 56C5 2 95 2 95 56Q85 47 73 56Q50 45 27 56Q16 47 5 56Z" />
+          <path d="M27 56Q28 21 50 16Q71 21 73 56Q50 45 27 56Z" fill="#fff" fillOpacity=".4" />
+        </g>
+      ) : kind === 'seat' ? (
+        <g>
+          <path d="M20 54V15Q50 6 80 15V54ZM22 66V89H31V66ZM69 66V89H78V66Z" />
+          <path d="M20 53H80L90 61V71H10V61Z" />
+          <path d="M12 61H88M30 23H50" fill="none" stroke="#fff" opacity=".55" strokeWidth="4" />
+        </g>
+      ) : kind === 'heart' ? (
         <g>
           <path d="M50 90C34 76 7 57 7 33C7 9 35 5 50 25C65 5 93 9 93 33C93 57 66 76 50 90Z" />
           <path d="M18 34Q20 21 32 22" stroke="#fff" strokeWidth="6" opacity=".72" fill="none" />
@@ -93,12 +128,7 @@ export function PropArt({ kind, color }: { kind: string; color: string }) {
             stroke="#fdfdff"
             strokeWidth="4"
           />
-          <path
-            d="M17 46Q22 21 46 18M73 75Q65 85 46 85"
-            stroke="white"
-            strokeWidth="8"
-            fill="none"
-          />
+          <path d="M17 46Q22 21 46 18M73 75Q65 85 46 85" stroke="white" strokeWidth="8" fill="none" />
         </g>
       ) : kind === 'cloth' ? (
         <>
@@ -180,51 +210,39 @@ export function PropArt({ kind, color }: { kind: string; color: string }) {
         </>
       )}
     </svg>
-  )
+  );
 }
 export function Ink({ strokes, body = false }: { strokes: DrawStroke[]; body?: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null)
+  const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const c = ref.current,
-      ctx = c?.getContext('2d')
-    if (!c || !ctx) return
+      ctx = c?.getContext('2d');
+    if (!c || !ctx) return;
     const W = c.width,
-      H = c.height
-    ctx.clearRect(0, 0, W, H)
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    const transforms = inkMatrices(strokes, W, H)
-    for (const stroke of strokes) {
-      if (!stroke.points.length) continue
-      const matrix = transforms.get(drawingKey(stroke))
-      ctx.save()
-      if (matrix) ctx.transform(...matrix)
-      const { tool, color, width, points } = stroke
-      const [a, b] = points[0],
-        [z, t] = points[points.length - 1]
-      const x = (a * W) / 100,
-        y = (b * H) / 100,
-        w = ((z - a) * W) / 100,
-        h = ((t - b) * H) / 100
-      ctx.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over'
-      ctx.lineWidth = (width * W) / 294
-      ctx.strokeStyle = color
-      ctx.beginPath()
-      if (tool === 'oval')
-        ctx.ellipse(x + w / 2, y + h / 2, Math.abs(w / 2), Math.abs(h / 2), 0, 0, Math.PI * 2)
-      else if (tool === 'rect') ctx.rect(x, y, w, h)
-      else {
-        ctx.moveTo(x, y)
-        if (tool === 'line') ctx.lineTo(x + w, y + h)
-        else {
-          for (const [i, j] of points) ctx.lineTo((i * W) / 100, (j * H) / 100)
-          ctx.lineTo(x + w + 0.01, y + h + 0.01)
-        }
-      }
-      ctx.stroke()
-      ctx.restore()
+      H = c.height;
+    ctx.clearRect(0, 0, W, H);
+    // An eraser cuts through the author's layer only, even at intersections
+    // with marks by other artists. One scratch canvas is reused for all layers.
+    if (!strokes.some((line) => line.tool === 'eraser')) {
+      paintLines(ctx, strokes, W, H);
+      return;
     }
-  }, [strokes, body])
+    const layer = document.createElement('canvas');
+    layer.width = W;
+    layer.height = H;
+    const ink = layer.getContext('2d');
+    if (!ink) return;
+    for (const author of new Set(strokes.map((line) => line.author))) {
+      ink.clearRect(0, 0, W, H);
+      paintLines(
+        ink,
+        strokes.filter((line) => line.author === author),
+        W,
+        H,
+      );
+      ctx.drawImage(layer, 0, 0);
+    }
+  }, [strokes, body]);
   return (
     <canvas
       className="applied-drawing"
@@ -233,7 +251,42 @@ export function Ink({ strokes, body = false }: { strokes: DrawStroke[]; body?: b
       height={body ? 480 : 490}
       aria-hidden="true"
     />
-  )
+  );
+}
+function paintLines(ctx: CanvasRenderingContext2D, strokes: DrawStroke[], W: number, H: number) {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const transforms = inkMatrices(strokes, W, H);
+  for (const stroke of strokes) {
+    if (!stroke.points.length) continue;
+    const matrix = transforms.get(drawingKey(stroke));
+    ctx.save();
+    if (matrix) ctx.transform(...matrix);
+    const { tool, color, width, points } = stroke;
+    const [a, b] = points[0],
+      [z, t] = points[points.length - 1];
+    const x = (a * W) / 100,
+      y = (b * H) / 100,
+      w = ((z - a) * W) / 100,
+      h = ((t - b) * H) / 100;
+    ctx.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
+    ctx.lineWidth = (width * W) / 294;
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    if (tool === 'oval')
+      ctx.ellipse(x + w / 2, y + h / 2, Math.abs(w / 2), Math.abs(h / 2), 0, 0, Math.PI * 2);
+    else if (tool === 'rect') ctx.rect(x, y, w, h);
+    else {
+      ctx.moveTo(x, y);
+      if (tool === 'line') ctx.lineTo(x + w, y + h);
+      else {
+        for (const [i, j] of points) ctx.lineTo((i * W) / 100, (j * H) / 100);
+        ctx.lineTo(x + w + 0.01, y + h + 0.01);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 export function ChairArt() {
   return (
@@ -252,5 +305,5 @@ export function ChairArt() {
         <path d="M36 80 92 77" stroke="#ffdec6" strokeWidth="3" />
       </g>
     </svg>
-  )
+  );
 }

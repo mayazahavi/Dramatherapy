@@ -6,35 +6,37 @@ import {
   type PointerEvent,
   type KeyboardEvent,
   type ReactNode,
-} from 'react'
-import { createPortal } from 'react-dom'
-import { PropArt, ChairArt, catalog, Ink, type Kind } from './CreativeArt'
-import { useBackdrop, type Scene, type Snapshot, type useRoom } from './room'
-import { can, direct, directs, type DrawStroke, type Prop } from './director'
-import type { Point } from './stageLayout'
-import { InkTools } from './InkTools'
-import './creative.css'
-import { DraftRemoval } from './StageRemoval'
-type Send = ReturnType<typeof useRoom>['command']
-type Panel = { room: Snapshot; send: Send }
-type Section = 'props' | 'drawing' | 'background' | 'chair'
-const colors = ['#743eb2', '#c33f76', '#ea7748', '#edb43b', '#428669', '#2974b4', '#352a4b']
-const scenes = { studio: 'חדר ניטרלי', garden: 'פארק', classroom: 'כיתה', home: 'בית' }
+} from 'react';
+import { createPortal } from 'react-dom';
+import { PropArt, ChairArt, catalog, Ink, type Kind } from './CreativeArt';
+import { useBackdrop, type Scene, type Snapshot, type useRoom } from './room';
+import { can, direct, directs, type DrawStroke, type Prop } from './director';
+import type { Point } from './stageLayout';
+import { InkTools } from './InkTools';
+import './creative.css';
+import { usePropDrop } from './CreativeProps';
+import { CreativeOffer } from './CreativeOffer';
+import { DraftRemoval } from './StageRemoval';
+type Send = ReturnType<typeof useRoom>['command'];
+type Panel = { room: Snapshot; send: Send };
+type Section = 'props' | 'drawing' | 'background' | 'chair';
+const colors = ['#743eb2', '#c33f76', '#ea7748', '#edb43b', '#428669', '#2974b4', '#352a4b'];
+const scenes = { studio: 'חדר ניטרלי', garden: 'פארק', classroom: 'כיתה', home: 'בית' };
 const labels = {
   props: 'אביזרים ותחפושות',
   drawing: 'ציור חופשי',
   chair: 'הכיסא הריק',
   background: 'רקעים ותפאורה',
-}
-const tools = { brush: 'מברשת', eraser: 'מחק', line: 'קו', rect: 'מלבן', oval: 'אליפסה' }
+};
+const tools = { brush: 'מברשת', eraser: 'מחק', line: 'קו', rect: 'מלבן', oval: 'אליפסה' };
 const toolPaths = {
   brush: 'M10 14 18 4q3-3 3 1L14 16M9 14c-5 0-3 5-7 6 9 2 12-4 7-6Z',
   eraser: 'M3 14 14 3l7 7-11 11H7Zm5-5 7 7m-5 5h11',
   line: 'M5 18 19 5M5 18v1m14-15v1',
   rect: 'M4 5h16v14H4Z',
   oval: 'M21 12a9 7 0 1 1-18 0 9 7 0 1 1 18 0',
-}
-const display = (p: Prop) => catalog[p.kind as Kind] || 'אביזר'
+};
+const display = (p: Prop) => catalog[p.kind as Kind] || 'אביזר';
 const choices = (room: Snapshot, key: 'props' | 'draw' = 'props') =>
   room.people.filter(
     (p) =>
@@ -47,7 +49,7 @@ const choices = (room: Snapshot, key: 'props' | 'draw' = 'props') =>
           room.director.double.approved &&
           room.director.double.accepted &&
           room.director.double.body)),
-  )
+  );
 function Palette({ color, onColor }: { color: string; onColor: (value: string) => void }) {
   return (
     <div className="creation-swatches" role="group" aria-label="בחירת צבע">
@@ -68,7 +70,7 @@ function Palette({ color, onColor }: { color: string; onColor: (value: string) =
         onChange={(e) => onColor(e.target.value)}
       />
     </div>
-  )
+  );
 }
 function Target({
   id,
@@ -79,23 +81,18 @@ function Target({
   purpose = 'props',
   fixed = false,
 }: {
-  id: string
-  change: (v: string) => void
-  room: Snapshot
-  label: string
-  scene?: boolean
-  purpose?: 'props' | 'draw'
-  fixed?: boolean
+  id: string;
+  change: (v: string) => void;
+  room: Snapshot;
+  label: string;
+  scene?: boolean;
+  purpose?: 'props' | 'draw';
+  fixed?: boolean;
 }) {
   return (
     <label>
       {label}
-      <select
-        aria-label={label}
-        disabled={fixed}
-        value={id}
-        onChange={(e) => change(e.target.value)}
-      >
+      <select aria-label={label} disabled={fixed} value={id} onChange={(e) => change(e.target.value)}>
         {scene && <option value="">על הבמה</option>}
         {choices(room, purpose).map((q) => (
           <option key={q.id} value={q.id}>
@@ -106,35 +103,42 @@ function Target({
         ))}
       </select>
     </label>
-  )
+  );
 }
 // Start in a gap between actors so the therapist can grab a new item immediately.
 function spaceOnStage(room: Snapshot, chair = false) {
-  const actors = choices(room).length
-  if (chair) return { x: actors % 2 ? 75 : 50, y: 63 }
-  const occupied = room.director.props.filter((p) => !p.target).length
-  const lanes = actors % 2 ? [30, 70, 10, 90] : [50, 18, 82, 36, 64]
+  const actors = choices(room).length;
+  if (chair) return { x: 50, y: 55 };
+  const occupied = room.director.props.filter((p) => !p.target).length;
+  const lanes = actors % 2 ? [30, 70, 10, 90] : [50, 18, 82, 36, 64];
   if (room.director.chair.visible)
     lanes.sort(
       (a, b) =>
         Number(Math.abs(a - room.director.chair.x) < 17) -
         Number(Math.abs(b - room.director.chair.x) < 17),
-    )
+    );
   return {
     x: lanes[occupied % lanes.length],
     y: [54, 28, 79][Math.floor(occupied / lanes.length) % 3],
-  }
+  };
 }
 function updateXY(kind: Kind, target: string, room: Snapshot): { x: number; y: number } {
-  if (!target) return spaceOnStage(room)
-  if (['crown', 'hat'].includes(kind)) return { x: 50, y: 5 }
-  if (kind === 'scarf') return { x: 50, y: 0 }
-  if (['wand', 'balloon', 'star', 'flower'].includes(kind)) return { x: 83, y: 40 }
-  return { x: 50, y: 48 }
+  if (!target) return spaceOnStage(room);
+  if (['crown', 'hat'].includes(kind)) return { x: 50, y: 5 };
+  if (kind === 'scarf') return { x: 50, y: 0 };
+  if (['wand', 'balloon', 'star', 'flower', 'bag', 'book', 'umbrella'].includes(kind))
+    return { x: 83, y: 40 };
+  return { x: 50, y: 48 };
 }
-function Nudge({ item, send }: { item: { x: number; y: number; id?: string }; send: Send }) {
-  const name = item.id ? 'הזזת האביזר' : 'הזזת הכיסא'
-  const limit = (v: number) => Math.max(0, Math.min(100, v))
+function Nudge({
+  item,
+  send,
+}: {
+  item: { x: number; y: number; id?: string; rev?: number };
+  send: Send;
+}) {
+  const name = item.id ? 'הזזת האביזר' : 'הזזת הכיסא';
+  const limit = (v: number) => Math.max(0, Math.min(100, v));
   return (
     <div className="creation-move" role="group" aria-label={name}>
       {(
@@ -146,7 +150,7 @@ function Nudge({ item, send }: { item: { x: number; y: number; id?: string }; se
         ] as const
       ).map(([direction, arrow, dx, dy]) => {
         const x = limit(item.x + dx),
-          y = limit(item.y + dy)
+          y = limit(item.y + dy);
         return (
           <button
             key={direction}
@@ -155,50 +159,90 @@ function Nudge({ item, send }: { item: { x: number; y: number; id?: string }; se
             disabled={x === item.x && y === item.y}
             onClick={() =>
               void send(
-                item.id ? direct('editProp', { id: item.id, x, y }) : direct('chair', { x, y }),
+                item.id
+                  ? direct('editProp', { id: item.id, rev: item.rev, x, y })
+                  : direct('chair', { x, y }),
               )
             }
           >
             {arrow}
           </button>
-        )
+        );
       })}
     </div>
-  )
+  );
 }
 function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
-  const d = room.director
+  const d = room.director;
   const [kind, setKind] = useState<Kind>('cloth'),
     [color, setColor] = useState('#743eb2'),
     [to, setTo] = useState(''),
-    [current, setCurrent] = useState('')
-  const target = choices(room).some((p) => p.id === to) ? to : ''
+    [current, setCurrent] = useState('');
+  const target = choices(room).some((p) => p.id === to) ? to : '';
   const editable = d.props.filter(
     (item) =>
       room.isHost ||
-      item.target === room.selfId ||
-      (item.owner === room.selfId &&
-        (!item.target || directs(d, room.selfId, item.target, 'props'))),
-  )
-  const selected = editable.find((q) => q.id === current)
-  const peerItem = !!selected?.target && !room.isHost && selected.target !== room.selfId
-  const targetExpired = (!!to && !target) || (!!current && !selected)
+      (!item.locked &&
+        (item.target === room.selfId ||
+          (item.owner === room.selfId &&
+            (!item.target || directs(d, room.selfId, item.target, 'props'))))),
+  );
+  const [roleItem, setRoleItem] = useState(false);
+  const [clearing, setClearing] = useState('');
+  const versions = d.props.map((item) => [item.id, item.rev]);
+  const snapshot = JSON.stringify(versions);
+  const clearProps = () => {
+    setClearing('');
+    void send(direct('clearProps', { base: versions }));
+  };
+  const selected = editable.find((q) => q.id === current);
+  const peerItem = !!selected?.target && !room.isHost && selected.target !== room.selfId;
+  const targetExpired = (!!to && !target) || (!!current && !selected);
   const [size, setSize] = useState(1),
     [angle, setAngle] = useState(0),
-    [label, setLabel] = useState('')
-  useEffect(() => {
-    setSize(selected?.scale ?? 1)
-    setAngle(selected?.rotation ?? 0)
-    setLabel(selected?.label ?? '')
-  }, [selected?.id, selected?.scale, selected?.rotation, selected?.label])
+    [label, setLabel] = useState('');
+  // Reload editable fields before painting an updated object. In particular, a
+  // save after a role swap must not reattach the prop to its previous target.
+  useLayoutEffect(() => {
+    setSize(selected?.scale ?? 1);
+    setAngle(selected?.rotation ?? 0);
+    setLabel(selected?.label ?? '');
+    if (selected) {
+      setRoleItem(selected.scope === 'role');
+      setKind(selected.kind as Kind);
+      setColor(selected.color);
+      setTo(selected.target);
+    }
+  }, [
+    selected?.id,
+    selected?.scale,
+    selected?.rotation,
+    selected?.label,
+    selected?.scope,
+    selected?.kind,
+    selected?.color,
+    selected?.target,
+  ]);
+  const drop = usePropDrop(
+    room,
+    choices(room).map((p) => p.id),
+    (item, spot) => {
+      const { target, x, y } = spot;
+      const scope = roleItem && d.cast.some((actor) => actor.id === target) ? 'role' : 'personal';
+      void send(
+        direct('prop', { kind: item, target, x, y, scale: size, rotation: angle, color, label, scope }),
+      );
+      setCurrent('');
+    },
+  );
   function choose(prop: Prop) {
-    setCurrent(prop.id)
-    setKind(prop.kind as Kind)
-    setColor(prop.color)
-    setTo(prop.target)
+    drop.cancel();
+    setCurrent(prop.id);
   }
   const submit = async () => {
+    drop.cancel();
     const payload = {
+      scope: roleItem && d.cast.some((actor) => actor.id === target) ? 'role' : 'personal',
       kind,
       color,
       target,
@@ -206,57 +250,89 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
       rotation: angle,
       label,
       ...(selected && selected.target === target ? {} : updateXY(kind, target, room)),
-    }
+    };
     const done = await send(
-      selected ? direct('editProp', { id: selected.id, ...payload }) : direct('prop', payload),
-    )
+      selected
+        ? direct('editProp', { id: selected.id, rev: selected.rev, ...payload })
+        : direct('prop', payload),
+    );
     if (done) {
-      setCurrent('')
-      setLabel('')
-      setSize(1)
-      setAngle(0)
+      setCurrent('');
+      setLabel('');
+      setSize(1);
+      setAngle(0);
     }
-  }
+  };
   return (
     <>
       <div className="creation-catalog" role="group" aria-label="ארגז האביזרים">
-        {(
-          ['cloth', 'crown', 'hat', 'wand', 'balloon', 'ball', 'star', 'scarf', 'flower'] as const
-        ).map((k) => (
-          <button key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
-            <PropArt
-              kind={k}
-              color={
-                k === kind
-                  ? color
-                  : (
-                      {
-                        crown: '#f9b831',
-                        hat: '#8358ba',
-                        wand: '#3955c3',
-                        balloon: '#e86087',
-                        cloth: '#418b90',
-                        ball: '#dc6c44',
-                        star: '#ffbf52',
-                        scarf: '#3f9da9',
-                        flower: '#e56488',
-                      } as Record<string, string>
-                    )[k]
-              }
-            />
-            {catalog[k]}
-          </button>
-        ))}
+        {(['cloth', 'crown', 'hat', 'wand', 'balloon', 'ball', 'star', 'scarf', 'flower'] as const).map(
+          (k) => (
+            <button
+              key={k}
+              aria-pressed={k === kind}
+              {...(selected ? { onClick: () => setKind(k) } : drop.bind(k, setKind))}
+            >
+              <PropArt
+                kind={k}
+                color={
+                  k === kind
+                    ? color
+                    : (
+                        {
+                          crown: '#f9b831',
+                          hat: '#8358ba',
+                          wand: '#3955c3',
+                          balloon: '#e86087',
+                          cloth: '#418b90',
+                          ball: '#dc6c44',
+                          star: '#ffbf52',
+                          scarf: '#3f9da9',
+                          flower: '#e56488',
+                        } as Record<string, string>
+                      )[k]
+                }
+              />
+              {catalog[k]}
+            </button>
+          ),
+        )}
       </div>
+      <details>
+        <summary>עוד אביזרים</summary>
+        <div className="creation-catalog">
+          {(['bag', 'book', 'umbrella', 'heart', 'cube', 'seat'] as const).map((k, i) => (
+            <button
+              key={k}
+              aria-pressed={k === kind}
+              {...(selected ? { onClick: () => setKind(k) } : drop.bind(k, setKind))}
+            >
+              <PropArt kind={k} color={kind === k ? color : colors[i]} />
+              {catalog[k]}
+            </button>
+          ))}
+        </div>
+      </details>
       <Palette color={color} onColor={setColor} />
+      <small role="status">
+        {drop.placing
+          ? 'לחצו על הבמה או על גוף הדמות להצבה. Escape לביטול.'
+          : 'גררו לבמה או לדמות, או בחרו יעד מהרשימה.'}
+      </small>
       <Target label="יעד האביזר" room={room} id={target} change={setTo} fixed={peerItem} />
+      {d.cast.some((actor) => actor.id === target) && (
+        <label className="creation-access">
+          <input type="checkbox" checked={roleItem} onChange={(e) => setRoleItem(e.target.checked)} />
+          להעביר את האביזר יחד עם התפקיד
+        </label>
+      )}
       {targetExpired && (
         <>
           <small role="status">הבחירה כבר אינה זמינה. בחרו יעד חדש.</small>
           <button
             onClick={() => {
-              setCurrent('')
-              setTo('')
+              setCurrent('');
+              setTo('');
             }}
           >
             חזרה לבחירת אביזר
@@ -301,9 +377,9 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
       {selected && (
         <button
           onClick={() => {
-            setCurrent('')
-            setTo('')
-            setLabel('')
+            setCurrent('');
+            setTo('');
+            setLabel('');
           }}
         >
           ביטול העריכה
@@ -311,7 +387,7 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
       )}
       {!!editable.length && (
         <>
-          <p>גוררים את האביזר על הבמה בעכבר או במגע. לעריכה בוחרים אותו ברשימה.</p>
+          <p>לחצו על אביזר בבמה לעריכה מהירה, או בחרו אותו ברשימה.</p>
           {editable.map((prop) => (
             <div className="creation-row" key={prop.id}>
               <button
@@ -325,183 +401,289 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
               </button>
               <button
                 aria-label={'הסרת ' + display(prop)}
-                onClick={() => void send(direct('removeProp', { id: prop.id }))}
+                onClick={() => void send(direct('removeProp', { id: prop.id, rev: prop.rev }))}
               >
                 הסרה
               </button>
             </div>
           ))}
-          {room.isHost && (
-            <button onClick={() => void send(direct('clearProps'))}>ניקוי כל האביזרים</button>
-          )}
+          {room.isHost &&
+            (clearing === snapshot ? (
+              <div className="creation-row">
+                <button onClick={clearProps}>הסרת כל האביזרים ({versions.length})</button>
+                <button onClick={() => setClearing('')}>ביטול</button>
+              </div>
+            ) : (
+              <button onClick={() => (versions.length > 1 ? setClearing(snapshot) : clearProps())}>
+                ניקוי כל האביזרים
+              </button>
+            ))}
         </>
       )}
     </>
-  )
+  );
 }
-function DrawingSurface({ roomId, children }: { roomId?: string; children: ReactNode }) {
-  const [surface, setSurface] = useState<HTMLElement | null>(null)
+function DrawingSurface({
+  roomId,
+  target,
+  children,
+}: {
+  roomId?: string;
+  target?: string;
+  children: ReactNode;
+}) {
+  const [surface, setSurface] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    if (!roomId) return
+    if (!roomId) return;
     const node = Array.from(document.querySelectorAll<HTMLElement>('[data-paint-room]')).find(
       (el) => el.dataset.paintRoom === roomId,
-    )
-    setSurface(node || null)
-  }, [roomId])
-  if (!roomId) return children
-  return surface ? createPortal(children, surface) : null
+    );
+    const body =
+      target &&
+      node
+        ?.closest('.shared-studio')
+        ?.querySelectorAll<HTMLElement>('.studio-person[data-id] .actor-body');
+    setSurface(
+      body
+        ? (Array.from(body).find((el) => el.closest<HTMLElement>('[data-id]')?.dataset.id === target) ??
+            null)
+        : (node ?? null),
+    );
+  }, [roomId, target]);
+  if (!roomId) return children;
+  return surface ? createPortal(children, surface) : null;
 }
 function Sketch({
   room,
   send,
   target,
   saved,
+  live = false,
+  suspended = false,
   close,
 }: {
-  room: Snapshot
-  send: Send
-  target: string
-  saved: DrawStroke[]
-  close?: () => void
+  room: Snapshot;
+  send: Send;
+  target: string;
+  saved: DrawStroke[];
+  live?: boolean;
+  suspended?: boolean;
+  close?: () => void;
 }) {
   const [past, setPast] = useState<DrawStroke[][]>([]),
     [future, setFuture] = useState<DrawStroke[][]>([]),
-    [strokes, setStrokes] = useState(saved)
+    [strokes, setStrokes] = useState(saved);
   const [tool, setTool] = useState<DrawStroke['tool']>('brush'),
     [color, setColor] = useState(colors[0]),
-    [width, setWidth] = useState(target ? 5 : 1)
-  const group = useRef('')
-  const currentGroup = () => group.current ||= crypto.randomUUID()
+    [width, setWidth] = useState(target ? 5 : 1);
+  const group = useRef('');
+  const currentGroup = () => (group.current ||= crypto.randomUUID());
+  const roleTarget = room.director.cast.some((actor) => actor.id === target);
+  const [followRole, setFollowRole] = useState(false);
+  const newStroke = (point: Point): DrawStroke => ({
+    author: room.selfId,
+    group: currentGroup(),
+    tool,
+    color,
+    width,
+    points: [point],
+    ...(roleTarget && followRole ? { followsRole: true } : {}),
+  });
   const [draft, setDraft] = useState<DrawStroke | null>(null),
-    [notice, setNotice] = useState('')
-  const pen = useRef<{ id: number; stroke: DrawStroke } | null>(null)
-  const [cursor, moveCursor] = useState<Point>([50, 50])
-  const previous = useRef(JSON.stringify(saved))
-  const [conflict, setConflict] = useState(false)
+    [notice, setNotice] = useState('');
+  const pen = useRef<{ id: number; stroke: DrawStroke } | null>(null);
+  const [cursor, moveCursor] = useState<Point>([50, 50]);
+  const previous = useRef(JSON.stringify(saved));
+  const [conflict, setConflict] = useState(false);
   // A published scene returns with server-assigned IDs, sometimes after the command ack.
-  const artwork = (lines: DrawStroke[]) => JSON.stringify(lines, [
-    'tool', 'color', 'width', 'group', 'points', 'scale', 'rotation',
-  ])
-  const incoming = JSON.stringify(saved)
+  const artwork = (lines: DrawStroke[]) =>
+    JSON.stringify(lines, ['tool', 'color', 'width', 'group', 'points', 'scale', 'rotation']);
+  const incoming = JSON.stringify(saved);
   useEffect(() => {
-    if (incoming === previous.current) return
-    const original = previous.current
-    previous.current = incoming
-    if (incoming === JSON.stringify(strokes)) return
+    if (live || incoming === previous.current) return;
+    const original = previous.current;
+    previous.current = incoming;
+    if (incoming === JSON.stringify(strokes)) return;
     if (pen.current || (original !== JSON.stringify(strokes) && artwork(saved) !== artwork(strokes))) {
-      setConflict(true)
-      setNotice('')
+      setConflict(true);
+      setNotice('');
     } else {
-      setStrokes(saved)
-      setPast([])
-      setFuture([])
-      setConflict(false)
-      setNotice('הציור עודכן במפגש.')
+      setStrokes(saved);
+      setPast([]);
+      setFuture([]);
+      setConflict(false);
+      setNotice('הציור עודכן במפגש.');
     }
-  }, [incoming, saved, strokes])
-  const used = strokes.reduce((sum, s) => sum + s.points.length, 0)
-  const full = used >= 899 || strokes.length >= 32
+  }, [incoming, saved, strokes, live]);
+  // Redo republishes only the removed author's line. Never roll the room back
+  // to a previous canvas snapshot when someone else is painting at the same time.
+  const [redoLines, setRedoLines] = useState<DrawStroke[]>([]);
+  const [pending, setPending] = useState(false);
+  const own = saved.filter((s) => s.author === room.selfId);
+  const localLines = strokes.filter((s) => !s.id);
+  const personalDraft = !room.isHost && !target && !close && !live;
+  const [shareGroup, setShareGroup] = useState('');
+  const groups = [...new Set(localLines.map((q) => q.group))];
+  const selection =
+    shareGroup && groups.includes(shareGroup)
+      ? localLines.filter((line) => line.group === shareGroup)
+      : localLines;
+  const publish = async (lines: DrawStroke[], action = 'appendInk', mayPublish = false) => {
+    setPending(true);
+    try {
+      const ok = await send(direct(action, { target, strokes: lines, mayPublish }));
+      if (ok)
+        setNotice(
+          action === 'offerInk'
+            ? mayPublish
+              ? 'הצוות יוכל להוסיף את הציור לבמה.'
+              : 'רק צוות ההנחיה יכול לראות את הציור.'
+            : 'הציור על הבמה.',
+        );
+      return ok;
+    } finally {
+      setPending(false);
+    }
+  };
+  const undoLive = async () => {
+    const last = own.at(-1);
+    if (!last) return;
+    setPending(true);
+    try {
+      if (await send(direct('undoInk', { target, id: last.id }))) {
+        const { id, author, pivot, ...line } = last;
+        setRedoLines((lines) => [...lines.slice(-31), line]);
+      }
+    } finally {
+      setPending(false);
+    }
+  };
+  const redoLive = async () => {
+    const last = redoLines.at(-1);
+    if (last && (await publish([last]))) setRedoLines((lines) => lines.slice(0, -1));
+  };
+  const used = live ? 0 : strokes.reduce((sum, s) => sum + s.points.length, 0);
+  const full = live ? saved.length >= 128 : used >= 899 || strokes.length >= 32;
   const point = (e: PointerEvent<HTMLDivElement>): Point => {
-    const box = e.currentTarget.getBoundingClientRect()
-    const n = (x: number) => Math.max(0, Math.min(100, Math.round(x * 10000) / 100))
-    return [n((e.clientX - box.left) / box.width), n((e.clientY - box.top) / box.height)]
-  }
+    const box = e.currentTarget.getBoundingClientRect();
+    const n = (x: number) => Math.max(0, Math.min(100, Math.round(x * 10000) / 100));
+    return [n((e.clientX - box.left) / box.width), n((e.clientY - box.top) / box.height)];
+  };
   const put = (next: DrawStroke[]) => {
-    setPast((p) => [...p.slice(-39), strokes])
-    setStrokes(next)
-    setFuture([])
-    setNotice('')
-  }
+    setPast((p) => [...p.slice(-39), strokes]);
+    setStrokes(next);
+    setFuture([]);
+    setNotice('');
+  };
   function start(e: PointerEvent<HTMLDivElement>) {
-    if (full || e.button !== 0 || !e.isPrimary || pen.current) return
-    e.currentTarget.setPointerCapture(e.pointerId)
-    const stroke = { group: currentGroup(), tool, color, width, points: [point(e)] }
-    pen.current = { id: e.pointerId, stroke }
-    setDraft(stroke)
+    if (live) e.stopPropagation();
+    if (full || e.button !== 0 || !e.isPrimary || pen.current) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const stroke = newStroke(point(e));
+    pen.current = { id: e.pointerId, stroke };
+    setDraft(stroke);
   }
   function add(e: PointerEvent<HTMLDivElement>) {
-    if (!pen.current || pen.current.id !== e.pointerId) return
-    extend(point(e))
+    if (!pen.current || pen.current.id !== e.pointerId) return;
+    extend(point(e));
   }
   function extend(p: Point) {
-    if (!pen.current) return
-    const stroke = pen.current.stroke
-    if (stroke.tool !== 'brush' && stroke.tool !== 'eraser') stroke.points = [stroke.points[0], p]
-    else if (String(stroke.points.at(-1)) !== String(p)) stroke.points.push(p)
-    if (stroke.points.length > 512) stroke.points = stroke.points.filter((_, i) => i % 2 === 0)
-    setDraft({ ...stroke })
+    if (!pen.current) return;
+    const stroke = pen.current.stroke;
+    if (stroke.tool !== 'brush' && stroke.tool !== 'eraser') stroke.points = [stroke.points[0], p];
+    else if (String(stroke.points.at(-1)) !== String(p)) stroke.points.push(p);
+    if (stroke.points.length > 512) stroke.points = stroke.points.filter((_, i) => i % 2 === 0);
+    setDraft({ ...stroke });
   }
   const abort = () => {
-    pen.current = null
-    setDraft(null)
-  }
+    pen.current = null;
+    setDraft(null);
+  };
   function finish(e: PointerEvent<HTMLDivElement>) {
-    if (!pen.current || pen.current.id !== e.pointerId) return
-    add(e)
-    commit()
+    if (!pen.current || pen.current.id !== e.pointerId) return;
+    add(e);
+    commit();
   }
   function commit() {
-    if (!pen.current) return
+    if (!pen.current) return;
     const stroke = pen.current.stroke,
       n = Math.min(36, 900 - used),
-      points = stroke.points
+      points = stroke.points;
     if (points.length > n)
       stroke.points = Array.from(
         { length: n },
         (_, i) => points[Math.round((i * (points.length - 1)) / (n - 1))],
-      )
-    put([...strokes, stroke])
-    abort()
+      );
+    if (live) {
+      void publish([stroke]).then((ok) => {
+        if (ok) setRedoLines([]);
+      });
+    } else put([...strokes, stroke]);
+    abort();
   }
   function keyboard(e: KeyboardEvent<HTMLDivElement>) {
-    if (pen.current && pen.current.id !== -1) return
+    if (pen.current && pen.current.id !== -1) return;
     const directions: Record<string, Point> = {
       ArrowRight: [1, 0],
       ArrowLeft: [-1, 0],
       ArrowUp: [0, -1],
       ArrowDown: [0, 1],
-    }
-    const step = directions[e.key]
-    if (!step && !['Escape', ' ', 'Enter'].includes(e.key)) return
-    e.preventDefault()
-    e.stopPropagation()
+    };
+    const step = directions[e.key];
+    if (!step && !['Escape', ' ', 'Enter'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
     if (e.key === 'Escape') {
-      abort()
-      return
+      abort();
+      return;
     }
     if (step) {
       const next = cursor.map((v, i) =>
         Math.max(0, Math.min(100, v + step[i] * (e.shiftKey ? 1 : 4))),
-      ) as Point
-      moveCursor(next)
-      extend(next)
+      ) as Point;
+      moveCursor(next);
+      extend(next);
     } else if (!e.repeat && !full) {
-      if (pen.current) commit()
+      if (pen.current) commit();
       else {
-        const stroke = { group: currentGroup(), tool, color, width, points: [cursor] }
-        pen.current = { id: -1, stroke }
-        setDraft(stroke)
+        const stroke = newStroke(cursor);
+        pen.current = { id: -1, stroke };
+        setDraft(stroke);
       }
     }
   }
   const undo = () => {
     if (past.length) {
-      setStrokes(past[past.length - 1])
-      setPast(past.slice(0, -1))
-      setFuture([...future, strokes])
-      setNotice('')
+      setStrokes(past[past.length - 1]);
+      setPast(past.slice(0, -1));
+      setFuture([...future, strokes]);
+      setNotice('');
     }
-  }
+  };
   const redo = () => {
     if (future.length) {
-      setStrokes(future[future.length - 1])
-      setFuture(future.slice(0, -1))
-      setPast([...past, strokes])
-      setNotice('')
+      setStrokes(future[future.length - 1]);
+      setFuture(future.slice(0, -1));
+      setPast([...past, strokes]);
+      setNotice('');
     }
-  }
+  };
+  if (suspended) return null;
   return (
     <>
+      {roleTarget && (
+        <label className="creation-access">
+          <input
+            type="checkbox"
+            checked={followRole}
+            onChange={(e) => {
+              group.current = '';
+              setFollowRole(e.target.checked);
+            }}
+          />
+          להעביר את הקווים הבאים יחד עם התפקיד
+        </label>
+      )}
       <div className="creation-toolbar creation-tools" role="group" aria-label="כלי ציור">
         {(Object.keys(tools) as DrawStroke['tool'][]).map((k) => (
           <button key={k} aria-pressed={k === tool} onClick={() => setTool(k)}>
@@ -522,48 +704,74 @@ function Sketch({
       </div>
       <Palette color={color} onColor={setColor} />
       <div className="ink-options">
-      <label>עובי מברשת · {width}
-        <input
-          type="range"
-          aria-label="עובי מברשת"
-          min={1}
-          max={14}
-          value={width}
-          onChange={(e) => setWidth(+e.target.value)}
-        />
-      </label>
-      {strokes.length > 0 && (
-        <details className="ink-adjust">
-          <summary>גודל וסיבוב</summary>
-          <InkTools lines={strokes} change={(id, values) => {
-            group.current = ''
-            put(strokes.map(line => (line.group ?? 'legacy') === id ? {...line, ...values} : line))
-          }} />
-          <button type="button" onClick={() => {
-            group.current = ''
-            setNotice('הקווים הבאים יישמרו כציור נפרד.')
-          }}>ציור נפרד</button>
-        </details>
-      )}
+        <label>
+          עובי מברשת · {width}
+          <input
+            type="range"
+            aria-label="עובי מברשת"
+            min={1}
+            max={14}
+            value={width}
+            onChange={(e) => setWidth(+e.target.value)}
+          />
+        </label>
+        {(live ? own.length > 0 : strokes.length > 0) && (
+          <details className="ink-adjust">
+            <summary>גודל וסיבוב</summary>
+            <InkTools
+              lines={live ? own : strokes}
+              pending={pending}
+              change={(id, values) => {
+                if (live) {
+                  group.current = '';
+                  const base = own.filter((s) => (s.group ?? 'legacy') === id).map((s) => s.id);
+                  void send(direct('transformInk', { target, base, group: id, ...values }));
+                  return;
+                }
+                group.current = '';
+                put(
+                  strokes.map((line) =>
+                    (line.group ?? 'legacy') === id ? { ...line, ...values } : line,
+                  ),
+                );
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                group.current = '';
+                setNotice('הקווים הבאים יישמרו כציור נפרד.');
+              }}
+            >
+              ציור נפרד
+            </button>
+          </details>
+        )}
       </div>
-      <DrawingSurface roomId={close ? room.roomId : undefined}>
+      <DrawingSurface
+        roomId={close || live ? room.roomId : undefined}
+        target={live ? target : undefined}
+      >
         <div
-          aria-label="משטח יצירה"
+          aria-label={live ? (target ? 'ציור ישיר על הגוף' : 'ציור ישיר על הבמה') : 'משטח יצירה'}
           aria-description="הזיזו את הסמן בחצים. לחצו על רווח להתחלה ולסיום ועל Escape לביטול."
           role="group"
           tabIndex={0}
           onKeyDown={keyboard}
           onBlur={() => {
-            if (pen.current?.id === -1) abort()
+            if (pen.current?.id === -1) abort();
           }}
-          className={'creation-pad ' + (target ? 'body-pad' : close ? 'direct-stage-pad' : '')}
+          className={
+            'creation-pad ' +
+            (live ? 'direct-stage-pad live-pad' : target ? 'body-pad' : close ? 'direct-stage-pad' : '')
+          }
           onPointerDown={start}
           onPointerMove={add}
           onPointerUp={finish}
           onPointerCancel={abort}
           onLostPointerCapture={abort}
         >
-          {target && (
+          {target && !live && (
             <svg viewBox="0 0 100 110" className="body-guide" aria-hidden="true">
               <path
                 d="M50 0V58M16 42L50 16 84 42M24 104 50 58 76 104"
@@ -574,7 +782,16 @@ function Sketch({
               />
             </svg>
           )}
-          <Ink strokes={draft ? [...strokes, draft] : strokes} body={!!target} />
+          <Ink
+            strokes={
+              draft
+                ? [...(live ? saved : strokes), { ...draft, author: room.selfId }]
+                : live
+                  ? saved
+                  : strokes
+            }
+            body={!!target}
+          />
           <span
             className="ink-cursor"
             style={{ left: cursor[0] + '%', top: cursor[1] + '%', background: color }}
@@ -583,87 +800,200 @@ function Sketch({
         {close && <DraftRemoval lines={strokes} room={room} change={put} />}
       </DrawingSurface>
       <small className="ink-hint">הזזה בחצים, רווח להתחלה ולסיום, Escape לביטול.</small>
-      <small className={full ? 'pad-full' : 'pad-note'}>
-        {full
-          ? 'המשטח מלא. אפשר לבטל פעולה או לנקות את הציור.'
-          : target
-            ? 'הציור יוצמד לגוף בלבד. הפנים נשארות גלויות.'
-            : close
-              ? 'מציירים ישירות על הבמה. רק בסיום הציור יופיע לכולם.'
-              : 'הציור יופיע מאחורי הדמויות באזור הבמה.'}
-      </small>
-      <div className="creation-row">
-        <button disabled={!past.length} onClick={undo}>
-          ביטול פעולה
-        </button>
-        <button disabled={!future.length} onClick={redo}>
-          ביצוע מחדש
-        </button>
-        <button disabled={!strokes.length} onClick={() => put([])}>
-          ניקוי
-        </button>
-      </div>
-      <div className="creation-actions">
-        <button
-          className="creation-apply"
-          disabled={!!draft || conflict}
-          onClick={async () => {
-            if (await send(direct('drawing', { target, strokes, base: saved.map(s => s.id) }))) {
-              group.current = ''
-              setPast([])
-              setFuture([])
-              setNotice('הציור עודכן אצל כל המשתתפים.')
-              close?.()
-            }
-          }}
-        >
-          {target ? 'החלה על הדמות' : close ? 'התפאורה מוכנה' : 'החלה על הבמה'}
-        </button>
-        <button
-          onClick={() => {
-            abort()
-            setStrokes(saved)
-            setPast([])
-            setFuture([])
-            setConflict(false)
-            setNotice('השינויים שלא הוחלו בוטלו.')
-            close?.()
-          }}
-        >
-          ביטול
-        </button>
-      </div>
-      {conflict ? <small role="status">הציור המשותף השתנה. לחצו על ביטול כדי לטעון את הגרסה העדכנית.</small>
-        : notice && <small role="status">{notice}</small>}
+      {live ? (
+        <>
+          <small role="status">
+            {full
+              ? 'המשטח מלא. אפשר לבטל קו שלך.'
+              : 'כל קו מופיע אצל כולם בסיום הגרירה. המחק פועל רק על הקווים שלך.'}
+          </small>
+          <div className="creation-row">
+            <button disabled={!!draft || pending || !own.length} onClick={undoLive}>
+              ביטול קו שלי
+            </button>
+            <button disabled={!!draft || pending || !redoLines.length || full} onClick={redoLive}>
+              ביצוע מחדש
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <small className={full ? 'pad-full' : 'pad-note'}>
+            {full
+              ? 'המשטח מלא. אפשר לבטל פעולה או לנקות את הציור.'
+              : target
+                ? 'הציור יוצמד לגוף בלבד. הפנים נשארות גלויות.'
+                : close
+                  ? 'מציירים ישירות על הבמה. רק בסיום הציור יופיע לכולם.'
+                  : 'הציור יופיע מאחורי הדמויות באזור הבמה.'}
+          </small>
+          <div className="creation-row">
+            <button disabled={!past.length} onClick={undo}>
+              ביטול פעולה
+            </button>
+            <button disabled={!future.length} onClick={redo}>
+              ביצוע מחדש
+            </button>
+            <button disabled={!strokes.length} onClick={() => put([])}>
+              ניקוי
+            </button>
+          </div>
+          {(personalDraft || conflict) && localLines.length > 0 && (
+            <>
+              {groups.length > 1 && (
+                <label>
+                  מה לשתף?
+                  <select value={shareGroup} onChange={(event) => setShareGroup(event.target.value)}>
+                    <option value="">כל הציורים שלי</option>
+                    {groups.map((group, index) => (
+                      <option value={group} key={group}>
+                        ציור {index + 1}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {personalDraft && (
+                <>
+                  <button
+                    disabled={!!draft || pending}
+                    onClick={() => void publish(selection, 'offerInk')}
+                  >
+                    הצגה לצוות ההנחיה בלבד
+                  </button>
+                  <button
+                    disabled={!!draft || pending}
+                    onClick={() => void publish(selection, 'offerInk', true)}
+                  >
+                    מתן רשות למנחה לשלב בבמה
+                  </button>
+                  {!!room.director.artOffers?.length && (
+                    <small>שליחה נוספת תחליף את הטיוטה הקודמת ששלחת.</small>
+                  )}
+                </>
+              )}
+              <button
+                className="creation-apply"
+                disabled={!!draft || pending}
+                onClick={async () => {
+                  if (await publish(selection)) {
+                    setStrokes([
+                      ...(personalDraft ? [] : saved),
+                      ...localLines.filter((s) => !selection.includes(s)),
+                    ]);
+                    setShareGroup('');
+                    group.current = '';
+                    setPast([]);
+                    setFuture([]);
+                    setConflict(false);
+                  }
+                }}
+              >
+                שילוב בבמה המשותפת
+              </button>
+            </>
+          )}
+          <div className="creation-actions">
+            <button
+              className="creation-apply"
+              hidden={personalDraft}
+              disabled={!!draft || conflict || personalDraft}
+              onClick={async () => {
+                if (await send(direct('drawing', { target, strokes, base: saved.map((s) => s.id) }))) {
+                  group.current = '';
+                  setPast([]);
+                  setFuture([]);
+                  setNotice('הציור עודכן אצל כל המשתתפים.');
+                  close?.();
+                }
+              }}
+            >
+              {target ? 'החלה על הדמות' : close ? 'התפאורה מוכנה' : 'החלה על הבמה'}
+            </button>
+            <button
+              onClick={() => {
+                abort();
+                setStrokes(saved);
+                setPast([]);
+                setFuture([]);
+                setConflict(false);
+                setNotice('השינויים שלא הוחלו בוטלו.');
+                close?.();
+              }}
+            >
+              ביטול
+            </button>
+          </div>
+          {conflict ? (
+            <small role="status">הציור המשותף השתנה. לחצו על ביטול כדי לטעון את הגרסה העדכנית.</small>
+          ) : (
+            notice && <small role="status">{notice}</small>
+          )}
+        </>
+      )}
     </>
-  )
+  );
 }
 function DrawEditor({ room, send }: Panel) {
-  const [chosen, setChosen] = useState('')
-  const target =
-    choices(room, 'draw').find((p) => p.id === chosen)?.id || (!room.isHost ? room.selfId : '')
-  const saved = room.director.drawings.find((q) => q.target === target)?.strokes || []
-  if (!room.isHost && !choices(room, 'draw').length)
-    return <p>ציור על הגוף זמין לדמויות שעל הבמה.</p>
+  const [chosen, setChosen] = useState(room.isHost ? '' : room.selfId);
+  const [liveTarget, setLiveTarget] = useState<string | null>(null);
+  const target = choices(room, 'draw').find((p) => p.id === chosen)?.id ?? '';
+  const live = liveTarget === target;
+  const saved = room.director.drawings.find((q) => q.target === target)?.strokes || [];
+  const offers = room.director.artOffers ?? [];
+  useEffect(() => {
+    if (liveTarget !== target) setLiveTarget(null);
+  }, [target, liveTarget]);
   return (
     <>
-      <Target
-        label="אזור הציור"
+      <Target label="אזור הציור" room={room} id={target} change={setChosen} purpose="draw" />
+      <button
+        className="creation-apply"
+        aria-pressed={live}
+        onClick={() => setLiveTarget(live ? null : target)}
+      >
+        {live ? 'סיום ציור ישיר' : target ? 'ציור ישיר על הגוף' : 'ציור ישיר על הבמה'}
+      </button>
+      {!live && <small>טיוטה פרטית · רק מה שתבחרו לשתף יופיע במפגש.</small>}
+      <Sketch
+        key={target}
         room={room}
-        id={target}
-        change={setChosen}
-        scene={room.isHost}
-        purpose="draw"
+        send={send}
+        target={target}
+        saved={!room.isHost && !target ? [] : saved}
+        suspended={live}
       />
-      <Sketch key={target} room={room} send={send} target={target} saved={saved} />
+      {live && <Sketch room={room} send={send} target={target} saved={saved} live />}
+      {offers.map((offer) => (
+        <CreativeOffer key={offer.id} offer={offer} host={room.isHost} send={send} />
+      ))}
     </>
-  )
+  );
+}
+// Chrome may include an APP2 colour profile even after re-encoding a blank
+// canvas. Discard these optional segments so the server never keeps metadata.
+function withoutColorProfiles(image: string) {
+  const prefix = 'data:image/jpeg;base64,';
+  let bytes = atob(image.slice(prefix.length));
+  let i = 2;
+  while (bytes.charCodeAt(i) === 255 && i + 4 <= bytes.length) {
+    const marker = bytes.charCodeAt(i + 1);
+    if (marker === 0xda) break;
+    const size = 2 + (bytes.charCodeAt(i + 2) << 8) + bytes.charCodeAt(i + 3);
+    if (size < 4 || i + size > bytes.length) break;
+    if (marker === 0xe2 && bytes.startsWith('ICC_PROFILE', i + 4))
+      bytes = bytes.slice(0, i) + bytes.slice(i + size);
+    else i += size;
+  }
+  return prefix + btoa(bytes);
 }
 async function readBackground(file: File) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 15 * 1024 * 1024)
     throw Error('יש לבחור תמונת JPG, PNG או WebP בגודל עד 15 מגה־בייט.');
   const bitmap = await createImageBitmap(file);
   try {
+    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 16_000_000)
+      throw Error('התמונה גדולה מדי. אפשר לבחור תמונה עד 16 מיליון פיקסלים.');
     const canvas = document.createElement('canvas');
     const scale = Math.min(1, 1280 / bitmap.width, 900 / bitmap.height);
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -674,7 +1004,8 @@ async function readBackground(file: File) {
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     for (const quality of [0.82, 0.65, 0.48, 0.3]) {
       const image = canvas.toDataURL('image/jpeg', quality);
-      if (image.length <= 360_000 && image.startsWith('data:image/jpeg;')) return image;
+      if (image.length <= 360_000 && image.startsWith('data:image/jpeg;base64,'))
+        return withoutColorProfiles(image);
     }
     throw Error('התמונה גדולה מדי לעיבוד. כדאי לנסות תמונה קטנה יותר.');
   } finally {
@@ -693,8 +1024,21 @@ function Background({
   const [draft, setDraft] = useState('');
   const [upload, setUpload] = useState({ busy: false, error: '' });
   const generation = useRef(0);
+  const base = useRef(room.director.backdropRev);
+  const locked = !room.isHost && room.director.backdropLocked;
+  const mayUpload =
+    room.isHost ||
+    (room.director.guestUploads && !locked && room.people.some((p) => p.id === room.selfId && p.stage));
+  useEffect(() => {
+    if (!mayUpload) {
+      generation.current++;
+      setDraft('');
+      setUpload({ busy: false, error: '' });
+    }
+  }, [mayUpload]);
   function chooseScene(next?: Scene) {
     generation.current++;
+    base.current = room.director.backdropRev;
     setUpload({ busy: false, error: '' });
     setDraft('');
     setSelected(next);
@@ -705,10 +1049,10 @@ function Background({
     room.isHost ||
     !room.director.cast.length ||
     room.director.cast.some((p) => p.id === room.selfId) ||
-    room.people.some((p) => p.id === room.selfId && p.stage)
+    room.people.some((p) => p.id === room.selfId && p.stage);
   const mayPaint =
     room.isHost ||
-    (can(room.director, room.selfId, 'draw') && can(room.director, room.selfId, 'background'))
+    (can(room.director, room.selfId, 'draw') && can(room.director, room.selfId, 'background'));
   if (mayPaint && paint)
     return (
       <Sketch
@@ -718,10 +1062,36 @@ function Background({
         close={() => setPaint(false)}
         saved={room.director.drawings.find((q) => !q.target)?.strokes || []}
       />
-    )
+    );
   return (
     <>
-      {mayChoose ? (
+      {room.isHost && (
+        <>
+          <label className="creation-access">
+            <input
+              type="checkbox"
+              checked={!!room.director.backdropLocked}
+              onChange={(e) =>
+                void send(direct('backdropPolicy', { key: 'backdropLocked', value: e.target.checked }))
+              }
+            />
+            נעילת הרקע למשתתפים
+          </label>
+          <label className="creation-access">
+            <input
+              type="checkbox"
+              checked={!!room.director.guestUploads}
+              onChange={(e) =>
+                void send(direct('backdropPolicy', { key: 'guestUploads', value: e.target.checked }))
+              }
+            />
+            לאפשר לשחקנים עם הרשאת רקע להעלות תמונה
+          </label>
+        </>
+      )}
+      {locked ? (
+        <small>הרקע נעול. אפשר להמשיך לצייר בהרשאה.</small>
+      ) : mayChoose ? (
         <>
           <div
             className={'creation-preview scenery-' + scene}
@@ -737,10 +1107,15 @@ function Background({
               </button>
             ))}
           </div>
-          {room.isHost && (
+          {mayUpload && (
             <label className="creation-upload" aria-busy={upload.busy}>
+              <small>להתנסות בלבד. בחרו תמונה ללא פרטים מזהים.</small>
               <span>{upload.busy ? 'מכינים את התמונה…' : 'העלאת תמונת רקע'}</span>
-              <input type="file" aria-label="העלאת תמונת רקע" accept="image/jpeg,image/png,image/webp" disabled={upload.busy}
+              <input
+                type="file"
+                aria-label="העלאת תמונת רקע"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={upload.busy}
                 onChange={async (event) => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = '';
@@ -755,10 +1130,16 @@ function Background({
                     setUpload({ busy: false, error: '' });
                   } catch (error) {
                     if (request !== generation.current) return;
-                    setUpload({ busy: false, error: error instanceof Error && /^[א-ת]/.test(error.message)
-                      ? error.message : 'לא הצלחנו לפתוח את התמונה. כדאי לנסות קובץ אחר.' });
+                    setUpload({
+                      busy: false,
+                      error:
+                        error instanceof Error && /^[א-ת]/.test(error.message)
+                          ? error.message
+                          : 'לא הצלחנו לפתוח את התמונה. כדאי לנסות קובץ אחר.',
+                    });
                   }
-                }} />
+                }}
+              />
             </label>
           )}
           {upload.error && <p role="alert">{upload.error}</p>}
@@ -772,11 +1153,12 @@ function Background({
             disabled={upload.busy || (!draft && !selected)}
             onClick={async () => {
               if (draft) {
-                if (await send({ op: 'uploadBackdrop', image: draft })) {
+                if (await send({ op: 'uploadBackdrop', image: draft, rev: base.current })) {
                   setDraft('');
                   setSelected(undefined);
                 }
-              } else if (!image && await send({ op: 'scene', value: scene })) setSelected(undefined);
+              } else if (!image && (await send({ op: 'scene', value: scene, rev: base.current })))
+                setSelected(undefined);
             }}
           >
             החלת הרקע
@@ -784,40 +1166,53 @@ function Background({
           <div className="creation-row">
             <button
               onClick={() => {
-                setPaint(false)
+                setPaint(false);
                 chooseScene();
               }}
             >
               ביטול
             </button>
-            <button onClick={() => { chooseScene(); void send({ op: 'scene', value: 'studio' }); }}>איפוס רקע</button>
+            <button
+              onClick={() => {
+                chooseScene();
+                void send({ op: 'scene', value: 'studio', rev: room.director.backdropRev });
+              }}
+            >
+              איפוס רקע
+            </button>
           </div>
         </>
       ) : (
         <p>בחירת רקע מוכן זמינה לשחקנים שעל הבמה.</p>
       )}
       {mayPaint && (
-        <button className="creation-paint" onClick={() => { chooseScene(); setPaint(true); }}>
+        <button
+          className="creation-paint"
+          onClick={() => {
+            chooseScene();
+            setPaint(true);
+          }}
+        >
           יצירת רקע
         </button>
       )}
     </>
-  )
+  );
 }
 function ChairPanel({ room, send }: Panel) {
-  const chair = room.director.chair
-  const [name, setName] = useState(chair.name)
-  const [actor, setActor] = useState(chair.actor || '')
+  const chair = room.director.chair;
+  const [name, setName] = useState(chair.name);
+  const [actor, setActor] = useState(chair.actor || '');
   const actors = room.people.filter(
     (p) => p.online && !p.isHost && (p.stage || room.director.cast.some((q) => q.id === p.id)),
-  )
-  const actorId = actors.some((p) => p.id === actor) ? actor : ''
+  );
+  const actorId = actors.some((p) => p.id === actor) ? actor : '';
   useEffect(() => {
-    setActor(chair.actor || '')
-  }, [chair.actor])
+    setActor(chair.actor || '');
+  }, [chair.actor]);
   useEffect(() => {
-    setName(chair.name)
-  }, [chair.name])
+    setName(chair.name);
+  }, [chair.name]);
   return (
     <>
       <div className="creation-chair">
@@ -877,54 +1272,69 @@ function ChairPanel({ room, send }: Panel) {
         </>
       )}
     </>
-  )
+  );
 }
 export function CreativePanel({
   room,
   send,
   section,
 }: {
-  room: Snapshot
-  send: Send
-  section: Section
+  room: Snapshot;
+  send: Send;
+  section: Section;
 }) {
-  const d = room.director
-  const [paint, setPaint] = useState(false)
+  const d = room.director;
+  const [paint, setPaint] = useState(false);
   const paintingAllowed =
     section === 'background' &&
     d?.stageOpen &&
     room.status === 'active' &&
     !d.activityPaused &&
-    (room.isHost || (can(d, room.selfId, 'draw') && can(d, room.selfId, 'background')))
+    (room.isHost || (can(d, room.selfId, 'draw') && can(d, room.selfId, 'background')));
   useEffect(() => {
-    if (!paintingAllowed) setPaint(false)
-  }, [paintingAllowed])
-  if (!d) return null
-  const key = section === 'drawing' ? 'draw' : section
-  const allowed = room.isHost || (key !== 'chair' && can(d, room.selfId, key))
+    if (!paintingAllowed) setPaint(false);
+  }, [paintingAllowed]);
+  if (!d) return null;
+  const key = section === 'drawing' ? 'draw' : section;
+  const allowed = room.isHost || (key !== 'chair' && can(d, room.selfId, key));
   const access = room.isHost && key !== 'chair' && (
-      <label className="creation-access">
-        <input
-          type="checkbox"
-          checked={!!d.permissions[key]}
-          onChange={(e) => void send(direct('permission', { key, value: e.target.checked }))}
-        />
-        {section === 'props'
-          ? 'לאפשר שימוש באביזרים'
-          : section === 'drawing'
-            ? 'לאפשר ציור למשתתפים'
-            : 'לאפשר החלפת רקע למשתתפים'}
-      </label>
-    )
+    <label className="creation-access">
+      <input
+        type="checkbox"
+        checked={!!d.permissions[key]}
+        onChange={(e) => void send(direct('permission', { key, value: e.target.checked }))}
+      />
+      {section === 'props'
+        ? 'לאפשר שימוש באביזרים'
+        : section === 'drawing'
+          ? 'לאפשר ציור למשתתפים'
+          : 'לאפשר החלפת רקע למשתתפים'}
+    </label>
+  );
   return (
     <section
       className={'creative-panel' + (paint && paintingAllowed ? ' is-painting' : '')}
       aria-label={labels[section]}
     >
       {!room.isHost && <h3>{labels[section]}</h3>}
+      {room.isHost &&
+        section !== 'chair' &&
+        d.stageOpen &&
+        room.status === 'active' &&
+        !d.activityPaused && (
+          <button
+            type="button"
+            aria-pressed={!!d.creationPaused}
+            onClick={() =>
+              void send(direct('backdropPolicy', { key: 'creationPaused', value: !d.creationPaused }))
+            }
+          >
+            {d.creationPaused ? 'המשך יצירה למשתתפים' : 'השהיית היצירה למשתתפים'}
+          </button>
+        )}
       {section === 'drawing' && access}
       {room.isHost && section === 'drawing' && (
-        <small>העיפרון המשותף מופיע רק אצל מי שעל הבמה ויש לו אישור לצייר. אפשר לבדוק גם את ההרשאה האישית.</small>
+        <small>אפשר לצייר יחד על הבמה גם מהקהל. ציור על גוף של שחקן אחר דורש הסכמה והרשאה מתאימה.</small>
       )}
       {!allowed ? (
         <p>הכלי זמין באישור המנחה.</p>
@@ -953,5 +1363,5 @@ export function CreativePanel({
       )}
       {section !== 'drawing' && access}
     </section>
-  )
+  );
 }

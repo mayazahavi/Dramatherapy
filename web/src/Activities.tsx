@@ -42,9 +42,8 @@ export function Round({ r, send, sharing }: Base & { sharing: boolean }) {
   const turn = (id: string) => send(direct('turn', { id }));
   const step = (n: number) => turn(items[i < 0 ? 0 : (i + n + items.length) % items.length].id);
   async function begin() {
-    if (d.phase !== phase && !(await send(direct('phase', { value: phase })))) return;
-    if ((await send(direct('question', { value: q }))) && d.phase !== phase && items.length)
-      await turn(items[0].id);
+    if (d.phase === phase) await send(direct('question', { value: q }));
+    else await send(direct('phase', { value: phase, first: items[0]?.id, question: q }));
   }
   return (
     <>
@@ -82,6 +81,10 @@ export function Round({ r, send, sharing }: Base & { sharing: boolean }) {
               onChange={(e) => send(direct('allowExpression', { value: e.target.checked }))}
             />
           </label>
+          <small>אפשר להעביר את התור בלחיצה על פנים במעגל.</small>
+          {d.question && <button onClick={() => send(direct('questionHidden', { value: !d.questionHidden }))}>
+            {d.questionHidden ? 'החזרת השאלה' : 'הסתרת השאלה'}
+          </button>}
           {d.skipId && <p role="status">{getName(r, d.skipId)} ביקש לדלג על התור</p>}
           {items.length > 0 && (
             <>
@@ -118,25 +121,25 @@ export function WarmupPanel({ r, send }: Base) {
     [pose, setPose] = useState('handsUp'),
     [face, setFace] = useState('joy');
   const ball = d.warmup === 'ball';
-  const recipients = ball ? people.filter(p => p.id !== d.turn) : people;
+  const recipients = moving ? people : people.filter(p => p.id !== d.turn &&
+    (d.pass !== 'clockwise' || d.passTargets.includes(p.id)));
+  if (!moving && d.includeHosts)
+    recipients.push(...r.people.filter(p => p.online && p.isHost && d.passTargets.includes(p.id)));
   const selected = recipients.find(p => p.id === pick)?.id;
-  const id = selected ?? (ball
-    ? nextBallRecipient(r.people, d.turn, id => can(d, id, 'warmup'))
+  const id = selected ?? (!moving
+    ? (d.includeHosts ? d.passTargets[0] ?? '' : nextBallRecipient(r.people, d.turn, id => can(d, id, 'warmup')))
     : (people.find(p => p.id !== d.turn) ?? people[0])?.id ?? '');
   // A child or the second facilitator may have advanced the turn.
   useEffect(() => {
-    if (ball && pick && !selected) setPick('');
-  }, [ball, pick, selected]);
+    if (!moving && pick && !selected) setPick('');
+  }, [moving, pick, selected]);
   useEffect(() => {
-    if (ball) setPick('');
-  }, [ball, d.turn]);
+    if (!moving) setPick('');
+  }, [moving, d.turn]);
   async function choose(value: Warmup) {
-    if (!(await send(direct('warmup', { value })))) return;
-    if (value === 'ball' || value === 'object') {
-      const first = people.find((p) => !p.simulated) ?? people[0];
-      if (first) await send(direct('turn', { id: first.id }));
-    }
-    if (value === 'object') await send(direct('object', { value: 'כוכב' }));
+    const first = value === 'ball' || value === 'object'
+      ? (people.find(p => !p.simulated) ?? people[0])?.id : undefined;
+    if (!(await send(direct('warmup', { value, first, object: value === 'object' ? 'כוכב' : '' })))) return;
     write('');
     setPick('');
     setPose('handsUp');
@@ -156,11 +159,12 @@ export function WarmupPanel({ r, send }: Base) {
       </div>
       {d.phase === 'warmup' && (
         <>
+          {d.skipId && <p role="status">{getName(r,d.skipId)} ביקש לדלג</p>}
           {!prompts && !people.length && <p>לפעילות נדרש משתתף עם הרשאת חימום.</p>}
           {d.warmup === 'object' && (
             <label className="dt-label">
               החפץ שעובר
-              <select
+              <select disabled={d.warmupPaused || !!d.catchUntil}
                 value={d.object}
                 onChange={(e) => send(direct('object', { value: e.target.value }))}
               >
@@ -202,7 +206,17 @@ export function WarmupPanel({ r, send }: Base) {
               <button className="primary" disabled={d.warmupPaused} onClick={() => send(direct('turn', { id }))}>
                 {d.turn ? 'העברת תור לשחקן' : 'התחלת האלתור'}
               </button>
-              {d.turn && <strong>עכשיו מאלתרים: {getName(r, d.turn)}</strong>}
+              {d.turn && <strong>עכשיו מאלתרים: {getName(r, d.turn)}{d.improvPartner && ' יחד עם ' + getName(r,d.improvPartner)}</strong>}
+              {d.improvPartner || d.improvInvite ? (
+                <button onClick={() => send(direct('improvStop'))}>
+                  {d.improvPartner ? 'חזרה לאלתור יחיד' : 'ביטול ההזמנה של ' + getName(r,d.improvInvite!.id)}
+                </button>
+              ) : d.turn && people.length > 1 && <details>
+                <summary>הזמנת משתתף נוסף לאלתור</summary>
+                {people.filter(p => p.id !== d.turn).map(p =>
+                  <button key={p.id} disabled={d.warmupPaused}
+                    onClick={() => send(direct('improvInvite',{id:p.id,lead:d.turn}))}>הזמנה של {p.name}</button>)}
+              </details>}
             </>
           )}
           {motion && (
@@ -241,7 +255,8 @@ export function WarmupPanel({ r, send }: Base) {
               )}
               {d.turn && <strong>עכשיו אצל {getName(r, d.turn)}</strong>}
               <small>
-                {ball
+                {d.catchUntil ? 'ממתינים לתפיסה. אפשר ללחוץ על החפץ או להמתין רגע.' :
+                  d.pass === 'clockwise' ? 'המסירה עוברת לבא בתור בכיוון השעון.' : ball
                   ? !id
                     ? 'ממתינים לעוד משתתף עם הרשאת חימום.'
                     : 'הכדור עובר עם כיוון השעון. אפשר לבחור שם אחר למסירה אחת.'
@@ -253,7 +268,7 @@ export function WarmupPanel({ r, send }: Base) {
               </small>
               <button
                 className="primary"
-                disabled={d.warmupPaused || !id}
+                disabled={d.warmupPaused || !!d.catchUntil || !id}
                 onClick={async () => {
                   if (await send(direct('turn', { id }))) setPick('');
                 }}
@@ -268,8 +283,19 @@ export function WarmupPanel({ r, send }: Base) {
                 >
                   <option value="guided">בהנחיית המטפלת</option>
                   <option value="free">בחירה חופשית</option>
+                  <option value="clockwise">רק עם כיוון השעון</option>
                 </select>
               </label>
+              <details><summary>אפשרויות מסירה</summary>
+                <label className="dt-check">לכלול מנחים בסבב
+                  <input type="checkbox" checked={d.includeHosts}
+                    onChange={e => send(direct('pass', {value:d.pass, includeHosts:e.target.checked}))} />
+                </label>
+                <label className="dt-check">תפיסה בלחיצה או אוטומטית אחרי 4 שניות
+                  <input type="checkbox" checked={d.catchEnabled}
+                    onChange={e => send(direct('pass', {value:d.pass, catchEnabled:e.target.checked}))} />
+                </label>
+              </details>
             </>
           )}
           <button onClick={() => send(direct('warmupPaused', { value: !d.warmupPaused }))}>
@@ -359,6 +385,7 @@ function EditRole({ entry, r, send, available }: Base & { entry: Role; available
   const [v, set] = useState(entry.role),
     d = r.director,
     offline = !r.people.find((p) => p.id === entry.id)?.online;
+  const simulated = r.people.some(p => p.id === entry.id && p.simulated);
   return (
     <details className="dt-player" open={offline || undefined}>
       <summary aria-label={'פעולות עבור ' + getName(r, entry.id)}>
@@ -410,10 +437,10 @@ function EditRole({ entry, r, send, available }: Base & { entry: Role; available
             />
             {v !== entry.role && (
               <button
-                disabled={!v.trim() || d.activityPaused}
-                onClick={() => send(direct('role', { id: entry.id, value: v }))}
+                disabled={!v.trim() || d.activityPaused || !!d.swap || d.roleInvites.some(i => i.id === entry.id)}
+                onClick={() => send(direct('offerRole', { id: entry.id, role: v }))}
               >
-                שמירת תפקיד
+                {simulated ? 'שמירת תפקיד' : 'הצעת שינוי תפקיד'}
               </button>
             )}
           </>
@@ -438,7 +465,7 @@ export function Roles({ r, send, go, chosen }: Panels) {
     [scene, select] = useState<Scene | ''>(r.backdropId ? '' : r.scene);
   const cast = draft.filter((a) => kids.some((p) => p.id === a.id));
   const leadMissing = !!draft.length && cast[0]?.id !== draft[0].id;
-  const available = kids.filter((p) => !d.cast.some((a) => a.id === p.id) && d.double?.id !== p.id);
+  const available = kids.filter((p) => !d.cast.some((a) => a.id === p.id) && d.double?.id !== p.id && !d.roleInvites.some(i => i.id === p.id));
   const next = available.find((p) => p.id === extra)?.id || available[0]?.id;
   const [editing, toggleEdit] = useState(false);
   const waiting = d.pausedBy ?? [];
@@ -566,6 +593,11 @@ export function Roles({ r, send, go, chosen }: Panels) {
               אפשר להציע תפקידים. תנועה, אביזרים וציור תלויים בהרשאות. יצירה על דמות של שחקן אחר דורשת גם
               את הסכמתו.
             </small>
+            <label className="dt-check">אישור מראש להצעות תפקיד בסצנה הזו
+              <input type="checkbox" checked={d.preapproveRoles} disabled={d.activityPaused}
+                onChange={e => send(direct('preapproveRoles', {lead:d.lead, value:e.target.checked}))} />
+            </label>
+            <small>המשתתפים עדיין בוחרים אם להצטרף. כיבוי מבטל הצעות פתוחות של בעל הסיפור.</small>
             <button onClick={() => go('permissions', d.lead)}>הרשאות לבעל הסיפור</button>
           </>
         )}
@@ -584,10 +616,10 @@ export function Roles({ r, send, go, chosen }: Panels) {
               <button
                 disabled={!role.trim()}
                 onClick={async () => {
-                  if (await send(direct('addActor', { id: next, role }))) edit('');
+                  if (await send(direct('offerRole', { id: next, role }))) edit('');
                 }}
               >
-                הוספה לבמה
+                {available.find(p => p.id === next)?.simulated ? 'הוספה לבמה' : 'הצעה להצטרף לבמה'}
               </button>
             </div>
           </details>

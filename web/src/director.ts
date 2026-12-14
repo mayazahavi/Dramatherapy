@@ -33,7 +33,7 @@ export const directs = (d: Director, id: string, target: string, key: 'move' | '
   d.cast.some((actor) => actor.id === target) &&
   can(d, id, 'role') &&
   can(d, id, key) &&
-  (key === 'move' ? d.movement !== 'locked' : d.artConsent.includes(target))
+  (key === 'move' ? d.movement !== 'locked' && d.moveConsent.includes(target) : d.artConsent.includes(target))
 export const direct = (action: string, payload: Record<string, unknown> = {}) => ({
   op: 'director',
   action,
@@ -48,16 +48,20 @@ export const faceChoices: Record<string, { icon: string; label: string }> = {
 /* All director commands via direct(action,payload) below.
  settings {title?,capacity?,duration?,hosts?,startsAt?,mode?,permissions?} (also top-level create)
  invite {value:'revoke'|'regenerate'}, transfer {id}, canEnd {value:boolean}
+ permissionGroup {ids:string[],key:Permission,value:boolean}
  permission {key:Permission,value:boolean|null,id?:string}, all {value:boolean,id?}, restore {id?}, remove {id}
  requestAV {id,device:'mic'|'camera',on:boolean}, dismissAV {}
  phase {value:Phase}, stageOpen {value:boolean}, center {id:string|''}, movement {value:Movement}, position {id,x,y}, circle {}
- question {value:string}, turn {id}, warmup {value:Warmup}, instruction {value:string}, pass {value:'free'|'guided'}, warmupPaused {value:boolean}, resetWarmup {}, pose {id,value:string}
+ question {value:string}, questionHidden {value:boolean}, turn {id,turnSeq}, catch {turnSeq}
+ warmup {value:Warmup,first?,object?}, instruction {value:string}, pass {value:'free'|'guided'|'clockwise',includeHosts?,catchEnabled?}
+ improvInvite {lead,id}, improvReply {ref,value:boolean}, improvStop {}, warmupPaused {value:boolean}, resetWarmup {}, pose {id,value:string}
  launch {lead:string,cast:Role[]}, addActor {id,role}, removeActor {id}, role {id,value:string}, pauseActivity {value:boolean}, endActivity {value:'stage'|'circle'}
  replaceActor {id,next}, resetPositions {}, resetSizes {}
- leadDirecting {id:lead,value:boolean}, inviteActor {id,role}, cancelRole {id}, respondRole {ref,value:boolean}
+ leadDirecting {id:lead,value:boolean}, inviteActor {id,role}, offerRole {id,role}, cancelRole {id,ref}, respondRole {ref,value:boolean}
+ preapproveRoles {lead,value:boolean}, moveConsent {lead,value:boolean}
  roleBreak {value:boolean}, declineRole {}, artConsent {value:boolean}
- swap {from,to,asRequest?}, approveSwap {}, acceptSwap {}, cancelSwap {}, restoreRoles {}
- double {id,target,body:boolean,asRequest?}, approveDouble {}, acceptDouble {}, stopDouble {}, doubleBody {value:boolean}
+ swap {from,to,asRequest?}, approveSwap {ref}, acceptSwap {ref}, cancelSwap {ref}, restoreRoles {}
+ double {id,target,body:boolean,asRequest?}, approveDouble {ref}, acceptDouble {ref}, stopDouble {ref}, doubleBody {ref,value:boolean}
  chair {visible?,name?,x?,y?}, prop {kind,target?,x?,y?,color?,label?,scale?,rotation?}, editProp {id,target?,x?,y?,color?,label?,scale?,rotation?}, removeProp {id}, clearProps {}
  drawing {target,strokes:DrawStroke[]}, object {value:string}, alias {value:string}
  Existing op:'size' and op:'scene'; drawing and cloth via op:'workshop' unchanged. x/y 0-100, size multipliers.

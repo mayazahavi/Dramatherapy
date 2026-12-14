@@ -5,6 +5,7 @@ import { DramaLogo, SymbolIcon, Profile, Popup, type Session } from './FoyerPart
 import { DurationField, MeetingSetup, type Screen } from './MeetingSetup';
 import { resetDevices } from './devices';
 import './entrance.css';
+import { AdminWorkspace, AccountLink, Calendar, PasswordChange } from './Operations';
 const Preview = lazy(() =>
   import('./Preview').catch(() => ({
     default: () => <p role="status">התצוגה לא נטענה. אפשר להמשיך להשתמש בעזרה או לרענן את הדף.</p>,
@@ -12,7 +13,7 @@ const Preview = lazy(() =>
 );
 
 type Front = 'home' | 'login' | 'invite' | 'key' | 'activate';
-type Dialog = 'help' | 'privacy' | 'profile' | 'cancel' | 'logout' | 'guide' | 'demo' | null;
+type Dialog = 'password' | 'calendar' | 'history' | 'accessibility' | 'help' | 'privacy' | 'profile' | 'cancel' | 'logout' | 'guide' | 'demo' | null;
 function front(): Front {
   const hash = location.hash.slice(1);
   if (!secureDeployment && hash === 'dev-key') return 'key';
@@ -40,7 +41,9 @@ function Start({
     [created, setCreated] = useState(false);
   const inv = invitation(),
     host = inv.host;
-  const view = host && page !== 'activate' && page !== 'key' ? 'cohost' : page;
+  const view = s.managed && (page === 'activate' || page === 'key')
+    ? 'login'
+    : host && page !== 'activate' && page !== 'key' ? 'cohost' : page;
   useEffect(() => {
     if (view === 'login' && s.testEmail) setUsername((value) => value || s.testEmail);
   }, [view, s.testEmail]);
@@ -116,7 +119,7 @@ function Start({
       return;
     }
     const credential = view === 'key' ? key.trim() : { username: username.trim(), password };
-    if (host && !name.trim()) return;
+    if (host && !s.managed && !name.trim()) return;
     const ok = await s.command(
       host
         ? { op: 'joinHost', roomId: inv.roomId, invitation: inv.code, name: name.trim(), credential }
@@ -142,7 +145,7 @@ function Start({
         ? 'הצטרפות כמטפלת נוספת'
         : useKey
           ? 'כניסה עם מפתח'
-          : 'כניסת מטפלת';
+          : s.managed ? 'כניסת צוות' : 'כניסת מטפלת';
   const action = isInvite
     ? 'המשך לבחירת כינוי'
     : activating
@@ -165,7 +168,7 @@ function Start({
         <>
           <div className="foyer-welcome">
             <DramaLogo />
-            <h1>פסיכודרמה מרחוק</h1>
+            <h1>{s.managed ? 'במה משותפת' : 'פסיכודרמה מרחוק'}</h1>
             <div className="foyer-branches">
               <button
                 className="foyer-primary"
@@ -175,8 +178,8 @@ function Start({
               >
                 <SymbolIcon name="user" />
                 <span>
-                  <span id="staff-entry">כניסת מטפלות</span>
-                  <small id="staff-action">פתיחת חדר והזמנת הקבוצה</small>
+                  <span id="staff-entry">{s.managed ? 'כניסת צוות' : 'כניסת מטפלות'}</span>
+                  <small id="staff-action">{s.managed ? 'ניהול חשבונות ומפגשים' : 'פתיחת חדר והזמנת הקבוצה'}</small>
                 </span>
                 <Icon name="left" />
               </button>
@@ -214,7 +217,7 @@ function Start({
                     ? 'היכנסי עם החשבון שלך כדי להצטרף למטפלת שכבר בחדר'
                     : useKey
                       ? 'לצוות הפיתוח בלבד'
-                      : 'היכנסי עם כתובת המייל והסיסמה שלך'}
+                      : 'יש להיכנס עם כתובת הדוא״ל והסיסמה שלך'}
             </p>
             <form className="foyer-form" onSubmit={submit} aria-busy={s.busy}>
               {created && <p role="status">החשבון הופעל. אפשר להתחבר.</p>}
@@ -236,7 +239,7 @@ function Start({
                 </label>
               ) : (
                 <>
-                  {host && !activating && (
+                  {host && !s.managed && !activating && (
                     <label className="foyer-field">
                       <SymbolIcon name="user" />
                       <input
@@ -331,7 +334,7 @@ function Start({
               )}
               <button
                 className="foyer-primary"
-                disabled={disabled || (host && !activating && !name.trim())}
+                disabled={disabled || (host && !s.managed && !activating && !name.trim())}
               >
                 {s.busy ? 'רק רגע…' : action}
                 <Icon name="left" />
@@ -341,7 +344,7 @@ function Start({
               <Popup title="שחזור סיסמה" close={clear}>
                 {!s.localRecovery ? (
                   <p>
-                    לשחזור הסיסמה פני למנהל המערכת. אל תשלחי סיסמה או קוד בקבוצה.
+                    יש לפנות למנהל המערכת לאימות זהות ולקבלת קישור איפוס אישי. אין לשלוח סיסמה או קוד בקבוצה.
                   </p>
                 ) : (
                   <>
@@ -422,11 +425,12 @@ function Start({
           <SymbolIcon name="help" />
           עזרה
         </button>
+        {s.managed && <button onClick={() => open('accessibility')}>נגישות</button>}
         <button onClick={() => open('privacy')}>
           <SymbolIcon name="privacy" />
           מדיניות פרטיות
         </button>
-        {!secureDeployment && view === 'home' && (
+        {!secureDeployment && !s.managed && view === 'home' && (
           <button
             disabled={disabled}
             onClick={() => {
@@ -439,7 +443,7 @@ function Start({
             {s.mediaProfile === 'off' && <small aria-hidden="true">ללא שידור</small>}
           </button>
         )}
-        {!secureDeployment && (view === 'login' || view === 'cohost') && (
+        {!secureDeployment && !s.managed && (view === 'login' || view === 'cohost') && (
           <details className="foyer-devtools">
             <summary>כלי פיתוח</summary>
             <div>
@@ -455,6 +459,14 @@ function Start({
 
 export function Entrance({ session: s }: { session: Session }) {
   const room = s.state;
+  const [accountLink, setLink] = useState(() => {
+    const hash = new URLSearchParams(location.hash.slice(1));
+    const purpose = hash.has('activate') ? 'activate' : hash.has('reset') ? 'reset' : '';
+    return purpose ? {purpose,token:hash.get(purpose) || ''} : null;
+  });
+  useEffect(() => {
+    if (accountLink) history.replaceState(null,'',location.pathname);
+  }, [accountLink]);
   const [view, setView] = useState<Screen>(() => (room?.isHost ? 'invitation' : 'dashboard'));
   const [popup, open] = useState<Dialog>(null),
     [alias, setAlias] = useState(() => room?.people.find((p) => p.id === room.selfId)?.name || 'מטפלת');
@@ -496,6 +508,14 @@ export function Entrance({ session: s }: { session: Session }) {
       resetDevices();
     }
   }, [allowed]);
+  useEffect(() => { if (s.staff) setAlias(s.staff.name); }, [s.staff]);
+  if (s.staff?.role === 'admin') return <AdminWorkspace s={s} staff={s.staff} />;
+  if (accountLink && !allowed) return <AccountLink s={s} link={accountLink} done={() => {
+    // The login form reads the hash on mount. A deferred hashchange can
+    // otherwise clear credentials filled immediately by a password manager.
+    history.replaceState(null, '', location.pathname + location.search + '#login');
+    setLink(null);
+  }} />;
   return (
     <>
       {!allowed ? (
@@ -536,6 +556,11 @@ export function Entrance({ session: s }: { session: Session }) {
                   המפגש שלי
                 </button>
               )}
+              {s.staff && !room && <>
+                <button onClick={() => open('calendar')}><SymbolIcon name="calendar" />יומן מפגשים</button>
+                <button onClick={() => open('history')}><SymbolIcon name="calendar" />היסטוריית מפגשים</button>
+                <button onClick={() => open('password')}><SymbolIcon name="privacy" />שינוי סיסמה</button>
+              </>}
               <button onClick={() => open('profile')}>
                 <SymbolIcon name="gear" />
                 הגדרות אישיות
@@ -586,6 +611,10 @@ export function Entrance({ session: s }: { session: Session }) {
           close={() => open(null)}
           title={
             {
+              calendar: 'יומן מפגשים',
+              history: 'היסטוריית מפגשים',
+              accessibility: 'נגישות',
+              password: 'שינוי סיסמה',
               help: 'עזרה',
               guide: 'עזרה והדרכה',
               privacy: 'מדיניות פרטיות',
@@ -600,7 +629,12 @@ export function Entrance({ session: s }: { session: Session }) {
               <Preview />
             </Suspense>
           )}
-          {popup === 'demo' ? (
+          {popup === 'accessibility' ? (
+            <p>אפשר לעבור בין הפעולות באמצעות Tab, לבחור באמצעות Enter ולסגור חלון באמצעות Esc. אפשר להגדיל טקסט מהתפריט בדפדפן. ניתן להשתתף גם ללא שימוש במחוות.</p>
+          ) : popup === 'password' ? <PasswordChange /> :
+            popup === 'calendar' || popup === 'history' ? (
+              s.staff && <Calendar staff={s.staff} s={s} past={popup==='history'} opened={() => {open(null);go('invitation')}} />
+            ) : popup === 'demo' ? (
             <>
               <form className="foyer-demo-options" onSubmit={e => e.preventDefault()}>
                 <DurationField demo minutes={demoDuration} change={setDemoDuration} />
@@ -625,7 +659,7 @@ export function Entrance({ session: s }: { session: Session }) {
           ) : popup === 'help' ? (
             <>
               <p>
-                מטפלות מורשות נכנסות עם כתובת דוא״ל וסיסמה. משתתפים נכנסים דרך קישור וממתינים לאישור
+                צוות מורשה נכנס עם כתובת דוא״ל וסיסמה. משתתפים נכנסים דרך קישור וממתינים לאישור
                 המטפלת.
               </p>
               <p>

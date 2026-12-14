@@ -1,0 +1,113 @@
+// Local synthetic host + independent participant, never a shared server.
+import { chromium } from 'playwright'
+import { existsSync, mkdirSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { joinChild } from './join-child.mjs'
+const port = process.env.STAGE_TEST_WEB || '4312'
+assert.match(port, /^(4310|4312)$/)
+const base = 'http://127.0.0.1:' + port
+const browser = await chromium.launch({
+  ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}),
+  ...(process.env.STAGE_BROWSER_BIN ? { executablePath: process.env.STAGE_BROWSER_BIN } : {}),
+})
+const errors = []
+async function make() {
+  const page = await browser.newPage({
+    locale: 'he-IL',
+    viewport: { width: 1366, height: 768 },
+    reducedMotion: 'reduce',
+  })
+  page.setDefaultTimeout(6000)
+  page.on('pageerror', (e) => errors.push(e.name))
+  return page
+}
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+const click = (page, name) => button(page, name).click()
+const capture = async (page, name) => {
+  if (!process.env.STAGE_CAPTURE) return
+  const folder = 'docs/preview/review'
+  mkdirSync(folder, { recursive: true })
+  await page.evaluate(() => document.fonts.ready)
+  assert.equal(await page.locator('input[type=password],video,input[value*="join="]').count(), 0)
+  assert.doesNotMatch(
+    await page.locator('body').innerText(),
+    /https?:\/\/|#join=|[0-9a-f]{8}-[0-9a-f]{4}-/i,
+  )
+  await page.screenshot({
+    path: folder + '/' + name + '.jpg',
+    type: 'jpeg',
+    quality: 88,
+    animations: 'disabled',
+  })
+}
+try {
+  const host = await make(),
+    guest = await make(),
+    side = host.locator('.dt-side')
+  const menu = async (name) => {
+    if (await button(side, 'חזרה לתפריט').isVisible()) await click(side, 'חזרה לתפריט')
+    await click(side, name)
+  }
+  await host.goto(base)
+  await click(host, 'פתיחת הדגמה')
+  const quiet = button(host, 'הדגמה שקטה')
+  await quiet.or(host.locator('.actor.facilitator')).first().waitFor()
+  if (await quiet.isVisible()) await quiet.click()
+  await click(host, 'הזמנה למפגש')
+  const href = await host.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href')
+  assert.equal(new URL(href).origin, base)
+  await guest.goto(href)
+  await joinChild(guest, 'דנה')
+  await click(host, 'משתתפים במפגש')
+  await click(side, 'אישור כניסה')
+  await guest.locator('.shared-studio.circle').waitFor()
+  await menu('דיבור ותגובות')
+  await click(side, 'צוות בלבד')
+  await guest.getByText(/כרגע מקשיבים/).waitFor()
+  await side.getByLabel('החלפת שמות', { exact: false }).click()
+  await guest.getByText('משתתף 1', { exact: true }).first().waitFor()
+  await side.getByLabel('לאפשר תגובות', { exact: true }).click()
+  await click(guest, 'תגובות')
+  await click(guest, 'לב')
+  await host.locator('.session-feedback [role=status]').getByText('💜').waitFor()
+  await click(side, 'בחירת דוברים')
+  await side.getByLabel('דנה', { exact: true }).click()
+  await guest.getByText(/אפשר לפתוח מיקרופון/).waitFor()
+  await capture(host, 'speech')
+  await menu('סיכום זמני')
+  await side.getByLabel(/המפגש מיועד לבדיקה/).check()
+  await click(side, 'בקשת הסכמה מהקבוצה')
+  await side.getByText(/האיסוף עוד לא התחיל/).waitFor()
+  const consent = guest.locator('.session-notice')
+  await button(consent, 'כן').waitFor()
+  await capture(guest, 'summary-permission')
+  await guest.setViewportSize({ width: 390, height: 844 })
+  assert.equal(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  await click(consent, 'כן')
+  await button(side,'הכנת טיוטה').waitFor()
+  await menu('פעילויות חימום')
+  await click(side,'משחק כדור')
+  for (const name of ['אור','גל']) {
+    await click(side,'מסירת הכדור')
+    await side.getByText('עכשיו אצל '+name,{exact:true}).waitFor()
+  }
+  await click(side,'סיום החימום')
+  await menu('סיכום זמני')
+  await click(side, 'הכנת טיוטה')
+  await side.getByText(/תבנית עובדתית ללא מודל/).waitFor()
+  await side.getByText(/מספר המסירות היה 2/).waitFor()
+  await capture(host, 'summary')
+  await click(side, 'עריכת הטיוטה')
+  await side.locator('textarea').fill('טקסט זמני לבדיקה')
+  await click(side, 'עדכון זמני')
+  const edit = side.getByText('טקסט זמני לבדיקה')
+  await edit.waitFor()
+  assert.equal(await guest.getByText('טקסט זמני לבדיקה').count(), 0)
+  await click(guest, 'הפסקת הסיכום')
+  await edit.waitFor({ state: 'hidden' })
+  await button(side, 'בקשת הסכמה מהקבוצה').waitFor()
+  assert.deepEqual(errors, [])
+  console.log('PASS: speech, alias, reaction, opt-in, editable facilitator draft and withdrawal')
+} finally {
+  await browser.close()
+}

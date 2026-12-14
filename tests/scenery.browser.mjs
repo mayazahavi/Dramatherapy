@@ -89,7 +89,7 @@ try {
   assert.equal(await guest.locator('.workshop-scenery polyline').first().getAttribute('transform'), matrix)
   if (process.env.STAGE_INK_SCREENSHOT) await guest.screenshot({path:process.env.STAGE_INK_SCREENSHOT})
   await click(guest, 'איפוס גודל וסיבוב')
-  await host.locator('.workshop-scenery polyline[transform]').waitFor({ state: 'detached' })
+  await host.waitForFunction(() => document.querySelectorAll('.workshop-scenery polyline[transform]').length === 0)
   assert.deepEqual(await shared.evaluateAll(lines => lines.map(s => s.getAttribute('points'))), original)
   await click(guest, 'חזרה לעיפרון')
   await click(guest, 'ביטול הקו שלי')

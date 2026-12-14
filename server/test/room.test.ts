@@ -235,11 +235,13 @@ test('uploaded backdrops stay scoped to the active room and clear on returning t
   join('waiting')
   rooms.create('other', 'מנחה נוספת', true)
   act('h', 'approve', { id: child.selfId })
-  const image = 'data:image/jpeg;base64,/9j/4P/Z'
+  const image = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAADAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAABv/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJoASmD/2Q=='
   assert.throws(() => act('h', 'uploadBackdrop', { image }))
   act('h', 'director', { action: 'stageOpen', value: true })
   assert.throws(() => act('a', 'uploadBackdrop', { image }))
   assert.throws(() => act('h', 'uploadBackdrop', { image: 'data:image/svg+xml;base64,AAAA' }))
+  assert.throws(() => act('h', 'uploadBackdrop', { image: 'data:image/jpeg;base64,/9j/4P/Z' }))
+  assert.throws(() => act('h', 'uploadBackdrop', { image, rev: 77 }))
   act('h', 'uploadBackdrop', { image })
   const id = rooms.view('a')?.backdropId
   assert.ok(id)

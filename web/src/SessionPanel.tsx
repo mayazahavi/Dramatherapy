@@ -1,0 +1,462 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Base } from './RoomKit';
+import './session-panel.css';
+
+const session = (action: string, fields: Record<string, unknown> = {}) => ({
+  op: 'session',
+  action,
+  ...fields,
+});
+const modes = {
+  free: 'שיחה חופשית',
+  turn: 'לפי התור',
+  actors: 'שחקנים על הבמה',
+  staff: 'צוות בלבד',
+  selected: 'בחירת דוברים',
+};
+const toggle = (values: string[], id: string) =>
+  values.includes(id) ? values.filter((x) => x !== id) : [...values, id];
+
+export function NetworkStatus({ quality }: { quality?: string }) {
+  if (!quality) return null;
+  const network: Record<string, string> = {
+    excellent: 'החיבור מצוין',
+    good: 'החיבור טוב',
+    poor: 'החיבור חלש. אפשר לכבות וידאו ולהמשיך לשמוע.',
+    lost: 'החיבור לשיחה אבד',
+    unknown: 'בודקים את החיבור',
+  };
+  return <small role="status">{network[quality]}</small>;
+}
+
+export function Conversation({ r, send }: Base) {
+  const t = r.tools;
+  const [activityOnly, setLocal] = useState(!!t?.speechScoped);
+  useEffect(() => {
+    setLocal(!!t?.speechScoped);
+  }, [r.director.phase, r.director.warmup, t?.speechScoped]);
+  if (!t?.feedback || !t.speakers) return null;
+  const f = t.feedback;
+  const kids = r.people.filter((p) => !p.isHost && p.online);
+  const policy = (mode: string, ids: string[] = []) =>
+    send(session('speech', { mode, ids, activityOnly }));
+  return (
+    <>
+      <h3>מי יכול לדבר?</h3>
+      <p>הצוות יכול לדבר בכל מצב. כל אחד מפעיל את המיקרופון שלו בעצמו.</p>
+      {r.director.phase !== 'open' && (
+        <label className="dt-check">
+          להחיל את הבחירה הבאה עד סוף הפעילות בלבד
+          <input type="checkbox" checked={activityOnly} onChange={(e) => setLocal(e.target.checked)} />
+        </label>
+      )}
+      <div className="dt-grid">
+        {Object.entries(modes).map(([mode, title]) => (
+          <button key={mode} aria-pressed={t.speech === mode} onClick={() => policy(mode, t.speakers)}>
+            {title}
+          </button>
+        ))}
+      </div>
+      {t.speech === 'selected' &&
+        kids.map((k) => (
+          <label key={k.id} className="dt-check">
+            <bdi>{k.name}</bdi>
+            <input
+              type="checkbox"
+              checked={t.speakers!.includes(k.id)}
+              onChange={() => policy('selected', toggle(t.speakers!, k.id))}
+            />
+          </label>
+        ))}
+      <label className="dt-check">
+        החלפת שמות בכינויים ממוספרים אצל האחרים
+        <input
+          type="checkbox"
+          checked={t.hideNames}
+          onChange={() => send(session('names', { hidden: !t.hideNames }))}
+        />
+      </label>
+      <h3>תגובות במפגש</h3>
+      {(['enabled', 'actors', 'audience', 'sound'] as const).map(
+        (key, i) =>
+          (f.enabled || !i) && (
+            <label className="dt-check" key={key}>
+              {['לאפשר תגובות', 'שחקנים', 'קהל ומשתתפים במעגל', 'לאפשר צליל מחיאות כפיים'][i]}
+              <input
+                type="checkbox"
+                checked={f[key]}
+                onChange={() => send(session('feedback', { key, value: !f[key] }))}
+              />
+            </label>
+          ),
+      )}
+      {f.enabled && (
+        <>
+          <button
+            disabled={r.director.activityPaused || r.director.warmupPaused}
+            onClick={() => send(session('react', { kind: 'group' }))}
+          >
+            מחיאות כפיים משותפות
+          </button>
+          <details>
+            <summary>הגבלת תגובות אישית</summary>
+            {kids.map((k) => (
+              <label className="dt-check" key={k.id}>
+                חסימה של <bdi>{k.name}</bdi>
+                <input
+                  type="checkbox"
+                  checked={f.blocked.includes(k.id)}
+                  onChange={() =>
+                    send(session('feedback', { key: 'blocked', ids: toggle(f.blocked, k.id) }))
+                  }
+                />
+              </label>
+            ))}
+          </details>
+        </>
+      )}
+    </>
+  );
+}
+
+const events: Record<string, string> = {
+  open: 'מעגל פתיחה',
+  checkin: 'סבב דופק',
+  ball: 'משחק כדור',
+  object: 'חפץ דמיוני',
+  motion: 'תנועה והבעות',
+  theatre: 'אלתור',
+  stage: 'במה',
+  sharing: 'שיתוף',
+  mark: 'סימון הצוות',
+  pause: 'השהיה',
+};
+const clock = (ms: number) =>
+  Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+
+function Draft({ r, send }: Base) {
+  const draft = r.tools?.draft;
+  const [editing, set] = useState<{ body: string; version: number }>();
+  const [pending, start] = useState(false);
+  const [replace, confirm] = useState(false);
+  useEffect(() => {
+    start(false);
+    confirm(false);
+  }, [draft?.version]);
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => start(false), 9500);
+    return () => clearTimeout(timer);
+  }, [pending]);
+  async function generate() {
+    if (draft?.source === 'edited' && !replace) {
+      confirm(true);
+      return;
+    }
+    start(true);
+    if (!(await send({ op: 'draft', version: draft?.version ?? 0 }))) start(false);
+    confirm(false);
+  }
+  return (
+    <>
+      <h3>טיוטה לצוות</h3>
+      {draft && (
+        <>
+          <small>
+            {draft.source === 'local'
+              ? 'ניסוח מוגבל בעזרת מודל מקומי, לעיון הצוות'
+              : draft.source === 'template'
+                ? 'תבנית עובדתית ללא מודל שפה'
+                : 'בעריכת הצוות'}{' '}
+            · נכון לרגע ההפקה
+          </small>
+          <p dir="auto">{draft.body}</p>
+          {editing ? (
+            <>
+              <label>
+                עריכה זמנית ללא פרטים מזהים
+                <textarea
+                  rows={4}
+                  maxLength={1200}
+                  value={editing.body}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => set({ ...editing, body: e.target.value })}
+                />
+              </label>
+              {editing.version !== draft.version && (
+                <small role="status">הטיוטה השתנתה אצל המנחה השנייה. יש לסגור ולפתוח מחדש.</small>
+              )}
+              <button
+                disabled={editing.version !== draft.version || !editing.body.trim()}
+                onClick={async () => {
+                  if (await send(session('editDraft', editing))) set(undefined);
+                }}
+              >
+                עדכון זמני
+              </button>
+              <button onClick={() => set(undefined)}>ביטול עריכה</button>
+            </>
+          ) : (
+            <button disabled={pending} onClick={() => set({ body: draft.body, version: draft.version })}>
+              עריכת הטיוטה
+            </button>
+          )}
+        </>
+      )}
+      {!editing && (
+        <>
+          <button onClick={generate} disabled={pending}>
+            {pending
+              ? 'בהכנה…'
+              : replace
+                ? 'להחליף את העריכה בטיוטה חדשה?'
+                : draft
+                  ? 'יצירה מחדש'
+                  : 'הכנת טיוטה'}
+          </button>
+          {replace && <button onClick={() => confirm(false)}>שמירת העריכה הנוכחית</button>}
+        </>
+      )}
+    </>
+  );
+}
+
+export function TemporarySummary({ r, send }: Base) {
+  const t = r.tools;
+  const [trial, setTrial] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const facts = t?.facts;
+  useEffect(() => {
+    setElapsed(0);
+    if (!facts?.running) return;
+    const start = Date.now();
+    const timer = setInterval(() => setElapsed(Date.now() - start), 1000);
+    return () => clearInterval(timer);
+  }, [facts]);
+  if (!t?.summaryAvailable || !r.isHost) return null;
+  if (t.summary === 'off')
+    return (
+      <>
+        <p>
+          הסיכום מציג פעילויות, זמנים ומסירות מרגע ההפעלה. הוא גלוי רק לצוות המפגש ונמחק בכיבוי או בסיום.
+        </p>
+        <p>בלי הקלטה, תמלול, שמות או ניתוח רגשות. הסיכום אינו נשמר בחשבון.</p>
+        <label className="dt-check">
+          המפגש מיועד לבדיקה עם נתונים בדויים בלבד
+          <input type="checkbox" checked={trial} onChange={(e) => setTrial(e.target.checked)} />
+        </label>
+        <button
+          disabled={!trial}
+          className="primary"
+          onClick={() => {
+            setTrial(false);
+            void send(session('summary', { synthetic: true }));
+          }}
+        >
+          {r.people.some((p) => !p.isHost && !p.simulated)
+            ? 'בקשת הסכמה מהקבוצה'
+            : 'הפעלת סיכום להתנסות'}
+        </button>
+      </>
+    );
+  return (
+    <>
+      {t.summary === 'asking' && (
+        <p role="status">ממתינים להסכמה של כל המשתתפים. האיסוף עוד לא התחיל.</p>
+      )}
+      {facts && (
+        <>
+          <h3>סיכום עובדתי מרגע ההפעלה</h3>
+          <small>לפי אירועי המפגש, ללא מודל שפה. זמני הפעילות אינם כוללים הפסקות.</small>
+          <dl className="session-facts">
+            {Object.entries(facts.durations).map(([k, ms]) => (
+              <div key={k}>
+                <dt>{events[k]}</dt>
+                <dd>{clock(ms + (facts.running === k ? elapsed : 0))}</dd>
+              </div>
+            ))}
+            <div>
+              <dt>מסירות</dt>
+              <dd>{facts.passes}</dd>
+            </div>
+            <div>
+              <dt>העברות תור</dt>
+              <dd>{facts.turns}</dd>
+            </div>
+            <div>
+              <dt>חילופי תפקידים</dt>
+              <dd>{facts.swaps}</dd>
+            </div>
+            <div>
+              <dt>ניתוקים</dt>
+              <dd>{facts.outages}</dd>
+            </div>
+          </dl>
+          <Draft r={r} send={send} />
+          <button onClick={() => send(session('mark'))}>סימון רגע בציר הזמן</button>
+          <details open>
+            <summary>ציר זמן מההפעלה</summary>
+            <ol className="session-history">
+              {facts.timeline.map(({ event, at }, i) => (
+                <li key={i}>
+                  <time dir="ltr">{clock(at)}</time> {events[event]}
+                </li>
+              ))}
+            </ol>
+          </details>
+        </>
+      )}
+      <button className="dt-danger" onClick={() => send(session('stopSummary'))}>
+        {facts ? 'כיבוי ומחיקת הסיכום' : 'ביטול הבקשה'}
+      </button>
+    </>
+  );
+}
+
+export function ChildNotice({ r, send }: Base) {
+  const t = r.tools;
+  if (!t) return null;
+  return (
+    <>
+      {t.speech !== 'free' && (
+        <small role="status">
+          {modes[t.speech]} · {t.canSpeak ? 'אפשר לפתוח מיקרופון' : 'כרגע מקשיבים'}
+        </small>
+      )}
+      {t.summary !== 'off' && (
+        <div className="session-notice">
+          {t.summary === 'asking' && !t.consented ? (
+            <>
+              <span>
+                בהדגמה הזו נוכל לספור מסירות וזמני משחק לצוות בלבד. בלי הקלטה. הכול יימחק בסוף. זה בסדר
+                מבחינתך?
+              </span>
+              <button onClick={() => send(session('consent', { value: true }))}>כן</button>
+              <button onClick={() => send(session('stopSummary'))}>לא תודה</button>
+            </>
+          ) : (
+            <>
+              <span>
+                {t.summary === 'active' ? 'סיכום זמני פעיל בלי הקלטה' : 'מחכים להסכמה של כולם'}
+              </span>
+              <button onClick={() => send(session('stopSummary'))}>הפסקת הסיכום</button>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+// A short, quiet burst synthesized locally. Opt-in playback never publishes a track.
+function applause(ctx: AudioContext) {
+  const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.62), ctx.sampleRate);
+  const samples = buf.getChannelData(0);
+  for (let i = 0; i < 11; i++) {
+    const start = Math.round((0.045 * i + Math.random() * 0.04) * ctx.sampleRate);
+    for (let j = 0; j < ctx.sampleRate * 0.085; j++)
+      samples[start + j] += 0.048 * (Math.random() * 2 - 1) * Math.exp(-j / (ctx.sampleRate * 0.018));
+  }
+  const source = ctx.createBufferSource();
+  source.buffer = buf;
+  source.connect(ctx.destination);
+  source.start();
+}
+
+export function FeedbackBar({ r, send }: Base) {
+  const t = r.tools;
+  const [open, expand] = useState(false);
+  const [sound, listen] = useState(false);
+  const [visible, setVisible] = useState<NonNullable<typeof t>['effects']>([]);
+  const ctx = useRef<AudioContext | null>(null);
+  const last = useRef('');
+  const played = useRef(0);
+  const enabled = t?.sound && sound;
+  const paused = r.director.activityPaused || r.director.warmupPaused;
+  useEffect(
+    () => () => {
+      void ctx.current?.close();
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!enabled || paused) {
+      void ctx.current?.close();
+      ctx.current = null;
+      listen(false);
+    }
+  }, [enabled, paused]);
+  useEffect(() => {
+    const effects = t?.effects ?? [];
+    const latest = effects.at(-1);
+    setVisible(effects);
+    if (!latest) return;
+    if (
+      last.current !== latest.id &&
+      enabled &&
+      ctx.current &&
+      !paused &&
+      ['clap', 'group'].includes(latest.kind) &&
+      Date.now() - played.current > 1500
+    ) {
+      applause(ctx.current);
+      played.current = Date.now();
+    }
+    last.current = latest.id;
+    const timers = effects.map((e) =>
+      setTimeout(() => setVisible((old) => old.filter((v) => v.id !== e.id)), e.ms),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [t?.effects, enabled, paused]);
+  if (!t || paused) return null;
+  const icons = { clap: '👏', heart: '💜', support: '🙌', group: '👏 👏 👏' };
+  return (
+    <div className="session-feedback">
+      <div role="status">
+        {visible.map((e) => (
+          <span key={e.id}>
+            {icons[e.kind]}
+            {e.kind === 'group' && ' מהצוות'}
+          </span>
+        ))}
+      </div>
+      {(t.reactions || t.sound) && (
+        <button aria-label="תגובות" aria-expanded={open} onClick={() => expand(!open)}>
+          👏
+        </button>
+      )}
+      {open && (t.reactions || t.sound) && (
+        <div className="session-pop">
+          {t.reactions &&
+            (['clap', 'heart', 'support'] as const).map((kind, i) => (
+              <button
+                key={kind}
+                aria-label={['מחיאות כפיים', 'לב', 'תמיכה'][i]}
+                onClick={() => {
+                  expand(false);
+                  void send(session('react', { kind }));
+                }}
+              >
+                {icons[kind]}
+              </button>
+            ))}
+          {t.sound && (
+            <button
+              aria-pressed={sound}
+              onClick={() => {
+                if (!sound) {
+                  ctx.current ??= new AudioContext();
+                  void ctx.current.resume();
+                }
+                listen(!sound);
+              }}
+            >
+              {sound ? 'כיבוי צליל' : 'הפעלת צליל'}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

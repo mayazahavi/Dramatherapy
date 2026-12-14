@@ -13,6 +13,7 @@ import {
   type Session,
   type Settings,
 } from './FoyerParts';
+import { Calendar } from './Operations';
 import { Preflight } from './Preflight';
 import { reminders } from './meetingTime';
 import type { Snapshot } from './room';
@@ -75,7 +76,11 @@ function Dashboard({ session: s, go, cancel }: Props) {
           <Icon name="plus" />
         </button>
       )}
-      <div className="foyer-sheet foyer-list">
+      {!room && s.staff ?
+        <div className="foyer-sheet"><h2>שלום, {s.staff.name}</h2>
+          <Calendar s={s} staff={s.staff} opened={() => go('invitation')} />
+        </div>
+      : <div className="foyer-sheet foyer-list">
         <h2>
           <SymbolIcon name="calendar" />
           {room ? 'המפגש הבא' : 'מפגשים קרובים'}
@@ -118,7 +123,7 @@ function Dashboard({ session: s, go, cancel }: Props) {
             <p>עדיין אין מפגשים מתוכננים.</p>
           </div>
         )}
-      </div>
+      </div>}
     </section>
   );
 }
@@ -130,6 +135,7 @@ function Details({
   submit,
   back,
   paired,
+  managed,
 }: {
   value: Settings;
   update: (v: Settings) => void;
@@ -138,6 +144,7 @@ function Details({
   submit: (e: FormEvent) => void;
   back: () => void;
   paired: boolean;
+  managed: boolean;
 }) {
   const [schedule, setSchedule] = useState(Boolean(v.startsAt));
   const personal = v.mode === 'individual',
@@ -182,8 +189,8 @@ function Details({
           />
         </label>
         <label>
-          כינוי
-          <input
+          {managed ? "שם מהחשבון" : "כינוי"}
+          <input readOnly={managed}
             dir="auto"
             maxLength={32}
             required
@@ -240,7 +247,7 @@ function Details({
         <DurationField minutes={v.duration} change={duration => update({ ...v, duration })} />
       </div>
       <div className="foyer-schedule">
-        <label>
+        {managed ? <small>לתכנון מפגש עתידי יש לפתוח את היומן.</small> : <label>
           <input
             type="checkbox"
             checked={schedule}
@@ -250,8 +257,8 @@ function Details({
             }}
           />
           מועד המפגש <small>(אופציונלי)</small>
-        </label>
-        {schedule && (
+        </label>}
+        {!managed && schedule && (
           <input
             type="datetime-local"
             dir="ltr"
@@ -301,7 +308,6 @@ function PermissionSetup({
         <SymbolIcon name="privacy" />
         הרשאות הילדים
       </h2>
-      <p>בחרי אילו פעולות יהיו זמינות לילדים במפגש. תוכלי לשנות אותן גם בהמשך.</p>
       <div className="foyer-switches">
         {permissionItems.map(([keys, label]) => {
           const checked = keys.every((k) => v.permissions[k]);
@@ -325,12 +331,27 @@ function PermissionSetup({
           );
         })}
       </div>
+      <fieldset className="foyer-dialogue">
+        <legend>שיחה בקבוצה</legend>
+        <label>דיבור בפתיחה
+          <select value={v.speech} onChange={e=>update({...v,speech:e.target.value as Settings['speech']})}>
+            <option value="free">שיחה חופשית</option>
+            <option value="turn">לפי התור והצוות</option>
+            <option value="staff">צוות בלבד</option>
+            <option value="actors">שחקנים על הבמה והצוות</option>
+          </select>
+        </label>
+        <label><input type="checkbox" checked={v.hideNames}
+          onChange={e=>update({...v,hideNames:e.target.checked})}/>כינויים ממוספרים בין הילדים</label>
+        <label><input type="checkbox" checked={v.reactions}
+          onChange={e=>update({...v,reactions:e.target.checked})}/>תגובות ומחיאות כפיים שקטות</label>
+      </fieldset>
       <div className="foyer-permission-count" role="status">
         <SymbolIcon name="check" />
         <strong>
           {count} מתוך {permissionItems.length}
         </strong>{' '}
-        יכולות מורשות בהגדרה הנוכחית
+        פעולות זמינות לילדים. תוכלי לשנות אותן גם בהמשך.
       </div>
       <div className="foyer-actions">
         <button className="foyer-quiet" onClick={back}>
@@ -490,6 +511,7 @@ export function MeetingSetup(props: Props) {
               update={setDraft}
               alias={name}
               setAlias={setName}
+              managed={s.managed}
               paired={!!room?.people.some((p) => p.isHost && p.id !== room.selfId)}
               submit={(e) => {
                 e.preventDefault();

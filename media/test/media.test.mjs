@@ -137,3 +137,17 @@ test('explicitly creates one SFU room before any token and closes it if supervis
   await closing
   assert.deepEqual(calls, [['deleteRoom', made[0].name]])
 })
+
+test('X-09 restricting speech removes microphone permission but preserves camera', async () => {
+  const { TrackSource } = await import('livekit-server-sdk')
+  const { media, calls } = make()
+  media.activate('room')
+  const ticket = await media.ticket('room', 'person', () => true)
+  for (const mic of [true, false, true]) {
+    assert.ok(await media.confirm('room', 'person', ticket.generation, () => true, mic))
+    const { permission } = calls.at(-1)[3]
+    assert.deepEqual(permission.canPublishSources, mic
+      ? [TrackSource.CAMERA, TrackSource.MICROPHONE] : [TrackSource.CAMERA])
+    assert.equal(permission.canPublishData, false)
+  }
+})

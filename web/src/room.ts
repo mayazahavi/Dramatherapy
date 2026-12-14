@@ -17,10 +17,12 @@ export interface Person {
   simulated: boolean;
 }
 export interface Snapshot {
+  tools?: ReturnType<import('../../server/src/sessionTools').SessionTools['view']>;
   director: import('./director').Director;
   seeded: boolean;
   demoMedia?: boolean;
   hostInvite?: string;
+  guestInvite?: string;
   workshop: WorkshopState;
   mode: 'group' | 'individual';
   started: boolean;
@@ -43,7 +45,16 @@ export interface Ticket {
 }
 export type Cmd = { op: string; [key: string]: unknown };
 export type Availability = 'ready' | 'early' | 'ended' | 'invalid' | 'retry';
+export type Staff = {
+  id: string;
+  role: 'therapist' | 'admin';
+  name: string;
+  address: string;
+  scheduling: boolean;
+};
 type Reply = {
+  data?: unknown;
+  staff?: Staff;
   ok: boolean;
   error?: string;
   roomId?: string;
@@ -52,7 +63,7 @@ type Reply = {
   availability?: Availability;
   image?: string;
 };
-type Cred = { roomId: string; token: string; isHost: boolean };
+type Cred = { roomId: string; token: string; isHost: boolean; guestInvite?: string };
 const storage = 'stage.room.v1';
 export function invitation() {
   const q = new URLSearchParams(location.hash.slice(1));
@@ -65,7 +76,7 @@ export const inviteUrl = (id: string) =>
   location.origin + location.pathname + '#join=' + encodeURIComponent(id);
 export const secureDeployment = location.protocol === 'https:';
 const socket = io({ autoConnect: false, ...(secureDeployment ? { transports: ['websocket'] } : {}) });
-const send = (cmd: Cmd): Promise<Reply> =>
+export const send = (cmd: Cmd): Promise<Reply> =>
   new Promise((resolve) => {
     if (!socket.connected) {
       resolve({ ok: false, error: 'אין חיבור לשרת. אפשר לנסות שוב כשהחיבור יחזור.' });
@@ -86,12 +97,15 @@ export const notifyMedia = (generation: string) => socket.emit('media:connected'
 export function useBackdrop(id: string | undefined) {
   const [loaded, setLoaded] = useState<{ id: string; image: string }>();
   useEffect(() => {
+    setLoaded(undefined);
     if (!id) return;
     let canceled = false;
     void send({ op: 'getBackdrop', id }).then(({ image }) => {
       if (image && !canceled) setLoaded({ id, image });
     });
-    return () => { canceled = true; };
+    return () => {
+      canceled = true;
+    };
   }, [id]);
   return id && loaded?.id === id ? loaded.image : undefined;
 }
@@ -123,6 +137,7 @@ function saved(): Cred | null {
 }
 export function useRoom() {
   const [childInvite, setChildInvite] = useState(childLink);
+  const accountEntry = useRef(/^#(?:activate|reset)=/.test(location.hash));
   const [childLeft, setChildLeft] = useState(false);
   const [childAdmitted, setChildAdmitted] = useState(false);
   const exiting = useRef(false);
@@ -130,6 +145,8 @@ export function useRoom() {
   const [localRecovery, setLocalRecovery] = useState(false);
   const [testEmail, setTestEmail] = useState('');
   const [email, setEmail] = useState('');
+  const [staff, setStaff] = useState<Staff>();
+  const [managed, setManaged] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [mediaProfile, setMediaProfile] = useState<string>('');
   const [demoMediaAvailable, setDemoMediaAvailable] = useState(false);
@@ -160,7 +177,10 @@ export function useRoom() {
       const c = saved(),
         inv = invitation();
       // A different or malformed invitation must never restore another tab's staff session.
-      const sameEntry = !inv.host && (childLink() === null || (!c?.isHost && c?.roomId === inv.roomId));
+      const sameEntry =
+        !inv.host &&
+        !accountEntry.current &&
+        (childLink() === null || (!c?.isHost && (c?.guestInvite ?? c?.roomId) === inv.roomId));
       if (c && (temporary || sameEntry)) {
         const r = await send({ op: 'resume', roomId: c.roomId, token: c.token });
         if (!current()) return;
@@ -169,20 +189,22 @@ export function useRoom() {
           setState(null);
           if (c.isHost) setError(r.error || 'המפגש אינו זמין.');
           else {
-            setChildInvite(c.roomId);
+            setChildInvite(c.guestInvite ?? c.roomId);
             setChildAdmitted(false);
             resetDevices();
           }
-        } else temporary = c;
+        } else if (r.token) remember({ ...c, token: r.token });
       }
       if (current()) setOnline(true);
     };
-    const disconnected = () => {
+    const disconnected = (reason: string) => {
       mediaAllowed = false;
       setEmail('');
       setOnline(false);
+      setStaff(undefined);
       setSignedIn(false);
       setTicket(null);
+      if (reason === 'io server disconnect' && live && !exiting.current) socket.connect();
     };
     const update = (v: Snapshot) => {
       if (exiting.current) return;
@@ -202,6 +224,20 @@ export function useRoom() {
       setMediaProfile(profile);
       setDemoMediaAvailable(demoMedia === true);
     };
+    const revoked = () => {
+      remember(null);
+      setTicket(null);
+      setState(null);
+      setStaff(undefined);
+      setSignedIn(false);
+      resetDevices();
+      setError('הגישה לחשבון השתנתה. יש להתחבר מחדש.');
+    };
+    const draftError = () => setError('לא ניתן להכין טיוטה כרגע. אפשר להמשיך במפגש.');
+    socket.on('draft:error', draftError);
+    socket.on('staff:profile', setStaff);
+    socket.on('staff:managed', setManaged);
+    socket.on('staff:revoked', revoked);
     socket.on('connect', connected);
     socket.on('disconnect', disconnected);
     socket.on('state', update);
@@ -213,6 +249,10 @@ export function useRoom() {
     return () => {
       live = false;
       window.removeEventListener('hashchange', hashChanged);
+      socket.off('draft:error', draftError);
+      socket.off('staff:profile', setStaff);
+      socket.off('staff:managed', setManaged);
+      socket.off('staff:revoked', revoked);
       socket.off('connect', connected);
       socket.off('disconnect', disconnected);
       socket.off('state', update);
@@ -227,14 +267,28 @@ export function useRoom() {
     setBusy(true);
     setError('');
     try {
-      const r = await send(cmd);
+      const inRoom = state && (state.status === 'active' || state.status === 'paused');
+      const r = await send(
+        inRoom
+          ? {
+              ...cmd,
+              roomId: state.roomId,
+              actionId: crypto.randomUUID(),
+              ...(cmd.op === 'director' && ['turn', 'objectLook', 'catch'].includes(String(cmd.action))
+                ? { turnSeq: state.director.turnSeq }
+                : {}),
+            }
+          : cmd,
+      );
       if (r.ok && cmd.op === 'signIn') {
         setSignedIn(true);
+        setStaff(r.staff);
         const login = cmd.credential as { username?: string } | undefined;
         setEmail(login?.username || '');
       }
       if (r.ok && cmd.op === 'signOut') {
         setSignedIn(false);
+        setStaff(undefined);
         setEmail('');
       }
       if (!r.ok) setError(r.error || 'הפעולה לא התבצעה.');
@@ -242,10 +296,14 @@ export function useRoom() {
         remember({
           token: r.token,
           roomId: r.roomId,
+          ...(cmd.op === 'join' && typeof cmd.roomId === 'string' && cmd.roomId !== r.roomId
+            ? { guestInvite: cmd.roomId }
+            : {}),
           isHost: cmd.op === 'create' || cmd.op === 'joinHost',
         });
         // Keep invitation secrets out of the URL after successful admission.
-        if (cmd.op === 'joinHost') history.replaceState(null, '', location.pathname + location.search);
+        if (cmd.op === 'joinHost' || (cmd.op === 'join' && cmd.roomId !== r.roomId))
+          history.replaceState(null, '', location.pathname + location.search);
       }
       // An intentional host exit must not silently restore supervision if Wi-Fi returns.
       // The explicit return button reloads the page and restores this tab's credential.
@@ -265,8 +323,9 @@ export function useRoom() {
     const waiting = state.status === 'waiting';
     setChildLeft(!waiting);
     setChildAdmitted(false);
-    setChildInvite(state.roomId);
-    history.replaceState(null, '', inviteUrl(state.roomId));
+    const returnLink = previous?.guestInvite || childInvite || state.roomId;
+    setChildInvite(returnLink);
+    history.replaceState(null, '', inviteUrl(returnLink));
     setState(null);
     setTicket(null);
     setOnline(false);
@@ -296,6 +355,8 @@ export function useRoom() {
   }
   return {
     email,
+    staff,
+    managed,
     signedIn,
     mediaProfile,
     demoMediaAvailable,

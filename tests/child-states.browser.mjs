@@ -162,15 +162,12 @@ try {
       await shot(8);
       await close();
     }
-    await click('בחירה למסירה אל ' + friend.name);
-    await b('ביטול בחירה').waitFor();
+    await b('בחירה למסירה אל ' + friend.name).waitFor();
     if (value === 'ball') {
       await shot(7);
       await mobile();
-      await click('ביטול בחירה');
-      await click('בחירה למסירה אל ' + friend.name);
     }
-    await click((value === 'ball' ? 'מסירת הכדור' : 'העברת החפץ') + ' ל' + friend.name);
+    await click('בחירה למסירה אל ' + friend.name);
     await until(() => state.director.turn === friend.id);
     await b('ביטול בחירה').waitFor({ state: 'hidden' });
   }

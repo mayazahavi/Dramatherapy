@@ -120,6 +120,9 @@ try {
   await side.getByLabel("שחקן ראשון").selectOption({ label: "דמות א" });
   await pressEnabled(side, "בקשת החלפה");
   await pressEnabled(side, "אישור החלפה");
+  await pressEnabled(actor, "בקשה שממתינה לאישור שלך");
+  await pressEnabled(actor, "כן, להחליף");
+  assert.equal(await first.getByText("נוסע", { exact: true }).count(), 0);
   await pressEnabled(denied, "בקשה שממתינה לאישור שלך");
   await pressEnabled(denied, "כן, להחליף");
   await first.getByText("נוסע", { exact: true }).waitFor();

@@ -58,6 +58,7 @@ try {
         cast: [],
         leadDirecting: false,
         artConsent: [],
+        moveConsent: ['2'],
         hands: [],
         expressions: {},
         passTargets: [],

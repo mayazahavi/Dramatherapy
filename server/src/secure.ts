@@ -65,7 +65,7 @@ export function allowSocket(preview: Preview | null, port: number, host?: string
 
 // Snapshot only the build artifacts before serving requests. Request paths never
 // become filesystem paths; neither the repository nor .local is a static root.
-export function previewHandler(preview: Preview) {
+export function previewHandler(preview: Preview, ready = () => true) {
   const dist = fileURLToPath(new URL('../../web/dist/', import.meta.url))
   const assets = join(dist, 'assets')
   if (!lstatSync(dist).isDirectory() || !lstatSync(assets).isDirectory())
@@ -121,6 +121,10 @@ export function previewHandler(preview: Preview) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405)
+      return res.end()
+    }
+    if (req.url === '/healthz' || req.url === '/readyz') {
+      res.writeHead(req.url === '/healthz' || ready() ? 204 : 503)
       return res.end()
     }
     const file = files.get((req.url ?? '').split('?')[0])

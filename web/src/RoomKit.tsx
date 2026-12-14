@@ -29,6 +29,8 @@ export const labels = {
   background: 'רקעים ותפאורה',
   drawing: 'ציור ויצירה',
   permissions: 'הרשאות',
+  conversation: 'דיבור ותגובות',
+  summary: 'סיכום זמני',
   cohost: 'מטפלת נוספת',
   alerts: 'מרכז ההתראות',
   settings: 'הגדרות',
@@ -108,7 +110,7 @@ export function Modal({
 export function Invite({ r, send, staff = false }: Base & { staff?: boolean }) {
   const [copied, set] = useState(false),
     [manual, toggle] = useState(false);
-  const link = staff ? (r.hostInvite ? cohostUrl(r.roomId, r.hostInvite) : '') : inviteUrl(r.roomId);
+  const link = staff ? (r.hostInvite ? cohostUrl(r.roomId, r.hostInvite) : '') : inviteUrl(r.guestInvite ?? r.roomId);
   const other = r.people.find((p) => p.isHost && p.id !== r.selfId);
   const primary = r.selfId === r.director.primaryId;
   useEffect(() => {
@@ -283,7 +285,7 @@ export function Requests({ r, send }: Base) {
             {getName(r, a.from)} ({role(a.from)}) עם {getName(r, a.to)} ({role(a.to)})
           </p>
           {a.approved ? (
-            <small>ממתינים להסכמה של {getName(r, a.to)}</small>
+            <small>ממתינים להסכמה של {a.pendingIds.map(id => getName(r,id)).join(', ')}</small>
           ) : (
             <button className="primary" onClick={() => send(direct('approveSwap', { ref: a.ref }))}>
               אישור החלפה
@@ -300,7 +302,7 @@ export function Requests({ r, send }: Base) {
             {getName(r, b.id)} רוצה להצטרף ככפיל של {getName(r, b.target)}
           </strong>
           {b.approved ? (
-            <small>ממתינים להסכמת בעל הסיפור</small>
+            <small>ממתינים להסכמה של {b.pendingIds.map(id => getName(r,id)).join(', ')}</small>
           ) : (
             <button className="primary" onClick={() => send(direct('approveDouble', { ref: b.ref }))}>
               אישור כפיל
@@ -403,6 +405,7 @@ export function Roster({ r, send, go, chosen }: Panels) {
                   >
                     {can(d, p.id, 'move') ? 'נעילת תנועה' : 'שחרור תנועה'}
                   </button>
+                  <button onClick={() => go('conversation', p.id)}>בחירת דוברים ותגובות</button>
                   <button onClick={() => go('permissions', p.id)}>הרשאות אישיות</button>
                   {!p.simulated && (
                     <>
@@ -487,8 +490,7 @@ export function PermissionsPanel({ r, send, chosen }: Panels) {
         {id ? 'חזרה להרשאות הקבוצה' : 'שחזור ההרשאות ההתחלתיות'}
       </button>
       <small>
-        אישור או נעילה של כל הפעילויות בקבוצה מאפסים גם הגדרות אישיות. היציאה, המצלמה והמיקרופון תמיד
-        בשליטת המשתתף.
+        נעילת הפעילויות בקבוצה מאפסת גם הגדרות אישיות. אפשר להגביל דיבור בנפרד. כל משתתף יכול לכבות מצלמה ומיקרופון או לצאת בכל עת.
       </small>
     </>
   );

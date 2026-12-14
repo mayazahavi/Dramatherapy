@@ -185,6 +185,35 @@ try {
   await save(11);
   await panel('שינוי גודל הגוף');
   const size = side.getByRole('group', { name: 'גודל הדמות של אור' });
+  if (process.env.STAGE_TIMING === 'yes') {
+    // From the start of a Playwright interaction to an observable local or remote
+    // render, on the same machine. Includes browser automation time.
+    const local=[], remote=[]
+    const target=g.locator('.onstage').filter({hasText:'אור'}).locator('.figure')
+    for (let i=0;i<20;i++) {
+      const value = i%2 === 0 ? '1.25' : '1'
+      const start=performance.now()
+      await press(size, i%2 === 0 ? 'הגדלת הגוף' : 'הקטנת הגוף')
+      await Promise.all([
+        size.locator('[data-size="'+value+'"]').waitFor().then(()=>local.push(performance.now()-start)),
+        target.evaluate((el, v) => new Promise((resolve,reject)=>{
+          const start=performance.now()
+          const poll=()=>{
+            if (el.style.getPropertyValue('--body-scale').trim()===v) resolve(true)
+            else if (performance.now()-start>4000) reject(Error('remote scale timeout'))
+            else requestAnimationFrame(poll)
+          }
+          poll()
+        }),value).then(()=>remote.push(performance.now()-start)),
+      ])
+    }
+    for (const [type,samples,limit] of [['NFR-01',local,2000],['NFR-02',remote,3000]]) {
+      const sorted=samples.sort((a,b)=>a-b).map(Math.ceil)
+      assert.equal(sorted.length,20)
+      console.log(type,'body size in 2 tabs (ms)',{n:20,p95:sorted[18],max:sorted[19]})
+      assert.ok(sorted[18]<=limit)
+    }
+  }
   await press(size, 'הגדלת הגוף');
   await h.locator('.onstage .figure[style*="1.25"]').waitFor();
   await press(size, 'הגדלת הגוף');

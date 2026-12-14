@@ -15,7 +15,7 @@
     "dev": "node scripts/dev.mjs",
     "dev:env": "node scripts/dev.mjs --media-env",
     "build": "npm run build --workspace @stage/media --if-present && npm run build --workspace @stage/server && npm run build --workspace @stage/web",
-    "test": "npm run test --workspace @stage/server && npm run test --workspace @stage/media && node --experimental-strip-types --test tests/facilitator.test.mjs tests/child-actions.test.mjs tests/media-env.test.mjs",
+    "test": "npm run test --workspace @stage/server && npm run test --workspace @stage/media && node --experimental-strip-types --test tests/facilitator.test.mjs tests/child-actions.test.mjs tests/head-input.test.mjs tests/media-env.test.mjs",
     "test:integration": "node --test tests/room.integration.mjs",
     "test:browser": "node tests/browser.mjs",
     "facilitator:key": "node scripts/staff-key.mjs",
@@ -38,6 +38,10 @@
     "test:therapist": "npm run build && node scripts/test-therapist.mjs",
     "test:layout": "node --test tests/studio-layout.test.mjs",
     "test:checklist": "node tests/checklist.browser.mjs",
+    "test:managed": "node tests/managed-staff.mjs",
+    "dev:managed": "node scripts/managed-local.mjs",
+    "test:managed-media": "node tests/media.browser.mjs --managed --speech",
+    "test:speech": "node tests/media.browser.mjs --speech",
     "checklist": "python3 scripts/checklist.py"
   },
   "devDependencies": {

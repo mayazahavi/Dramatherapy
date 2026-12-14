@@ -18,6 +18,7 @@ import { WorkshopPanel } from './Workshop';
 import { chooseDevices, readDeviceChoice } from './devices';
 import type { useStageMedia } from '@stage/media/react';
 
+import { Conversation, TemporarySummary, NetworkStatus } from './SessionPanel';
 import { Glyph } from './Glyph';
 const symbols: Partial<Record<Section, ReactNode>> = {
   people: <Icon name="people" />,
@@ -28,6 +29,8 @@ const symbols: Partial<Record<Section, ReactNode>> = {
   sharing: <Glyph name="chat" />,
   space: <Glyph name="move" />,
   permissions: <Glyph name="shield" />,
+  conversation: <Icon name="mic" />,
+  summary: <Icon name="guide" />,
   settings: <Glyph name="gear" />,
   roles: <Glyph name="masks" />,
   double: <Icon name="people" />,
@@ -61,6 +64,7 @@ export function Menu({ r, go, end, canEnd }: Panels & { end: () => void; canEnd:
         {d.cast.length ? 'ניהול משחק התפקידים' : 'ניהול המפגש'}
       </h2>
       {link('people')}
+      {link('conversation')}
       {d.cast.length > 0 && (
         <button className="dt-current" onClick={() => go('roles')}>
           {d.cast.map((a) => getName(r, a.id) + ' · ' + a.role).join(' / ')}
@@ -120,6 +124,7 @@ export function Menu({ r, go, end, canEnd }: Panels & { end: () => void; canEnd:
           ))}
         </div>
       </details>
+      {r.tools?.summaryAvailable && link('summary')}
       {(['space', 'permissions', 'cohost', 'settings'] as Section[]).map(link)}
     </nav>
   );
@@ -297,12 +302,17 @@ export function Detail(
           <CreativePanel room={r} send={send} section={k} />
         </>
       );
+    case 'conversation':
+      return <Conversation r={r} send={send} />;
+    case 'summary':
+      return <TemporarySummary r={r} send={send} />;
     case 'permissions':
       return <PermissionsPanel {...p} />;
     case 'settings':
       return (
         <>
           <h3>וידאו ושמע</h3>
+          <NetworkStatus quality={media.quality} />
           {r.seeded && !r.demoMedia ? (
             <p>בהדגמה אפשר להציג את המצלמה על דמות לבחירה. התמונה נשארת בחלון הזה והמיקרופון כבוי.</p>
           ) : media.status === 'connected' ? (

@@ -221,7 +221,6 @@ async function run() {
       const target = button(lead, pick + 'משתתף 2');
       await target.waitFor();
       assert.equal(await helper.locator('.pass-target').count(), 0);
-      await target.click();
       await mode.selectOption('guided');
       await button(lead, 'ביטול בחירה').waitFor({ state: 'hidden' });
       await lead.getByText(/המטפלת בוחרת למי להעביר/).waitFor();
@@ -229,9 +228,7 @@ async function run() {
       await target.waitFor();
       assert.equal(await button(lead, 'ביטול בחירה').count(), 0);
       await target.click();
-      await click(lead, verb + ' למשתתף 2');
       await click(helper, pick + 'משתתף 1');
-      await click(helper, verb + ' למשתתף 1');
       await target.waitFor();
       await click(warmup, 'השהיית הפעילות');
       await target.waitFor({ state: 'hidden' });

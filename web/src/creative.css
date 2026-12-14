@@ -444,3 +444,89 @@
   height: 1px;
   clip-path: inset(50%);
 }
+
+/* Shared marks stay below the portraits. Pointer events belong to the canvas
+   only for the duration of the selected drawing mode. */
+.shared-studio .actor-body .live-pad {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: 6px;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  outline: 2px dashed #6d418a;
+  background: #fff3;
+  overflow: hidden;
+}
+.shared-studio .actor-body:has(.live-pad) > .applied-drawing { visibility: hidden; }
+.shared-studio .actor-body .live-pad:focus-visible { outline: 3px solid #532879; }
+.shared-studio .scene-inset .live-pad { z-index: 4; }
+.creative-panel .creation-actions [hidden] { display: none; }
+.creative-panel .creation-offer { display: grid; gap: 8px; }
+.creative-panel .creation-offer .creation-preview { position: relative; background: #fff; }
+.creative-panel .creation-catalog button { touch-action: none; cursor: grab; user-select: none; }
+.creative-panel .creation-catalog button:active { cursor: grabbing; }
+.shared-studio[data-placing] .scene-inset { pointer-events: auto; cursor: copy; }
+.shared-studio [data-drop-ready],
+.shared-studio .set-object[data-editing] {
+  outline: 2px dashed #603574;
+  outline-offset: 2px;
+  background-color: #ffffff35;
+  border-radius: 8px;
+}
+.shared-studio .prop-tools {
+  display: flex;
+  position: absolute;
+  z-index: 18;
+  gap: 3px;
+  background: #392543;
+  color: white;
+  max-width: calc(100% - 8px);
+  padding: 4px;
+  overflow: auto;
+  border-radius: 12px;
+  box-shadow: 0 2px 7px #281b3438;
+  pointer-events: auto;
+}
+.shared-studio .prop-tools button {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  min-height: 34px;
+  cursor: pointer;
+  border-radius: 8px;
+  border: 0;
+  background: #ffffff14;
+  color: inherit;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 14px;
+  padding: 4px 6px;
+}
+.shared-studio .prop-tools button:is(:hover,:focus-visible) { background: #71518c; }
+.shared-studio .prop-tools button:disabled { opacity: .55; }
+.shared-studio .prop-tools button i {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid white;
+}
+.shared-studio:has(.prop-tools) > .stage-removal { display: none; }
+.shared-studio .prop-grip {
+  position: absolute;
+  inset: auto -6px -6px auto;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  line-height: 1;
+  border-radius: 7px;
+  background: white;
+  color: #392543;
+  border: 2px solid #603574;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: nwse-resize;
+}

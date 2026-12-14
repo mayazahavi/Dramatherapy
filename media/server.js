@@ -98,7 +98,7 @@ export class StageMedia {
     return { url: this.#url, token, generation }
   }
 
-  async confirm(roomId, identity, generation, authorized) {
+  async confirm(roomId, identity, generation, authorized, microphone = true) {
     const allowed = () => !!generation && this.#active.get(roomId) === generation && authorized()
     if (!allowed()) return false
     try {
@@ -108,7 +108,9 @@ export class StageMedia {
           canSubscribe: true,
           canPublishData: false,
           canUpdateMetadata: false,
-          canPublishSources: [TrackSource.CAMERA, TrackSource.MICROPHONE],
+          canPublishSources: microphone
+            ? [TrackSource.CAMERA, TrackSource.MICROPHONE]
+            : [TrackSource.CAMERA],
         },
       })
       if (allowed()) return true

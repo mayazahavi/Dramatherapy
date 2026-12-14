@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { useMediaActivity } from '@stage/media/react';
+import { BodyHandle } from './BodySize';
 import { Portrait } from './Portrait';
 import { poses } from './Activities';
 import { Icon, colorNumber, colorSets, sceneNames } from './Art';
@@ -17,6 +18,10 @@ import { arrange, chairRegion, chairWidth, handoffPoint, unproject, type Point, 
 import { can, direct, directs, faceChoices, type Prop } from './director';
 import { useBackdrop, type Person, type Snapshot, type Scene, type useRoom } from './room';
 import './studio-stage.css';
+import { StagePopover, PersonTools, ChairTools, ObjectPalette } from './StageDirect';
+import { childActions } from './childActions';
+import { HeadControl, allowAdultTrial } from './HeadControl';
+import { PropTools } from './CreativeProps';
 import { useStageRemoval } from './StageRemoval';
 type Media = Parameters<typeof useMediaActivity>[0];
 type Move = (pos: Point) => void;
@@ -43,7 +48,7 @@ type StageProps = {
 };
 const bounded = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
 function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, select?: () => void) {
-  const held = useRef<{ id: number; x: number; y: number } | null>(null);
+  const held = useRef<{ id: number; x: number; y: number; startMove?: Move } | null>(null);
   const [delta, setDelta] = useState<Point>([0, 0]);
   const cancel = () => {
     held.current = null;
@@ -60,7 +65,7 @@ function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, s
         onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
           if (!e.isPrimary || e.button !== 0) return;
           e.stopPropagation();
-          held.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+          held.current = { id: e.pointerId, x: e.clientX, y: e.clientY, startMove: move };
           e.currentTarget.setPointerCapture(e.pointerId);
         },
         onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
@@ -74,7 +79,7 @@ function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, s
           if (!from || from.id !== e.pointerId) return;
           e.stopPropagation();
           if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > 3)
-            move?.([adjust(0, e.clientX - from.x), adjust(1, e.clientY - from.y)]);
+            from.startMove?.([adjust(0, e.clientX - from.x), adjust(1, e.clientY - from.y)]);
           else select?.();
           cancel();
         },
@@ -88,7 +93,7 @@ function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, s
           if (select && (e.key === 'Enter' || e.key === ' ')) {
             e.preventDefault();
             e.stopPropagation();
-            select();
+            if (!e.repeat) select();
             return;
           }
           const byKey: Record<string, Point> = {
@@ -111,12 +116,16 @@ function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, s
 function StageObject({
   prop,
   chair,
+  onChair,
+  onProp,
   pick,
   span,
   move,
 }: {
   prop?: Prop;
   chair?: Snapshot['director']['chair'];
+  onChair?: () => void;
+  onProp?: () => void;
   pick?: ReturnType<ReturnType<typeof useStageRemoval>['pick']>;
   span: Point;
   move?: Move;
@@ -132,7 +141,7 @@ function StageObject({
   const w = head ? Math.min(W * 0.85, diameter) : Math.min(W * 0.98, diameter),
     h = chair ? w * 1.21 : w;
   const range: Point = [W - w, Math.max(1, (head ? H * 0.74 : H) - h)];
-  const { attrs, active, dragging, shift } = useMovement(!!move, [p.x, p.y], range, move);
+  const { attrs, active, dragging, shift } = useMovement(!!move, [p.x, p.y], range, move, onProp ?? onChair);
   const left = w / 2 + (range[0] * p.x) / 100 + shift[0];
   const top = h / 2 + (range[1] * p.y) / 100 + shift[1];
   return (
@@ -141,6 +150,7 @@ function StageObject({
       role={active || pick ? 'group' : 'img'}
       aria-label={(active ? 'הזזת ' : '') + name}
       title={name}
+      data-prop={prop?.id}
       className={[
         'set-object',
         chair ? 'physical-chair' : 'stage-prop',
@@ -151,9 +161,15 @@ function StageObject({
       ].join(' ')}
       style={{ width: w, height: h, left, top }}
     >
-      <div style={{ transform: 'rotate(' + (prop?.rotation || 0) + 'deg)' }}>
+      <div style={{ opacity: prop?.opacity, transform: 'rotate(' + (prop?.rotation || 0) + 'deg)' }}>
         {prop ? <PropArt kind={prop.kind} color={prop.color} /> : <ChairArt />}
       </div>
+      {chair?.figure && (
+        <svg viewBox="0 0 140 170" className="chair-figure" role="img" aria-label="דמות דמיונית">
+          <circle cx="70" cy="27" r="21" fill="#947ab7" stroke="white" strokeWidth="3" />
+          <path d="M70 50V98M43 87L70 64 97 87M48 131V98H92V131" fill="none" stroke="#644491" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
       {pick && <button type="button" className="pick-object" {...pick} />}
       {(chair || prop?.label) && <span className="set-label">{name}</span>}
     </div>
@@ -216,12 +232,16 @@ function Avatar({
   index,
   size,
   marker,
+  quick,
+  choose,
+  picked,
   isDouble,
   isLead,
   move,
   view,
   activity,
   edit,
+  onProp,
   children,
 }: {
   person: Person;
@@ -231,18 +251,22 @@ function Avatar({
   index: number;
   size: Point;
   marker: string;
+  quick?: () => void;
+  choose?: () => void;
+  picked: boolean;
   isDouble: boolean;
   isLead: boolean;
   move?: Move;
   view: boolean;
   activity: ReturnType<ReturnType<typeof useMediaActivity>>;
   edit: (item: Prop) => Move | undefined;
+  onProp: (id:string) => void;
   children: ReactNode;
 }) {
   const d = stage.room?.director;
   const [W, H] = size,
     center: Point = [box.x, box.y];
-  const select = !p.isHost && stage.movement?.select ? () => stage.movement?.select?.(p.id) : undefined;
+  const select = choose ?? (!p.isHost && stage.movement?.select ? () => stage.movement?.select?.(p.id) : undefined);
   const { attrs, active, dragging, shift } = useMovement(
     !!move,
     unproject(center, box, W, H),
@@ -264,7 +288,7 @@ function Avatar({
     stage.room?.status === 'active' &&
     d?.phase === 'warmup' &&
     ['ball', 'object'].includes(d.warmup) &&
-    d.pass === 'free' &&
+    d.pass !== 'guided' && !d.catchUntil &&
     d.turn === stage.room.selfId &&
     (stage.room.isHost || can(d, stage.room.selfId, 'warmup')) &&
     !d.activityPaused &&
@@ -291,7 +315,13 @@ function Avatar({
     <div
       {...attrs}
       data-id={p.id}
+      data-chosen={picked || undefined}
+      data-selectable={(!active && !!choose && !canReceive) || undefined}
+      onClick={e => {
+        if (!active && choose && !canReceive && !(e.target as Element).closest('button,input,.set-object,.body-handle')) choose();
+      }}
       data-self={self || undefined}
+      data-local={stage.room?.selfId === p.id || undefined}
       data-pose={pose}
       data-turn={turn || undefined}
       data-speaking={activity.speaking || undefined}
@@ -363,6 +393,14 @@ function Avatar({
             onClick={() => stage.onChooseRecipient?.(p.id)}
           />
         )}
+        {quick && (
+          <button type="button" className="sd-trigger"
+            aria-label={'פעולות מהירות עבור ' + partName}
+            aria-expanded={picked} aria-haspopup="dialog"
+            onPointerDown={e => e.stopPropagation()}
+            onKeyDown={e => e.stopPropagation()}
+            onClick={quick}>•••</button>
+        )}
         {expression && (
           <i
             className="experience-dot"
@@ -419,15 +457,18 @@ function Avatar({
             {items
               .filter((q) => !['crown', 'hat'].includes(q.kind))
               .map((q) => (
-                <StageObject key={q.id} prop={q} span={[(h * 124) / 130, h]} move={edit(q)} />
+                <StageObject key={q.id} prop={q} onProp={() => onProp(q.id)} span={[(h * 124) / 130, h]} move={edit(q)} />
               ))}
           </div>
         )}
+        {picked && box.stage && box.body && p.stage && stage.send && stage.room?.exercise &&
+          (stage.room.isHost ? p.simulated : self && d && can(d, p.id, 'size')) &&
+          <BodyHandle person={p} send={stage.send} />}
         {items
           .filter((q) => ['crown', 'hat'].includes(q.kind))
           .map((q) => (
             <div className="hat-anchor" key={q.id}>
-              <StageObject prop={q} span={[w, w * 0.76]} move={edit(q)} />
+              <StageObject prop={q} onProp={() => onProp(q.id)} span={[w, w * 0.76]} move={edit(q)} />
             </div>
           ))}
         {side && !body && <i className="ribbon" style={{ background: side }} />}
@@ -531,7 +572,7 @@ export function Stage(props: StageProps) {
     ),
     body: p.id !== twin?.id || !!twin.body,
     pairedWith: p.id === twin?.id ? twin.target : undefined,
-    compact: !!d && (movementWarmup || (warmup === 'theatre' && d.turn === p.id)) &&
+    compact: !!d && (movementWarmup || (warmup === 'theatre' && (d.turn === p.id || d.improvPartner === p.id))) &&
       (p.isHost || can(d, p.id, 'warmup')),
   }));
   const middle = d?.centerId || '';
@@ -556,7 +597,7 @@ export function Stage(props: StageProps) {
     handoff = isWarm && ['ball', 'object'].includes(d.warmup);
   const q =
     (d?.phase === 'checkin' || d?.phase === 'sharing'
-      ? d.question
+      ? (d.questionHidden ? '' : d.question)
       : d?.phase === 'warmup'
         ? d.instruction
         : '') || '';
@@ -569,15 +610,57 @@ export function Stage(props: StageProps) {
     actionable &&
     d &&
     (room!.isHost ||
-      (can(d, room!.selfId, 'props') &&
+      (!item.locked && can(d, room!.selfId, 'props') &&
         (item.target === room!.selfId ||
           (item.owner === room!.selfId &&
             (!item.target || directs(d, room!.selfId, item.target, 'props'))))))
-      ? ([x, y]) => void send!(direct('editProp', { id: item.id, x, y }))
+      ? ([x, y]) => void send!(direct('editProp', { id: item.id, rev:item.rev, x, y }))
       : undefined;
   const look = d?.warmup === 'object' ? d.objectLook : undefined;
+  const [objectId, setObjectId] = useState('');
+  const focusedItem = d?.props.find(item => item.id === objectId && !!edit(item));
+  function selectProp(id:string) { close(); setObjectId(id); }
+  const [ids, pick] = useState<string[]>([]);
+  const [multi, setMulti] = useState(false);
+  const [tool, openTool] = useState<'person' | 'chair' | 'object' | null>(null);
+  function close() {
+    setObjectId('');
+    pick([]);
+    setMulti(false);
+    openTool(null);
+  }
+  useLayoutEffect(() => {
+    close();
+  }, [d?.phase, d?.turnSeq, d?.lead, actionable, room?.roomId]);
+  const chosen = online.filter(p => ids.includes(p.id));
+  const focus = slots.find(s => s.id === chosen[0]?.id);
+  const child = room && !room.isHost ? childActions(room) : null;
+  const canChair = actionable && d?.chair.visible && (room!.isHost ||
+    d.chair.actor === room!.selfId && d.movement !== 'locked' && can(d, room!.selfId, 'move'));
+  const canCatch = !!(actionable && d?.catchUntil && d.turn === room!.selfId);
+  const canStyle = actionable && handoff && look && !d?.catchUntil &&
+    (room!.isHost || d.turn === room!.selfId && can(d, d.turn, 'warmup'));
+  const passTo = d?.passTargets.find(id => d.includeHosts || !online.find(p => p.id === id)?.isHost);
+  function hasTools(p:Person) {
+    if (p.isHost || !actionable) return false;
+    if (room?.isHost) return true;
+    if (!child?.play) return false;
+    if (p.id === room?.selfId) return child.size || child.pose;
+    return child.directing || !!d?.cast.some(a => a.id === p.id) && (child.swap || child.double);
+  }
+  const editableSelection = chosen.length === ids.length && chosen.length > 0 && chosen.every(hasTools);
+  const itemAction = canCatch ? () => void send!(direct('catch'))
+    : canStyle ? () => { close(); openTool('object'); }
+    : d?.warmup === 'ball' && actionable && passTo ? () => void send!(direct('turn', {id:passTo})) : undefined;
+  const trial = actionable && !open && !tool && !focusedItem && d && ((room!.seeded && room!.isHost) || allowAdultTrial);
+  const targets = trial ? slots.filter(s => handoff
+    ? (room!.isHost || child?.pass) && d.passTargets.includes(s.id)
+    : room!.isHost && ['checkin','sharing'].includes(d.phase) && s.id !== d.turn && !online.some(p => p.id === s.id && p.isHost)
+  ).map(s => ({id:s.id, name:online.find(p => p.id === s.id)!.name, x:s.x-W/2, y:s.y-H/2})) : [];
   const passing = handoffPoint(W, H, slots, selected, d?.warmup === 'object', look?.size);
   let turnText = label ? 'התור של ' + label : '';
+  if (warmup === 'theatre' && d?.improvPartner && label)
+    turnText = label + ' יחד עם ' + online.find(p => p.id === d.improvPartner)?.name;
   if (warmup === 'motion' && d && label)
     turnText = 'הדגמה של ' + label + ' · ' + poses[d.poses[d.turn] || 'neutral'];
   if (!room?.isHost && room?.selfId === d?.turn && (d?.phase === 'checkin' || d?.phase === 'sharing'))
@@ -606,6 +689,12 @@ export function Stage(props: StageProps) {
       aria-label={open ? 'במה משותפת בסצנת ' + (backdrop ? 'רקע אישי' : sceneNames[scene]) : 'מעגל שיחה בחדר ניטרלי'}
     >
       {removal.controls}
+      {trial && d && (canCatch || targets.length > 0) &&
+        <HeadControl key={JSON.stringify([room!.roomId,d.phase,d.turnSeq,canCatch,W,H,targets])}
+          local={() => theater.current?.querySelector<HTMLVideoElement>('.studio-person[data-local] .face video') ?? null}
+          targets={targets} catching={canCatch}
+          commit={id => void send!(canCatch ? direct('catch') : direct('turn',{id}))} />}
+      {focusedItem && room && send && <PropTools item={focusedItem} room={room} send={send} done={close}/>}
       <div className="floor">
         {open && <div className="audience-rug" aria-hidden="true" />}
         {open && (backdrop || scene !== 'studio') && (
@@ -636,15 +725,16 @@ export function Stage(props: StageProps) {
             {d?.props
               .filter((p) => !p.target)
               .map((p) => (
-                <StageObject key={p.id} prop={p} span={sceneBox} move={edit(p)} pick={removal.pick(p.id)} />
+                <StageObject key={p.id} prop={p} onProp={() => selectProp(p.id)} span={sceneBox} move={edit(p)} pick={removal.pick(p.id)} />
               ))}
             {d?.chair.visible && (
               <StageObject
                 chair={d.chair}
+                onChair={() => { close(); openTool('chair'); }}
                 pick={removal.pick('chair')}
                 span={sceneBox}
                 move={
-                  actionable && room?.isHost
+                  canChair
                     ? ([x, y]) => void send!(direct('chair', { x, y }))
                     : undefined
                 }
@@ -700,8 +790,23 @@ export function Stage(props: StageProps) {
                     ? 'שחקן מסייע'
                     : ''
                 : '';
+          const quick = hasTools(p) ? () => {
+            if (!editableSelection && multi) return close();
+            if (multi && ids.length === 1 && ids.includes(p.id)) return close();
+            pick(multi ? ids.includes(p.id) ? ids.filter(id => id !== p.id) : [...ids, p.id] : [p.id]);
+            openTool('person');
+          } : undefined;
+          const takeTurn = actionable && room!.isHost && d && !multi &&
+            (handoff ? d.passTargets.includes(p.id) :
+            !p.isHost && (d.phase === 'checkin' || d.phase === 'sharing' ||
+              d.phase === 'warmup' && can(d, p.id, 'warmup')));
+          const choose = takeTurn ? () => void send!(direct('turn', {id:p.id}))
+            : multi || !room?.isHost || d?.cast.length ? quick : undefined;
           return (
             <Avatar
+              quick={quick}
+              choose={choose}
+              picked={!!editableSelection && ids.includes(p.id)}
               key={p.id}
               person={p}
               slot={slot}
@@ -715,19 +820,46 @@ export function Stage(props: StageProps) {
               move={drag}
               view={open && !slot.stage}
               edit={edit}
+              onProp={selectProp}
               activity={activity(p.id)}
             >
               {video(p.id)}
             </Avatar>
           );
         })}
+        {room && send && actionable && tool === 'person' && focus && editableSelection && (
+          <StagePopover {...{ W, H, slots, close }} anchor={focus}
+            title={chosen.map(p => p.name).join(' · ')}>
+            <PersonTools key={focus.id} r={room} send={send} selected={chosen} multi={multi} close={close}
+              more={movement?.select} toggleMulti={() => {setMulti(!multi); pick([focus.id]);}} />
+          </StagePopover>
+        )}
+        {room && send && tool === 'object' && canStyle && (
+          <StagePopover {...{ W, H, slots, close }} anchor={passing} title="עיצוב החפץ">
+            <ObjectPalette r={room} send={send} />
+          </StagePopover>
+        )}
+        {room && send && tool === 'chair' && canChair && chair && (
+          <StagePopover {...{ W, H, slots, close }} anchor={chair} title="הכיסא הריק">
+            <ChairTools r={room} send={send} close={close} />
+          </StagePopover>
+        )}
         {handoff && (
           <div
-            role="img"
+            role={itemAction ? 'button' : 'img'}
+            tabIndex={itemAction ? 0 : undefined}
+            onClick={itemAction}
+            onKeyDown={e => {
+              if (itemAction && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                if (!e.repeat) itemAction();
+              }
+            }}
             className="passing-item"
             style={{ left: passing.x, top: passing.y, width: passing.width }}
             title={label ? 'אצל ' + label : undefined}
-            aria-label={d.warmup === 'ball' ? 'כדור משותף' : 'חפץ דמיוני'}
+            aria-label={canCatch ? 'תפיסה' : canStyle ? 'עריכת החפץ המשותף' : itemAction ? 'מסירה לבא בתור' : d.warmup === 'ball' ? 'כדור משותף' : 'חפץ דמיוני'}
+            data-catch={!!canCatch || undefined}
             aria-description={[d.object, label && 'אצל ' + label].filter(Boolean).join(' · ')}
           >
             <PropArt
@@ -741,7 +873,8 @@ export function Stage(props: StageProps) {
               }
               color={d.warmup === 'ball' ? '#e85c53' : look?.color || '#efae36'}
             />
-            {d.warmup === 'object' && d.object && <span className="set-label">{d.object}</span>}
+            {canCatch ? <span className="set-label">תפיסה</span> :
+              d.warmup === 'object' && d.object && <span className="set-label">{d.object}</span>}
           </div>
         )}
       </div>

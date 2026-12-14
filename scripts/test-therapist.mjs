@@ -68,6 +68,7 @@ try {
   web = await createServer({
     root: root + 'web',
     configFile: root + 'web/vite.config.ts',
+    cacheDir: root + 'node_modules/.vite-qa',
     server: {
       port: 4312,
       host: '127.0.0.1',
@@ -100,6 +101,9 @@ try {
       'child-entry',
       'child-states',
       'account-workshop',
+      'direct-stage',
+      'creative-live',
+      'session-tools',
       'therapist',
       'meeting-clock',
       'button-focus',

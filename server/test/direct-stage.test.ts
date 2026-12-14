@@ -1,0 +1,246 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Rooms } from '../src/rooms.js'
+
+function fixture(count = 3) {
+  let now = 10_000
+  const rooms = new Rooms(() => now)
+  const h = rooms.create('host', 'מנחה', false, 'group', 'team')
+  const act = (socket: string, action: string, fields: Record<string, unknown> = {}) =>
+    rooms.act(socket, { op: 'director', action, ...fields })
+  const host = (action: string, fields: Record<string, unknown> = {}) => act('host', action, fields)
+  const ids = Array.from({ length: count }, (_, i) => {
+    const key = 'guest' + i
+    const guest = rooms.join(key, h.roomId, key)
+    rooms.act('host', { op: 'approve', id: guest.selfId })
+    return guest.selfId
+  })
+  rooms.act('host', { op: 'start' })
+  const state = (socket = 'host') => rooms.view(socket)!.director!
+  const advance = (ms: number) => {
+    now += ms
+    return rooms.expirePrompts(h.roomId)
+  }
+  return { h, ids, host, act, state, advance, rooms }
+}
+
+for (const count of [3, 9])
+  test('X-03 clockwise transfers are atomic with ' + (count + 1) + ' callers', () => {
+    const { h, ids, host, act, state } = fixture(count)
+    host('warmup', { value: 'ball', first: ids[0] })
+    host('pass', { value: 'clockwise' })
+    for (const [i, current] of ids.entries()) {
+      const next = ids[(i + 1) % ids.length]
+      const { turn, turnSeq, passTargets } = state('guest' + i)
+      assert.equal(turn, current)
+      assert.deepEqual(passTargets, [next])
+      assert.throws(() => act('guest' + i, 'turn', { id: ids[(i + 2) % ids.length], turnSeq }))
+      act('guest' + i, 'turn', { id: next, turnSeq })
+      assert.equal(state().turn, next)
+      assert.throws(() => host('turn', { id: ids[(i + 2) % ids.length], turnSeq }))
+      assert.equal(state().turnSeq, turnSeq + 1)
+    }
+    host('pass', { value: 'clockwise', includeHosts: true })
+    for (const id of ids.slice(1)) host('turn', { id })
+    assert.deepEqual(state().passTargets, [h.selfId])
+  })
+
+test('X-03/04 catch timeout, invalidation, pause, disconnect and stale object edits', () => {
+  const {
+    host,
+    act,
+    ids: [a, b, c],
+    state,
+    advance,
+    rooms,
+  } = fixture()
+  host('warmup', { value: 'object', first: a, object: 'כוכב' })
+  host('pass', { value: 'free', catchEnabled: true })
+  const first = state().turnSeq
+  act('guest0', 'turn', { id: b, turnSeq: first })
+  assert.equal(state().catchUntil, 14_000)
+  assert.deepEqual(state('guest1').passTargets, [])
+  assert.throws(() => act('guest1', 'turn', { id: c }))
+  assert.throws(() => act('guest1', 'objectLook', { shape: 'ball' }))
+  assert.throws(() => act('guest2', 'catch'))
+  act('guest1', 'catch', { turnSeq: state().turnSeq })
+  assert.throws(() => act('guest1', 'catch'))
+  act('guest1', 'turn', { id: a })
+  assert.equal(advance(3999), false)
+  assert.equal(advance(1), true)
+  assert.throws(() => act('guest0', 'objectLook', { shape: 'ball', turnSeq: first }))
+  act('guest0', 'objectLook', { shape: 'ball', turnSeq: state().turnSeq })
+  assert.equal(state().objectLook.shape, 'ball')
+  host('warmupPaused', { value: true })
+  assert.deepEqual(state().passTargets, [])
+  host('warmupPaused', { value: false })
+  act('guest0', 'turn', { id: b })
+  rooms.disconnect('guest1')
+  assert.equal(state().catchUntil, 0)
+  assert.equal(state().turn, '')
+})
+
+test('X-01 group permissions validated for every participant before committing', () => {
+  const {
+    host,
+    act,
+    ids: [a, b, c],
+    state,
+  } = fixture()
+  const grant = { ids: [a, b], key: 'draw', value: true }
+  assert.throws(() => host('permissionGroup', { ...grant, ids: [a, b, 'unknown'] }))
+  assert.throws(() => host('permissionGroup', { ...grant, ids: [a, a] }))
+  assert.throws(() => act('guest1', 'permissionGroup', grant))
+  assert.deepEqual(state().overrides, {})
+  host('permissionGroup', grant)
+  assert.deepEqual(state().overrides, { [a]: { draw: true }, [b]: { draw: true } })
+  assert.deepEqual(state('guest0').overrides, { [a]: { draw: true } })
+  assert.deepEqual(state('guest2').overrides, {})
+  host('warmup', { value: 'ball', first: a })
+  host('permissionGroup', { ids: [a, c], key: 'warmup', value: false })
+  assert.equal(state().turn, '')
+})
+
+test('X-06/08 direct role offers, assigned chair drag and server revocation', () => {
+  const {
+    host,
+    act,
+    ids: [a, b, c],
+    state,
+  } = fixture()
+  host('launch', { lead: a, cast: [{ id: a, role: 'ילד' }] })
+  host('offerRole', { id: b, role: 'מורה' })
+  let ref = state('guest1').roleInvites[0].ref
+  assert.equal(state('guest0').roleInvites.length, 0)
+  assert.equal(state('guest2').roleInvites.length, 0)
+  assert.throws(() => act('guest2', 'respondRole', { value: true, ref }))
+  act('guest1', 'respondRole', { value: false, ref })
+  assert.equal(state().cast.length, 1)
+  host('offerRole', { id: b, role: 'שכן' })
+  ref = state('guest1').roleInvites[0].ref
+  act('guest1', 'respondRole', { value: true, ref })
+  assert.equal(state().cast[1].role, 'שכן')
+  assert.throws(() => act('guest1', 'respondRole', { value: true, ref }))
+  host('permissionGroup', { ids: [a, b, c], key: 'move', value: true })
+  host('chair', { visible: true, actor: b, figure: true })
+  assert.throws(() => act('guest0', 'chair', { x: 34 }))
+  assert.throws(() => act('guest1', 'chair', { actor: a }))
+  act('guest1', 'chair', { x: 38, name: 'אבא' })
+  assert.equal(state().chair.x, 38)
+  assert.equal(state().chair.figure, true)
+  host('permission', { id: b, key: 'move', value: false })
+  assert.throws(() => act('guest1', 'chair', { x: 44 }))
+  host('chair', { visible: false })
+  assert.equal(state().chair.figure, false)
+})
+
+test('X-02 hiding the question preserves private choices and skips', () => {
+  const {
+    host,
+    act,
+    ids: [a],
+    state,
+  } = fixture()
+  host('phase', { value: 'checkin', first: a, question: 'איך הגעתי היום?' })
+  host('allowExpression', { value: true })
+  act('guest0', 'expression', { value: '#332266' })
+  act('guest0', 'skip', { value: true })
+  assert.throws(() => act('guest0', 'questionHidden', { value: true }))
+  host('questionHidden', { value: true })
+  assert.equal(state('guest1').question, '')
+  assert.deepEqual(state('guest1').expressions, {})
+  assert.equal(state('guest1').skipId, '')
+  host('questionHidden', { value: false })
+  assert.equal(state('guest0').question, 'איך הגעתי היום?')
+  assert.deepEqual(state().expressions, { [a]: '#332266' })
+  assert.equal(state().skipId, a)
+})
+
+test('X-05 second performer explicitly opts in and can withdraw', () => {
+  const {
+    host,
+    act,
+    ids: [a, b, c],
+    state,
+  } = fixture()
+  host('warmup', { value: 'theatre', first: a })
+  const invite = () => host('improvInvite', { lead: a, id: b })
+  invite()
+  const ref = state('guest1').improvInvite!.ref
+  assert.equal(state('guest0').improvInvite, null)
+  assert.throws(() => act('guest2', 'improvReply', { ref, value: true }))
+  act('guest1', 'improvReply', { ref, value: false })
+  assert.equal(state().improvPartner, '')
+  invite()
+  assert.throws(() => act('guest1', 'improvReply', { ref, value: true }))
+  act('guest1', 'improvReply', { ref: state('guest1').improvInvite!.ref, value: true })
+  assert.equal(state('guest2').improvPartner, b)
+  act('guest1', 'pose', { id: b, value: 'wave' })
+  assert.throws(() => act('guest2', 'pose', { id: c, value: 'wave' }))
+  act('guest0', 'skip', { value: true })
+  assert.equal(state().skipId, a)
+  assert.equal(state('guest1').skipId, '')
+  act('guest1', 'improvStop')
+  assert.throws(() => act('guest1', 'pose', { id: b, value: 'wave' }))
+  invite()
+  host('turn', { id: c })
+  assert.equal(state('guest1').improvInvite, null)
+  assert.equal(state().skipId, '')
+})
+
+test('X-08 both real participants must consent to a host-initiated double', () => {
+  const {
+    host,
+    act,
+    ids: [a, b, c],
+    state,
+    rooms,
+  } = fixture()
+  host('launch', {
+    lead: a,
+    cast: [
+      { id: a, role: 'א' },
+      { id: b, role: 'ב' },
+    ],
+  })
+  host('double', { id: c, target: b })
+  const ref = state().double!.ref
+  assert.deepEqual(state().double!.pendingIds, [c, b])
+  assert.equal(state('guest0').double, null)
+  act('guest1', 'acceptDouble', { ref })
+  assert.equal(state().double!.accepted, false)
+  assert.throws(() => act('guest1', 'acceptDouble', { ref }))
+  act('guest2', 'acceptDouble', { ref })
+  assert.equal(state().double!.accepted, true)
+  rooms.disconnect('guest1')
+  assert.equal(state().double, null)
+})
+
+test('X-06 scene preapproval never accepts on behalf of a real actor', () => {
+  const {
+    host,
+    act,
+    ids: [a, b, c],
+    state,
+  } = fixture()
+  host('launch', { lead: a, cast: [{ id: a, role: 'א' }] })
+  host('leadDirecting', { id: a, value: true })
+  host('preapproveRoles', { lead: a, value: true })
+  act('guest0', 'inviteActor', { id: b, role: 'ב' })
+  const offer = state('guest1').roleInvites[0]
+  assert.equal(offer.approved, true)
+  assert.equal(offer.accepted, false)
+  assert.equal(state().cast.length, 1)
+  act('guest1', 'respondRole', { ref: offer.ref, value: true })
+  assert.equal(state().cast.length, 2)
+  act('guest0', 'inviteActor', { id: c, role: 'ג' })
+  const ref = state('guest2').roleInvites[0].ref
+  host('preapproveRoles', { lead: a, value: false })
+  assert.throws(() => act('guest2', 'respondRole', { ref, value: true }))
+  host('permission', { id: a, key: 'move', value: true })
+  act('guest1', 'moveConsent', { lead: a, value: true })
+  act('guest0', 'position', { id: b, x: 20, y: 60 })
+  act('guest1', 'moveConsent', { lead: a, value: false })
+  assert.throws(() => act('guest0', 'position', { id: b, x: 50, y: 60 }))
+  assert.deepEqual(state().positions[b], [20, 60])
+})

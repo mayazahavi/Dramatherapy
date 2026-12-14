@@ -4,6 +4,7 @@ import { Icon, RoomBrand } from './Art';
 import { Glyph } from './Glyph';
 import { palette } from './Workshop';
 import { usePencil } from './InkTools';
+import { ChildNotice, FeedbackBar, NetworkStatus } from './SessionPanel';
 import { Stage } from './StudioStage';
 import { getName, labels, Modal, type Base, type Session } from './RoomKit';
 import { Devices } from './MeetingMenu';
@@ -51,7 +52,7 @@ function Colors({ value, choose }: { value: string; choose: (v: string) => void 
 }
 function ObjectTools({ r, send }: Base) {
   const look = r.director.objectLook;
-  const change = (v: Partial<typeof look>) => send(direct('objectLook', { ...look, ...v }));
+  const change = (v: Partial<typeof look>) => send(direct('objectLook', v));
   return (
     <>
       <h3>איזו צורה תהיה לחפץ?</h3>
@@ -153,11 +154,14 @@ function cue(r: Snapshot) {
     const what = d.warmup === 'ball' ? 'הכדור' : 'החפץ';
     if (!d.turn) return 'עוד רגע מתחילים';
     if (d.turn !== id) return what + ' אצל ' + getName(r, d.turn);
+    if (d.catchUntil) return 'לתפיסה אפשר ללחוץ או לחכות רגע';
     if (!a.pass) return what + ' אצלך. המטפלת בוחרת למי להעביר';
+    if (d.pass === 'clockwise') return what + ' אצלך. אפשר להעביר לבא בתור';
     if (d.warmup === 'ball') return 'הכדור אצלך! אפשר למסור לפי הסדר או לבחור דמות במעגל';
     return what + ' אצלך! למי למסור? לחצו על דמות במעגל';
   }
   if (d.phase === 'warmup' && d.warmup === 'theatre') {
+    if (d.improvPartner === id) return 'מאלתרים יחד עם ' + getName(r,d.turn);
     if (d.turn === id) return a.pose ? 'עכשיו תורך להציג. אפשר לבחור תנוחה ב״הכלים שלי״' : 'עכשיו תורך להציג';
     return d.turn ? 'עכשיו התור של ' + getName(r, d.turn) : 'מחכים לבחירת שחקן';
   }
@@ -253,12 +257,12 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     if (stops) stopped.current = stops;
     if (stopCamera) void media.setCamera(false);
     else if (prefs?.cameraOn) void media.setCamera(true);
-    if (stopMic) void media.setMicrophone(false);
+    if (stopMic || r.tools?.canSpeak === false) void media.setMicrophone(false);
     else if (prefs?.microphoneOn) void media.setMicrophone(true);
     if (stopCamera || stopMic)
       setDeviceNote(stopCamera && stopMic ? 'צוות ההנחיה כיבה את המצלמה והמיקרופון' :
         stopCamera ? 'צוות ההנחיה כיבה את המצלמה' : 'צוות ההנחיה השתיק את המיקרופון');
-  }, [connected, frozen, media.status, stops?.camera, stops?.mic]);
+  }, [connected, frozen, media.status, stops?.camera, stops?.mic, r.tools?.canSpeak]);
   useEffect(() => {
     if (!deviceNote) return;
     const t = setTimeout(() => setDeviceNote(''), 3500);
@@ -268,15 +272,14 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     [leave, ask] = useState(false),
     [large, scale] = useState(false),
     [still, reduce] = useState(false);
-  const [recipient, pick] = useState('');
   const layout = useRef<Record<string, [number, number]>>({}),
     side = useRef<HTMLElement>(null);
   const note = useNotice(r);
   const pending = !!(
     d.avRequest ||
     d.roleInvites.some((q) => q.id === id && !q.accepted) ||
-    (d.swap?.to === id && !d.swap.accepted) ||
-    (d.double && d.lead === id && !d.double.accepted)
+    d.swap?.pendingIds.includes(id) ||
+    (d.double?.approved && d.double.pendingIds.includes(id))
   );
   const chair = a.play && d.chair.visible && d.chair.actor === id;
   const focusChair = panel === 'role' && chair && !pending;
@@ -298,7 +301,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     help: true,
     move: a.move,
     tools: a.pose || a.size || a.props || a.draw || a.background,
-    object: a.play && a.passing && d.turn === id && d.warmup === 'object' && can(d, id, 'warmup'),
+    object: !d.catchUntil && a.play && a.passing && d.turn === id && d.warmup === 'object' && can(d, id, 'warmup'),
     color: a.round && a.play && d.expressionEnabled,
     role:
       a.active &&
@@ -324,10 +327,8 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   useEffect(() => {
     if (!quick || current) setPen(false);
   }, [quick, current]);
-  const target = a.pass && d.passTargets.includes(recipient) ? recipient : '';
-  const passTo = target || (a.pass && d.warmup === 'ball'
-    ? nextBallRecipient(r.people, d.turn, who => d.passTargets.includes(who))
-    : '');
+  const passTo = !a.pass ? '' : d.pass === 'clockwise' || d.includeHosts ? d.passTargets[0] :
+    d.warmup === 'ball' ? nextBallRecipient(r.people, d.turn, who => d.passTargets.includes(who)) : '';
   useEffect(() => {
     if (!current) setPanel(null);
     else {
@@ -335,10 +336,6 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
       side.current?.focus({ preventScroll: true });
     }
   }, [current, focusChair]);
-  useEffect(() => pick(''), [d.turn, d.warmup, a.pass]);
-  useEffect(() => {
-    if (recipient && !target) pick('');
-  }, [recipient, target]);
   const hand = d.hands.includes(id);
   function tab(key: Panel, icon: ReactNode, label = titles[key]) {
     return (
@@ -406,6 +403,8 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   : 'החיבור למטפלת נותק כרגע. השיחה והפעילות נעצרו עד שנוכל להמשיך יחד.'}
             </p>
             {!s.online && <button onClick={s.retry}>ניסיון חוזר</button>}
+            {s.online && r.tools && r.tools.summary !== 'off' &&
+                  <button onClick={() => send({op:'session', action:'stopSummary'})}>הפסקת הסיכום</button>}
             {exit}
           </div>
         </section>
@@ -451,7 +450,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                         : labels[d.phase]}
                 </span>
                 <strong role="status" dir="auto">
-                  {target ? 'למסור ל' + getName(r, target) + '?' : a.passing ? cue(r) : note || cue(r)}
+                  {a.passing ? cue(r) : note || cue(r)}
                 </strong>
                 {available.role && (
                   <button
@@ -463,7 +462,13 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                     {roleLabel}
                   </button>
                 )}
-                {a.round && a.play && d.turn === id && (
+                {a.play && d.improvInvite?.id === id && <>
+                  <span>רוצה לאלתר יחד עם {getName(r,d.turn)}?</span>
+                  <button onClick={() => send(direct('improvReply',{ref:d.improvInvite?.ref,value:true}))}>כן, נאלתר יחד</button>
+                  <button onClick={() => send(direct('improvReply',{ref:d.improvInvite?.ref,value:false}))}>לא הפעם</button>
+                </>}
+                {d.improvPartner === id && <button onClick={() => send(direct('improvStop'))}>סיום ההשתתפות באלתור</button>}
+                {(a.round || (d.phase === 'warmup' && !a.passing)) && a.play && d.turn === id && (
                   <button onClick={() => send(direct('skip', { value: d.skipId !== id }))}>
                     {d.skipId === id ? 'ביטול הדילוג' : 'אני רוצה לדלג'}
                   </button>
@@ -479,13 +484,12 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   </button>
                 )}
                 {available.color && <button onClick={() => setPanel('color')}>בחירת צבע</button>}
-                {available.object && !target && <button onClick={() => setPanel('object')}>עיצוב החפץ</button>}
+                {available.object && <button onClick={() => setPanel('object')}>עיצוב החפץ</button>}
                 {passTo && (
                   <>
                     <button className="primary" onClick={() => send(direct('turn', { id: passTo }))}>
                       {d.warmup === 'ball' ? 'מסירת הכדור' : 'העברת החפץ'} ל{getName(r, passTo)}
                     </button>
-                    {target && <button onClick={() => pick('')}>ביטול בחירה</button>}
                   </>
                 )}
               </>
@@ -493,6 +497,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
           </section>
           <div className="child-space">
             <section className="dt-stage" aria-label="מרחב המפגש">
+              <FeedbackBar r={r} send={send} />
               <Stage
                 room={r}
                 send={send}
@@ -507,11 +512,10 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   selfId: id,
                   commit: (who, [x, y]) => void send(direct('position', { id: who, x, y })),
                 }}
-                onChooseRecipient={a.pass ? (who) => {
+                onChooseRecipient={a.pass && d.pass !== 'clockwise' ? (who) => {
                   setPanel(null);
-                  pick(who);
+                  void send(direct('turn', { id: who }));
                 } : undefined}
-                recipientId={target}
                 video={(who) => (media.room ? <VideoFace room={media.room} identity={who} /> : null)}
               />
               {media.room && <RoomAudio room={media.room} />}
@@ -537,6 +541,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   </button>
                 </div>
                 <div className="dt-stack dt-detail" key={current}>
+                  {current === 'settings' && <NetworkStatus quality={media.quality} />}
                   {current === 'role' && (
                     <>
                       {me?.stage && !a.actor && (
@@ -618,7 +623,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                       <h3>איך משתתפים?</h3>
                       <p>
                         {a.pass
-                          ? 'בוחרים למי למסור בלחיצה על הדמות במעגל, ואז מאשרים את המסירה.'
+                          ? 'לחיצה על דמות מוסרת לה מיד. במסירה לפי הסדר משתמשים בכפתור למעלה.'
                           : a.actor
                             ? 'בתפקיד שלי אפשר לבקש הפסקה או לחזור לקהל. לא חייבים להסכים להצעות.'
                             : a.double
@@ -633,6 +638,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             )}
           </div>
           <footer className="child-footer">
+            <ChildNotice r={r} send={send} />
             {deviceNote && <div role="status">{deviceNote}</div>}
             {media.error && <div role="alert">{media.error}</div>}
             {media.audioBlocked && <button onClick={media.startAudio}>הפעלת שמע</button>}
@@ -648,12 +654,12 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 <button
                   className="child-device-control"
                   aria-label={media.microphone ? 'השתקת מיקרופון' : media.openingMicrophone ? 'ביטול הפעלת מיקרופון' : 'הפעלת מיקרופון'}
-                  disabled={!connected}
+                  disabled={!connected || r.tools?.canSpeak === false}
                   aria-pressed={media.microphone}
                   onClick={media.toggleMicrophone}
                 >
                   <Icon name="mic" />
-                  <span>{media.microphone ? 'השתקה' : media.openingMicrophone ? 'ביטול' : 'מיקרופון'}</span>
+                  <span>{r.tools?.canSpeak === false ? 'הקשבה' : media.microphone ? 'השתקה' : media.openingMicrophone ? 'ביטול' : 'מיקרופון'}</span>
                 </button>
                 <button
                   className="child-device-control"

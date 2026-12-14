@@ -16,7 +16,7 @@ const name = (s: unknown) => {
 const safePassword = (p: unknown): p is string =>
   typeof p === "string" && p.length >= 12 && p.length <= 128;
 let pool: pg.Pool | undefined;
-const db = () =>
+export const db = () =>
   (pool ??= new pg.Pool({
     connectionString: process.env.DATABASE_URL,
     max: 3,

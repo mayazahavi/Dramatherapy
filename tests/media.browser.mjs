@@ -4,14 +4,17 @@ import { readFileSync, existsSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { localTrial } from '../scripts/managed-local.mjs'
 import { root, local } from '../scripts/local.mjs'
 
 const seconds = Number(process.env.STAGE_SOAK_SECONDS || 1800)
 assert.ok(Number.isInteger(seconds) && seconds >= 5 && seconds <= 3600)
-const apiPort = Number(process.env.STAGE_PORT || 4311)
-const rtcPort = Number(process.env.STAGE_TEST_RTC_PORT || 7880)
+const managed = process.argv.includes('--managed')
+const apiPort = managed ? 4313 : Number(process.env.STAGE_PORT || 4311)
+const rtcPort = managed ? 7890 : Number(process.env.STAGE_TEST_RTC_PORT || 7880)
 assert.ok([4311, 4313].includes(apiPort) && [7880, 7890].includes(rtcPort))
-const key = readFileSync(local + 'staff-key', 'utf8').trim()
+const key = managed ? undefined : readFileSync(local + 'staff-key', 'utf8').trim()
 const browser = await chromium.launch({
   ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}),
   headless: true,
@@ -28,7 +31,9 @@ const log = (...args) => console.log(new Date().toISOString(), ...args)
 async function participant() {
   const context = await browser.newContext({ permissions: ['camera', 'microphone'] })
   const page = await context.newPage()
-  await page.goto('http://127.0.0.1:4311/')
+  // Load a real loopback document before starting local WebSockets. Do not
+  // launch the React client, which would open an extra room connection.
+  await page.goto(managed ? 'http://127.0.0.1:4312/@vite/client' : 'http://127.0.0.1:4311/')
   await page.setContent('<!doctype html><title>Loopback WebRTC check</title><body></body>')
   for (const asset of [
     'socket.io-client/dist/socket.io.min.js',
@@ -67,9 +72,7 @@ async function participant() {
             document.body.appendChild(el)
             void el.play().catch(() => {})
           })
-          room.on(RoomEvent.TrackUnsubscribed, (track) =>
-            track.detach().forEach((el) => el.remove()),
-          )
+          room.on(RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((el) => el.remove()))
           room.on(RoomEvent.Disconnected, () => {
             if (window.room === room) window.published = false
           })
@@ -80,8 +83,7 @@ async function participant() {
             return
           }
           socket.emit('media:connected', { generation: ticket.generation })
-          for (let i = 0; i < 150 && !canPublish(); i++)
-            await new Promise((ok) => setTimeout(ok, 75))
+          for (let i = 0; i < 150 && !canPublish(); i++) await new Promise((ok) => setTimeout(ok, 75))
           if (!canPublish()) {
             window.fault = 'no-publish-permission'
             return
@@ -156,9 +158,8 @@ function receives(s, expected) {
     !s.fault &&
     ['audio', 'video'].every(
       (kind) =>
-        s.streams.filter(
-          (t) => t.kind === kind && t.bytes > 0 && (kind === 'audio' || t.frames > 0),
-        ).length === expected,
+        s.streams.filter((t) => t.kind === kind && t.bytes > 0 && (kind === 'audio' || t.frames > 0))
+          .length === expected,
     )
   )
 }
@@ -181,13 +182,63 @@ function totals(samples) {
     decodedFrames: sum('video', 'frames'),
   }
 }
-async function singleHost() {
+async function plannedRoom(trial, host) {
+  const admin = await participant()
+  const issue = async (page, link, username, name) => {
+    const credential = { username, password: randomBytes(24).toString('hex') }
+    await ok(page, {
+      op: 'consumeLink',
+      purpose: 'activate',
+      token: link.split('=').at(-1),
+      name,
+      address: 'neutral',
+      password: credential.password,
+    })
+    return (await ok(page, { op: 'signIn', credential })).staff
+  }
+  await issue(admin, trial.activation, 'admin@example.test', 'ניהול')
+  const issued = await ok(admin, {
+    op: 'ops',
+    action: 'create',
+    email: 'demo@example.test',
+    name: 'צוות',
+    full_name: 'צוות לדוגמה',
+    address: 'neutral',
+  })
+  const staff = await issue(host, issued.data.link, 'demo@example.test', 'צוות')
+  const starts = new Intl.DateTimeFormat('sv-SE', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+    timeZone: 'Asia/Jerusalem',
+  })
+    .format(new Date(Date.now() + 600000))
+    .replace(' ', 'T')
+  await ok(admin, {
+    op: 'ops',
+    action: 'plan',
+    title: 'התנסות',
+    starts,
+    staff: [staff.id],
+    duration: 45,
+    capacity: 7,
+    mode: 'group',
+  })
+  const plan = (await ok(host, { op: 'ops', action: 'calendar' })).data.meetings[0]
+  const invite = await ok(host, { op: 'ops', action: 'guest', id: plan.id, version: plan.version })
+  const session = await ok(host, { op: 'create', plan: plan.id, version: plan.version })
+  assert.equal(await admin.evaluate(() => !!window.snapshot || !!window.count), false)
+  await admin.close()
+  return { ...session, guest: invite.data.link.split('=').at(-1) }
+}
+async function singleHost(trial) {
   const peers = await Promise.all(Array.from({ length: 4 }, participant))
   const [host, ...guests] = peers
-  const session = await ok(host, { op: 'create', name: 'host-test', credential: key })
+  const session = trial
+    ? await plannedRoom(trial, host)
+    : await ok(host, { op: 'create', name: 'host-test', credential: key })
   const { roomId } = session
   const joins = await Promise.all(
-    guests.map((p, i) => ok(p, { op: 'join', name: 'actor-' + i, roomId })),
+    guests.map((p, i) => ok(p, { op: 'join', name: 'actor-' + i, roomId: session.guest ?? roomId })),
   )
   const pending = await sample(guests)
   assert.ok(
@@ -225,13 +276,38 @@ async function singleHost() {
     Object.entries(totals(previous)).map(([k, v]) => [k, v - initialTotals[k]]),
   )
   log('SOAK COMPLETE', { elapsedMs: Math.round(performance.now() - start), samples: n, ...delta })
+  if (process.argv.includes('--speech')) {
+    // Guests keep publishing. A client-side mute alone cannot pass this test.
+    await ok(host, { op: 'session', action: 'speech', mode: 'staff' })
+    await until(
+      [host],
+      (s) =>
+        s.rtc === 'connected' &&
+        s.streams.length === 3 &&
+        s.streams.every((t) => t.kind === 'video' && t.frames > 0),
+      10000,
+    )
+    await ok(host, { op: 'session', action: 'speech', mode: 'selected', ids: [joins[0].selfId] })
+    await guests[0].waitForFunction(() => window.snapshot.tools.canSpeak)
+    await guests[0].waitForFunction(
+      () => window.room.localParticipant.permissions.canPublishSources.length === 2,
+    )
+    await guests[0].evaluate(() =>
+      window.room.localParticipant.setMicrophoneEnabled(true).then(() => true),
+    )
+    await until(
+      [host],
+      (s) =>
+        s.streams.length === 4 &&
+        s.streams.filter((t) => t.kind === 'audio' && t.bytes > 0).length === 1,
+      10000,
+    )
+    await ok(host, { op: 'session', action: 'speech', mode: 'free' })
+    log('PASS selective SFU microphone revocation with cameras preserved')
+  }
   const lost = performance.now()
   await host.evaluate(() => window.socket.disconnect())
-  await until(
-    guests,
-    (s) => s.stage === 'paused' && s.rtc === 'disconnected' && !s.published,
-    10000,
-  )
+  await until(guests, (s) => s.stage === 'paused' && s.rtc === 'disconnected' && !s.published, 10000)
   log(
     'ALL THREE REMOTE ROOMS DISCONNECTED after host control socket departure (ms)',
     Math.round(performance.now() - lost),
@@ -241,17 +317,12 @@ async function singleHost() {
   })
   await host.waitForFunction(() => window.socket.connected)
   await ok(host, { op: 'resume', roomId, token: session.token })
-  if (await host.evaluate(() => window.snapshot.status === 'paused'))
-    await ok(host, { op: 'continue' })
+  if (await host.evaluate(() => window.snapshot.status === 'paused')) await ok(host, { op: 'continue' })
   await until(peers, (s) => ready(s) && s.grants === 2, 30000)
   const mediaLost = performance.now()
   // Deliberately skip the browser's media:lost notification. The backend should notice.
   await host.evaluate(() => window.room.disconnect())
-  await until(
-    guests,
-    (s) => s.stage === 'paused' && s.rtc === 'disconnected' && !s.published,
-    12000,
-  )
+  await until(guests, (s) => s.stage === 'paused' && s.rtc === 'disconnected' && !s.published, 12000)
   log(
     'Backend detected loss of supervisor media with control socket still open (ms)',
     Math.round(performance.now() - mediaLost),
@@ -317,11 +388,7 @@ async function dualHost() {
   const invitation = await first.evaluate(() => window.snapshot.hostInvite)
   assert.ok(invitation, 'Missing private co-host invitation')
   const co = { op: 'joinHost', roomId, invitation, name: 'facilitator-b' }
-  assert.equal(
-    (await cmd(second, { ...co, credential: key })).ok,
-    false,
-    'same identity used twice',
-  )
+  assert.equal((await cmd(second, { ...co, credential: key })).ok, false, 'same identity used twice')
   const coSession = await ok(second, { ...co, credential: key2 })
   assert.equal(await first.evaluate(() => Boolean(window.snapshot.hostInvite)), false)
   const joins = await Promise.all(
@@ -390,11 +457,7 @@ async function dualHost() {
   await ok(second, { op: 'movement', value: true })
   const lost = performance.now()
   await ok(second, { op: 'leave' })
-  await until(
-    guests,
-    (s) => s.stage === 'paused' && s.rtc === 'disconnected' && !s.published,
-    10000,
-  )
+  await until(guests, (s) => s.stage === 'paused' && s.rtc === 'disconnected' && !s.published, 10000)
   log('Last supervisor left, children disconnected (ms)', Math.round(performance.now() - lost))
   await checkRetired(guests[0])
   await ok(second, { op: 'resume', roomId, token: coSession.token })
@@ -407,8 +470,21 @@ async function dualHost() {
   log('PASS dual-host supervision, recovery, retirement and final closure')
 }
 try {
-  if (process.argv.includes('--dual') || process.argv.includes('--large') || process.argv.includes('--ten')) await dualHost()
-  else await singleHost()
+  if (
+    process.argv.includes('--dual') ||
+    process.argv.includes('--large') ||
+    process.argv.includes('--ten')
+  )
+    await dualHost()
+  else if (managed) {
+    process.env.STAGE_TRIAL_PORT = '4312'
+    const trial = await localTrial({ media: true })
+    try {
+      await singleHost(trial)
+    } finally {
+      trial.close()
+    }
+  } else await singleHost()
 } finally {
   await browser.close()
 }

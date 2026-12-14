@@ -1,0 +1,170 @@
+.foyer-start .ops-account {
+  width: min(94vw, 440px);
+  background: #fffaff;
+  color: var(--foyer-ink);
+  display: grid;
+  gap: 16px;
+}
+.ops-main .foyer-sidebar nav button[aria-current='page']:hover:not(:disabled) {
+  background: #f3e9f6;
+  color: #412352;
+}
+.ops-account h1 {
+  font-size: 1.6rem;
+}
+.ops-main .foyer-admin-work {
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 5vh 3vw;
+}
+.foyer-start .ops-sheet {
+  width: min(100%, 1100px);
+  display: grid;
+  gap: 1.2rem;
+  color: var(--foyer-ink);
+}
+.ops-sheet header,
+.ops-card,
+.ops-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.ops-sheet header {
+  justify-content: space-between;
+  border-bottom: 1px solid #ddcfe0;
+  padding-bottom: 1rem;
+}
+.ops-sheet header h1 {
+  font-size: clamp(1.45rem, 2vw, 2rem);
+}
+.ops-panel,
+.ops-form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  align-items: start;
+}
+.ops-panel {
+  margin-top: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ops-card {
+  justify-content: space-between;
+  background: #fcf8fd;
+  border: 1px solid #e3d3e6;
+  border-radius: 14px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.ops-card > div {
+  min-width: 0;
+}
+.ops-card h3 {
+  font-size: 1rem;
+}
+.ops-card p,
+.ops-card small {
+  margin: 3px 0;
+  font-size: 0.92rem;
+}
+fieldset.ops-row {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.ops-form label {
+  display: grid;
+  gap: 4px;
+  font-weight: 500;
+  min-width: 0;
+}
+.ops-form .ops-row > label {
+  flex: 1 1 110px;
+}
+.ops-form .ops-row label:has([type='datetime-local']) {
+  flex-basis: 214px;
+}
+.ops-row :is(input, select),
+.ops-form :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  min-height: 42px;
+  border: 1px solid #bea6c7;
+  border-radius: 9px;
+  color: #36223e;
+  background: white;
+  box-sizing: border-box;
+  font: inherit;
+}
+.ops-row [type='search'] {
+  flex: 1 1 180px;
+}
+.ops-row button:not(.foyer-primary),
+.ops-tiles button {
+  padding: 8px 13px;
+  background: white;
+  border: 1px solid #d6c3da;
+  color: #52285f;
+  font-size: 1rem;
+  min-height: 42px;
+  border-radius: 11px;
+}
+.ops-row button.ops-danger {
+  color: #962345;
+}
+.ops-row button:not(.foyer-primary):hover:not(:disabled),
+.ops-tiles button:hover:not(:disabled) {
+  background: #f3e5f7;
+}
+.ops-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 12px;
+}
+.ops-tiles button {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  justify-content: start;
+  padding: 20px;
+}
+.ops-tiles strong {
+  font-size: 2.25rem;
+  line-height: 1.2;
+}
+.ops-row button.foyer-primary {
+  padding: 8px 13px;
+  min-height: 42px;
+  font-size: 1rem;
+}
+:is(.ops-panel, .ops-account, .ops-form) [role='alert'] {
+  color: #902344;
+}
+.foyer-popup:has(.ops-panel) {
+  width: min(850px, 94vw);
+}
+.ops-form {
+  margin-top: 0.5rem;
+}
+.ops-form label,
+.foyer-popup .ops-form label {
+  margin: 0;
+}
+@media (max-width: 740px) {
+  .ops-main .foyer-admin-work {
+    padding: 14px;
+  }
+  .ops-main .ops-sheet {
+    padding: 16px;
+  }
+  .ops-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ops-tiles button {
+    padding: 12px;
+  }
+}

@@ -54,7 +54,7 @@ async function capture(name) {
       const label = name + ' at ' + width + 'x' + height;
       assert.ok(w <= width + 1, 'Horizontal overflow ' + label);
       if (width >= 1024 || name === 'home' || name === 'login') {
-        assert.ok(h <= height + 1, 'Vertical overflow ' + label);
+        assert.ok(h <= height + 1, 'Vertical overflow ' + label + ' height=' + h);
       }
     }
     await p.setViewportSize(initial);
@@ -165,6 +165,9 @@ try {
   assert.ok(!(await warmupSwitch.isChecked()));
   await warmupSwitch.click();
   assert.equal(await p.getByRole('switch', { checked: true }).count(), 6);
+  const speech=p.getByLabel('דיבור בפתיחה');
+  assert.equal(await speech.inputValue(),'free');
+  await speech.selectOption('staff');
   await capture('permissions');
   await click('יצירת מפגש');
   await heading('ההזמנה מוכנה');
@@ -209,6 +212,8 @@ try {
   assert.equal(await p.getByLabel('כינוי').inputValue(), 'מטפלת לדוגמה');
   await click('מטפלת אחת');
   await click('המשך להרשאות');
+  assert.equal(await speech.inputValue(),'staff');
+  await speech.selectOption('free');
   await click('שמירת השינויים');
   await heading('ההזמנה מוכנה');
   assert.equal(await button(/הזמנת מטפלת נוספת/).count(), 0);

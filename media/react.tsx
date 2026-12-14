@@ -50,6 +50,8 @@ export function useStageMedia(
     setStatus('connecting')
     const instance = new Room({
       dynacast: true,
+      adaptiveStream: true,
+      audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       ...(selected.current.speakerId
         ? { audioOutput: { deviceId: selected.current.speakerId } }
         : {}),
@@ -85,6 +87,7 @@ export function useStageMedia(
       .on(RoomEvent.AudioPlaybackStatusChanged, (playing) => {
         if (!closed) setBlocked(!playing)
       })
+      .on(RoomEvent.ConnectionQualityChanged, refresh)
       .on(RoomEvent.LocalTrackPublished, refresh)
       .on(RoomEvent.LocalTrackUnpublished, refresh)
       .on(RoomEvent.TrackMuted, refresh)
@@ -210,6 +213,7 @@ export function useStageMedia(
     }
   }
   return {
+    quality: current?.localParticipant.connectionQuality,
     room: current,
     status,
     error,

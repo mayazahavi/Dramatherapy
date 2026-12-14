@@ -20,10 +20,10 @@ export function childActions(r: Snapshot) {
   const passing = d.phase === 'warmup' && ['ball', 'object'].includes(d.warmup);
   const directing = play && d.lead === id && d.leadDirecting && allowed('role');
   const props = play && d.stageOpen && allowed('props');
-  const draw = play && d.stageOpen && body && allowed('draw');
+  const draw = play && d.stageOpen && allowed('draw');
   const background = play && d.stageOpen && allowed('background') && (!audience || allowed('draw'));
   const motion = d.phase === 'warmup' && d.warmup === 'motion' && allowed('warmup');
-  const improvising = d.phase === 'warmup' && d.warmup === 'theatre' && d.turn === id;
+  const improvising = d.phase === 'warmup' && d.warmup === 'theatre' && (d.turn === id || d.improvPartner === id);
   const pose = play && allowed('warmup') && (body || motion || improvising);
   const size = play && r.exercise && !!me?.stage && allowed('size');
   const move =
@@ -38,7 +38,7 @@ export function childActions(r: Snapshot) {
   const other = d.cast.some((a) => a.id !== id && r.people.some((p) => p.id === a.id && p.online));
   const swap = play && !!actor && !d.swapBusy && !d.swap && other && allowed('swap');
   const double = play && !actor && !d.doubleBusy && !d.double && other && allowed('double');
-  const pass = play && passing && d.turn === id && d.pass === 'free' && allowed('warmup');
+  const pass = play && passing && d.turn === id && d.pass !== 'guided' && !d.catchUntil && allowed('warmup');
   return {
     active,
     play,

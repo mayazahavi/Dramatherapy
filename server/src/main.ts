@@ -1,4 +1,20 @@
 import 'reflect-metadata'
+import { randomUUID } from 'node:crypto'
+import {
+  managed,
+  staffAttempt,
+  consumeCohost,
+  startRegistry,
+  checkSession,
+  claimMeeting,
+  releaseMeeting,
+  guestMeeting,
+  loginStaff,
+  profile,
+  operations,
+  useLink,
+  type Staff,
+} from './operations.js'
 import { Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { Server, type Socket } from 'socket.io'
@@ -16,7 +32,9 @@ import { allowSocket, previewHandler, previewSettings } from './secure.js'
 @Module({})
 class StageModule {}
 const preview = previewSettings(process.env)
-const localTestEmail = preview ? undefined : await prepareLocalTestAccount()
+if (managed && !process.env.DATABASE_URL) throw Error('Managed access requires PostgreSQL')
+if (managed) await startRegistry()
+const localTestEmail = preview || managed ? undefined : await prepareLocalTestAccount()
 const httpsOptions = preview
   ? {
       key: readFileSync(preview.keyPath),
@@ -25,7 +43,14 @@ const httpsOptions = preview
     }
   : undefined
 const app = await NestFactory.create(StageModule, { logger: ['warn', 'error'], httpsOptions })
-if (preview) app.use(previewHandler(preview))
+let draining = false
+if (preview) {
+  app.use(previewHandler(preview, () => !draining))
+  // Drain the single room owner before maintenance. Existing rooms stay alive.
+  process.on('SIGUSR2', () => {
+    draining = true
+  })
+}
 const port = Number(process.env.STAGE_PORT ?? 4311)
 const devWebPort = Number(process.env.STAGE_DEV_WEB_PORT)
 const io = new Server(app.getHttpServer(), {
@@ -39,7 +64,8 @@ const io = new Server(app.getHttpServer(), {
   },
 })
 const media = new StageMedia()
-const demoMediaAvailable = !preview && media.enabled && Number.isInteger(devWebPort) && devWebPort >= 1024 && devWebPort <= 65534
+const demoMediaAvailable =
+  !preview && media.enabled && Number.isInteger(devWebPort) && devWebPort >= 1024 && devWebPort <= 65534
 const rooms = new Rooms(Date.now, media.enabled)
 const current = new Map<string, string>()
 const activeMedia = new Set<string>()
@@ -49,7 +75,48 @@ const shutdown = new Map<string, Promise<void>>()
 const removing = new Map<string, Promise<void>>()
 const online = (id: string) => io.sockets.sockets.get(id)
 
+// Each ticket starts with no publication rights. Serialize changes so an older
+// grant cannot race a newer restriction, including while joining the SFU.
+const grants = new Map<string, { nonce: symbol; mic?: boolean; busy: boolean }>()
+async function syncGrant(s: string, id: string, person: string, generation: string, nonce: symbol) {
+  const valid = () =>
+    tickets.get(s) === nonce &&
+    rooms.roomOf(s) === id &&
+    rooms.identity(s) === person &&
+    rooms.authorized(s) &&
+    media.isCurrent(id, generation)
+  if (!valid()) return
+  let grant = grants.get(s)
+  if (grant?.nonce !== nonce) {
+    grant = { nonce, busy: false }
+    grants.set(s, grant)
+  }
+  if (grant.busy || grant.mic === rooms.canSpeak(s)) return
+  grant.busy = true
+  try {
+    while (valid() && grant.mic !== rooms.canSpeak(s)) {
+      const mic = rooms.canSpeak(s)
+      const updated = await media.confirm(id, person, generation, valid, mic)
+      if (!valid()) return
+      if (!updated) throw Error('Media permission change failed')
+      grant.mic = mic
+    }
+    if (!valid()) return
+    if (rooms.isSupervisor(s)) rooms.confirmMedia(s)
+    publish(id)
+  } catch {
+    if (valid()) {
+      if (rooms.isSupervisor(s)) mediaLost(s, id)
+      else pause(id)
+    }
+  } finally {
+    grant.busy = false
+  }
+}
+const generations = new Map<string, string>()
 function dropTicket(s: string) {
+  grants.delete(s)
+  generations.delete(s)
   tickets.delete(s)
   online(s)?.emit('media:ticket', null)
 }
@@ -127,6 +194,7 @@ async function grant(s: string, id: string) {
     }
     const value = await media.ticket(id, person, valid)
     if (valid()) {
+      if (value) generations.set(s, value.generation)
       online(s)?.emit('media:ticket', value)
       if (rooms.isSupervisor(s)) {
         if (!value) {
@@ -145,18 +213,55 @@ async function grant(s: string, id: string) {
     }
   }
 }
+// These mappings live exactly as long as their room. No room IDs, participants,
+// activity or media credentials are persisted in the scheduling database.
+const liveLinks = new Map<string, { guest: string; plan?: string; secondary?: string; until: number }>()
+function revokeAccount(staff: string) {
+  for (const peer of io.sockets.sockets.values()) {
+    if (peer.data.account?.id !== staff && rooms.staffOf(peer.id) !== staff) continue
+    peer.emit('staff:revoked')
+    peer.disconnect(true)
+  }
+  for (const id of rooms.revokeStaff(staff)) publish(id)
+}
+async function guestDestination(code: unknown) {
+  if (!managed) return code
+  for (const [id, link] of liveLinks) if (code === link.guest && link.until > Date.now()) return id
+  const plan = await guestMeeting(code)
+  if (plan) {
+    for (const [id, link] of liveLinks) if (plan === link.plan) return id
+    return null
+  }
+  return undefined
+}
+function excludeParallel(staff: string) {
+  for (const peer of io.sockets.sockets.values()) {
+    const room = rooms.roomOf(peer.id)
+    if (room && rooms.roomStatus(room) !== 'ended' && rooms.staffOf(peer.id) === staff)
+      throw Error('יש לסיים את המפגש הפעיל לפני פתיחת מפגש נוסף')
+  }
+}
 function publish(id: string) {
   const state = rooms.roomStatus(id)
   current.set(id, state)
+  if (state === 'ended') {
+    const plan = liveLinks.get(id)?.plan
+    liveLinks.delete(id)
+    if (plan) void releaseMeeting(plan).catch(() => console.warn('Could not update meeting status'))
+  }
   if (state !== 'active' && activeMedia.has(id)) stop(id)
   for (const s of rooms.roomSockets(id)) {
     const sock = online(s)
     if (!sock) continue
-    sock.emit('state', rooms.view(s))
+    const guestInvite = rooms.isSupervisor(s) ? liveLinks.get(id)?.guest : undefined
+    sock.emit('state', guestInvite ? { ...rooms.view(s), guestInvite } : rooms.view(s))
     if (!media.enabled || !rooms.mediaRoom(s) || !rooms.authorized(s)) {
       if (tickets.has(s) && state === 'active') revoke(id, rooms.identity(s)!)
       dropTicket(s)
     } else if (!tickets.has(s)) void grant(s, id)
+    else if (grants.has(s) && generations.has(s)) {
+      void syncGrant(s, id, rooms.identity(s)!, generations.get(s)!, tickets.get(s)!)
+    }
   }
 }
 const badLogins: number[] = []
@@ -178,7 +283,66 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   ) {
     rooms.disconnect(s)
   }
+  const user = socket.data.account as Staff | undefined
+  if (managed) {
+    if (
+      previous &&
+      rooms.roomStatus(previous) !== 'ended' &&
+      ['join', 'joinHost', 'create', 'resume'].includes(String(c.op))
+    )
+      throw Error('חיבור זה כבר נמצא בחדר')
+    if (user?.role === 'admin' && !['ops', 'signOut'].includes(String(c.op)))
+      throw Error('אין הרשאה לפעולה זו')
+    if (
+      ['registerStaff', 'resetPassword'].includes(String(c.op)) ||
+      (c.op === 'create' && c.seed === true)
+    )
+      throw Error('הפעולה אינה זמינה כאן')
+    if (c.op === 'ops') {
+      if (
+        !user ||
+        c.action === 'open' ||
+        (rooms.roomOf(s) && rooms.roomStatus(rooms.roomOf(s)!) !== 'ended')
+      )
+        throw Error('אין הרשאה לפעולה זו')
+      if (['edit', 'password', 'reset', 'renew', 'create'].includes(String(c.action)))
+        staffAttempt(
+          socket.handshake.address,
+          'change',
+          c.action === 'password' ? user.id : (c.id ?? user.id),
+        )
+      const data = await operations(user, c, revokeAccount)
+      if (c.action === 'profile' && 'name' in data && 'address' in data) {
+        if (typeof data.name === 'string' && typeof data.address === 'string') {
+          user.name = data.name
+          user.address = data.address
+          socket.emit('staff:profile', profile(user))
+        }
+      }
+      return { data }
+    }
+    if (c.op === 'inspectLink' || c.op === 'consumeLink') {
+      if (rooms.roomOf(s) || user) throw Error('יש לצאת מהחשבון לפני המשך הפעולה')
+      staffAttempt(socket.handshake.address, 'link', c.token)
+      return { data: await useLink(c, revokeAccount) }
+    }
+  }
   const login = async () => {
+    if (managed) {
+      let identity = user
+      if (c.op === 'signIn' || c.credential !== undefined) {
+        delete socket.data.account
+        const username = (c.credential as { username?: unknown } | undefined)?.username
+        const counted = staffAttempt(socket.handshake.address, 'login', username)
+        identity = (await loginStaff(c.credential)) ?? undefined
+        if (identity) counted()
+      }
+      if (!identity || (identity.role !== 'therapist' && c.op !== 'signIn'))
+        throw Error('פרטי הכניסה אינם תקינים או שהחשבון אינו פעיל')
+      await checkSession(identity)
+      socket.data.account = identity
+      return identity.id
+    }
     if (c.credential === undefined && typeof socket.data.staff === 'string' && c.op !== 'signIn')
       return socket.data.staff as string
     delete socket.data.staff
@@ -190,10 +354,22 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   }
   let session
   switch (c.op) {
+    case 'draft':
+      // Keep the socket free for stop, consent withdrawal or end while inference runs.
+      if (!previous) throw Error('הסיכום אינו זמין')
+      void rooms.draft(s, c).then(
+        () => {
+          if (rooms.roomOf(s) === previous) publish(previous)
+        },
+        () => socket.emit('draft:error'),
+      )
+      return
     case 'getBackdrop':
       return { image: rooms.backdrop(s, c.id) }
-    case 'checkInvite':
-      return { availability: rooms.checkInvite(c.roomId) }
+    case 'checkInvite': {
+      const destination = await guestDestination(c.roomId)
+      return { availability: destination === null ? 'early' : rooms.checkInvite(destination) }
+    }
     case 'withdraw':
       if (rooms.roomOf(s)) throw Error('חיבור זה כבר נמצא בחדר')
       publish(rooms.withdraw(c.roomId, c.token))
@@ -214,34 +390,107 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       return
     case 'signIn':
       if (rooms.roomOf(s)) throw Error('חיבור זה כבר נמצא בחדר')
+      if (managed) {
+        await login()
+        return { staff: profile(socket.data.account) }
+      }
       socket.data.staff = await login()
       return
     case 'signOut':
-      if (previous && rooms.roomStatus(previous) !== 'ended')
-        throw Error('יש לצאת מהמפגש לפני ההתנתקות')
+      if (previous && rooms.roomStatus(previous) !== 'ended') throw Error('יש לצאת מהמפגש לפני ההתנתקות')
       delete socket.data.staff
+      delete socket.data.account
       return
     case 'create': {
+      if (draining) throw Error('תחזוקה מתוכננת. לא ניתן לפתוח מפגש חדש כעת')
       if (preview && c.seed === true) throw Error('חדר הדגמה זמין בפיתוח מקומי בלבד')
       if (c.seed === true && c.demoMedia === true && !demoMediaAvailable)
         throw Error('הדגמה עם שמע ווידאו אינה זמינה בשרת הזה')
       const staff = c.seed === true ? undefined : await login()
       if (!socket.connected) return
-      session = rooms.create(s, String(c.name ?? ''), c.seed === true, c.mode, staff, c)
+      if (draining) throw Error('תחזוקה מתוכננת. לא ניתן לפתוח מפגש חדש כעת')
+      if (managed && staff) {
+        excludeParallel(staff)
+        const plan = c.plan
+          ? await claimMeeting(socket.data.account, { id: c.plan, version: c.version })
+          : undefined
+        try {
+          if (!socket.connected || draining) throw Error('לא ניתן לפתוח מפגש חדש כעת')
+          excludeParallel(staff)
+          if (!plan && c.startsAt) throw Error('לתכנון מפגש עתידי יש להשתמש ביומן')
+          const settings = plan
+            ? {
+                title: plan.title,
+                capacity: plan.capacity,
+                hosts: plan.staff.length,
+                duration: plan.duration,
+                startsAt: plan.starts.toISOString(),
+              }
+            : c
+          session = rooms.create(
+            s,
+            socket.data.account.name,
+            false,
+            plan?.mode ?? c.mode,
+            staff,
+            settings,
+          )
+          liveLinks.set(session.roomId, {
+            guest: randomUUID(),
+            plan: plan?.id,
+            secondary: plan?.staff[1],
+            until: Date.now() + 24 * 3600000,
+          })
+        } catch (error) {
+          if (plan) await releaseMeeting(plan.id, true)
+          throw error
+        }
+      } else session = rooms.create(s, String(c.name ?? ''), c.seed === true, c.mode, staff, c)
       break
     }
     case 'joinHost': {
       const staff = await login()
       if (!socket.connected) return
-      session = rooms.joinHost(s, c.roomId, c.invitation, String(c.name ?? ''), staff)
+      let roomId = c.roomId,
+        invite = c.invitation
+      if (managed && typeof roomId === 'string' && !liveLinks.has(roomId)) {
+        const mapping = [...liveLinks].find(
+          ([, link]) => link.plan === roomId && link.secondary === staff,
+        )
+        if (!mapping) throw Error('המפגש עוד לא נפתח או שהקישור אינו בתוקף')
+        const host = rooms.roomSockets(mapping[0]).find((id) => rooms.isSupervisor(id))
+        invite = host ? rooms.view(host)?.hostInvite : undefined
+        if (!invite) throw Error('לא ניתן להצטרף כרגע להנחיה')
+        excludeParallel(staff)
+        await consumeCohost(roomId, staff, c.invitation)
+        if (!socket.connected) return
+        roomId = mapping[0]
+      }
+      const target = liveLinks.get(String(roomId))
+      if (managed) {
+        excludeParallel(staff)
+        if (!target || target.until <= Date.now() || (target.plan && target.secondary !== staff))
+          throw Error('אין הרשאה להצטרף למפגש')
+      }
+      session = rooms.joinHost(
+        s,
+        roomId,
+        invite,
+        managed ? socket.data.account.name : String(c.name ?? ''),
+        staff,
+      )
       break
     }
-    case 'join':
-      session = rooms.join(s, c.roomId, String(c.name ?? ''))
+    case 'join': {
+      const destination = await guestDestination(c.roomId)
+      if (!socket.connected) return
+      session = rooms.join(s, destination, String(c.name ?? ''))
       delete socket.data.staff
+      delete socket.data.account
       break
+    }
     case 'resume':
-      session = rooms.resume(s, c.roomId, c.token)
+      session = rooms.resume(s, c.roomId, c.token, managed ? excludeParallel : undefined)
       if (!rooms.isSupervisor(s)) delete socket.data.staff
       break
     default:
@@ -256,10 +505,12 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   return session
 }
 io.on('connection', (socket) => {
+  if (managed) socket.emit('staff:managed', true)
   if (localTestEmail) socket.emit('staff:testEmail', localTestEmail)
   socket.emit(
     'staff:localRecovery',
-    !preview &&
+    !managed &&
+      !preview &&
       process.env.STAGE_SHARED_DB !== 'yes' &&
       (!process.env.DATABASE_URL || new URL(process.env.DATABASE_URL).hostname === '127.0.0.1'),
   )
@@ -282,7 +533,13 @@ io.on('connection', (socket) => {
       if (input.op !== 'uploadBackdrop' && Buffer.byteLength(JSON.stringify(input)) > 48_000)
         throw Error('הפעולה גדולה מדי')
       const session = await processCommand(socket, input)
-      cb({ ok: true, ...session })
+      cb({
+        ok: true,
+        ...session,
+        ...(typeof input.actionId === 'string' && input.actionId.length <= 80
+          ? { actionId: input.actionId, revision: rooms.view(socket.id)?.tools?.revision }
+          : {}),
+      })
     } catch (e) {
       cb({
         ok: false,
@@ -298,34 +555,7 @@ io.on('connection', (socket) => {
       person = rooms.identity(s),
       nonce = tickets.get(s)
     if (!nonce || !id || !person || typeof v?.generation !== 'string') return
-    const valid = () =>
-      tickets.get(s) === nonce &&
-      rooms.authorized(s) &&
-      rooms.identity(s) === person &&
-      rooms.roomOf(s) === id
-    if (!valid()) return
-    if (!media.isCurrent(id, v.generation)) return
-    try {
-      const confirmed = await media.confirm(id, person, v.generation, valid)
-      if (!valid()) return
-      if (!confirmed) {
-        if (rooms.isSupervisor(s)) mediaLost(s, id)
-        else dropTicket(s)
-        return
-      }
-      if (rooms.isSupervisor(s)) {
-        rooms.confirmMedia(s)
-        publish(id)
-      }
-    } catch {
-      if (valid()) {
-        if (rooms.isSupervisor(s)) mediaLost(s, id)
-        else {
-          dropTicket(s)
-          revoke(id, person)
-        }
-      }
-    }
+    if (generations.get(s) === v.generation) await syncGrant(s, id, person, v.generation, nonce)
   })
   socket.on('media:lost', (v) => {
     const s = socket.id,
@@ -342,6 +572,8 @@ io.on('connection', (socket) => {
     const s = socket.id,
       id = rooms.roomOf(s),
       person = rooms.identity(s)
+    grants.delete(s)
+    generations.delete(s)
     const joined = tickets.delete(s)
     rooms.disconnect(s)
     if (!id) return
@@ -354,6 +586,13 @@ setInterval(() => {
     for (const host of rooms.roomSockets(id))
       if (rooms.isSupervisor(host)) void verifySupervisor(id, host)
 }, 3000).unref()
+if (managed)
+  setInterval(() => {
+    for (const socket of io.sockets.sockets.values()) {
+      const account = socket.data.account as Staff | undefined
+      if (account && account.expires <= Date.now()) revokeAccount(account.id)
+    }
+  }, 10000).unref()
 setInterval(() => {
   rooms.sweep()
   for (const [id, last] of current) {

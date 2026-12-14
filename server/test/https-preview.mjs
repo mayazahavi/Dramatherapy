@@ -135,5 +135,21 @@ test(
       .timeout(2000)
       .emitWithAck('command', { op: 'create', seed: true, name: 'fixture' })
     assert.equal(result.ok, false)
+    for (const path of ['/healthz','/readyz']) {
+      const probe = await get(path)
+      assert.equal(probe.status, 204)
+      assert.equal(probe.headers['cache-control'], 'no-store')
+      assert.equal((await get(path, {host:'invalid.example'})).status,403)
+    }
+    if (process.platform !== 'win32') {
+      app.kill('SIGUSR2')
+      for (let i=0;i<20 && (await get('/readyz')).status === 204;i++)
+        await new Promise(resolve=>setTimeout(resolve, 20))
+      assert.equal((await get('/readyz')).status,503)
+      assert.equal((await get('/healthz')).status,204)
+      const reply=await client.timeout(2000).emitWithAck('command',{op:'create'})
+      assert.equal(reply.ok,false)
+      assert.match(reply.error,/תחזוקה/)
+    }
   },
 )

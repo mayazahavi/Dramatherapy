@@ -7,7 +7,7 @@ const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({
   executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),
 });
-const origin = 'http://127.0.0.1:' + (process.env.STAGE_TEST_WEB === '4312' ? 4312 : 4310);
+const origin = 'http://127.0.0.1:' + (['4312', '4420'].includes(process.env.STAGE_TEST_WEB) ? process.env.STAGE_TEST_WEB : 4310);
 const btn = (p, name) => p.getByRole('button', { name, exact: true });
 const click = (p, name) => btn(p, name).click();
 const errors = [];
@@ -70,6 +70,8 @@ try {
   await side.getByLabel('מצב תנועה').selectOption('guided');
   const target = (page) => page.locator('.onstage').filter({ hasText: 'שחר' });
   await target(lead).locator('.face').waitFor();
+  assert.equal(await target(lead).evaluate(el => el.classList.contains('movable')), false);
+  await helper.getByRole('checkbox', {name:/להזיז את הדמות שלי/}).click();
   await lead.waitForFunction(() =>
     [...document.querySelectorAll('.actor.movable')].some((el) => el.innerText.includes('שחר')),
   );
@@ -162,7 +164,10 @@ try {
   await consent.waitFor({ state: 'detached' });
   await side.getByLabel('פעולות עבור שחר').click();
   await side.getByLabel('תפקיד של שחר').fill('מדריכה');
-  await click(side, 'שמירת תפקיד');
+  await click(side, 'הצעת שינוי תפקיד');
+  await btn(helper, 'כן, לשנות').waitFor();
+  assert.equal(await helper.locator('.onstage').getByText('מדריכה',{exact:true}).count(),0);
+  await click(helper,'כן, לשנות');
   await helper.locator('.onstage').getByText('מדריכה', { exact: true }).waitFor();
   await click(side, 'סיום וחזרה למעגל');
   for (const p of [h, lead, helper, audience]) await p.locator('.shared-studio.circle').waitFor();

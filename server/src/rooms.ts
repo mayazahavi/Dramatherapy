@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
+import { SessionTools } from './sessionTools.js'
 import { Workshops } from './workshop.js'
+import { validBackdrop } from './backdrop.js'
 import { Direction, clearActivity, permitted } from './director.js'
 
 type Op = Record<string, unknown>
@@ -21,6 +23,7 @@ export type Persona = {
   socket?: string
 }
 export type Room = {
+  tools: SessionTools
   direction: Direction
   id: string
   host: string
@@ -113,6 +116,8 @@ export class Rooms {
   }
   private finish(r: Room) {
     this.workshops.close(r.id)
+    r.tools.clear()
+    r.tools = new SessionTools()
     r.direction = new Direction(r.host)
     delete r.hostInvite
     delete r.backdrop
@@ -120,6 +125,7 @@ export class Rooms {
     r.swap = null
     for (const p of r.members.values()) {
       p.token = ''
+      p.name = ''
       delete p.staff
       p.stage = false
       p.role = ''
@@ -177,6 +183,7 @@ export class Rooms {
     const h = this.make(name, true)
     h.staff = staff
     const r: Room = {
+      tools: new SessionTools(),
       direction: new Direction(h.id),
       id: randomUUID(),
       host: h.id,
@@ -267,13 +274,14 @@ export class Rooms {
   private removeParticipant(r: Room, p: Persona) {
     r.direction.lost(p)
     if (p.stage && !r.direction.data.cast.length) this.resetCast(r)
+    r.tools.remove(p)
     p.membership = 'removed'
     p.online = false
     p.token = ''
     p.stage = false
     this.reconcileWorkshop(r)
   }
-  resume(s: string, roomId: unknown, credential: unknown) {
+  resume(s: string, roomId: unknown, credential: unknown, checkStaff?: (staff: string) => void) {
     this.free(s)
     const r = this.live(roomId)
     if (typeof credential !== 'string' || credential.length < 32) fail('לא ניתן לחדש את החיבור')
@@ -281,7 +289,9 @@ export class Rooms {
       (p) => !p.simulated && p.membership !== 'removed' && p.token === credential,
     )
     if (!p || p.online) return fail('לא ניתן לחדש את החיבור')
+    if (p.staff) checkStaff?.(p.staff)
     if (p.isHost) this.returning(r, p)
+    p.token = token()
     return this.bind(s, r, p)
   }
   disconnect(s: string) {
@@ -295,12 +305,30 @@ export class Rooms {
     delete p.socket
     this.sockets.delete(s)
     if (p.isHost) this.checkDeparture(r)
+    r.tools.departure(p, r, this.now())
   }
   private reconcileWorkshop(r: Room) {
     this.workshops.reconcile(r.id, (id, key) => {
       const q = r.members.get(id)
       return q?.membership === 'admitted' && q.online && permitted(r.direction.data, id, key)
     })
+  }
+  staffOf(s: string) {
+    return this.sockets.get(s)?.person.staff
+  }
+  revokeStaff(staff: string) {
+    const changed = new Set<string>()
+    if (!staff) return []
+    for (const r of this.rooms.values()) {
+      for (const p of r.members.values()) {
+        if (!p.isHost || p.staff !== staff) continue
+        p.token = ''
+        if (p.socket) this.disconnect(p.socket)
+        delete r.hostInvite
+        changed.add(r.id)
+      }
+    }
+    return [...changed]
   }
   roomOf(s: string) {
     return this.sockets.get(s)?.room.id
@@ -324,6 +352,10 @@ export class Rooms {
   mediaRoom(s: string) {
     const r = this.sockets.get(s)?.room
     return !!r && (!r.seeded || r.demoMedia)
+  }
+  canSpeak(s: string) {
+    const ref = this.sockets.get(s)
+    return !!ref && ref.room.tools.speak(ref.room, ref.person)
   }
   authorized(s: string) {
     const ref = this.sockets.get(s)
@@ -382,6 +414,7 @@ export class Rooms {
       roomId: r.id,
       seeded: visible && r.seeded,
       demoMedia: visible && r.demoMedia,
+      tools: visible && (r.started || p.isHost) ? r.tools.view(r, p, this.now()) : undefined,
       director: visible ? r.direction.view(r, p, this.now()) : undefined,
       hostInvite: visible && p.isHost ? r.hostInvite : undefined,
       mode: visible ? r.mode : 'group',
@@ -395,9 +428,9 @@ export class Rooms {
         ? []
         : [...r.members.values()]
             .filter((v) => v.membership === 'admitted')
-            .map(({ id, name, isHost, online, stage, size, role, simulated, media }) => ({
+            .map(({ id, isHost, online, stage, size, role, simulated, media }) => ({
               id,
-              name,
+              name: r.tools.displayName(r, p, r.members.get(id)!),
               isHost,
               isCoHost: isHost && id !== r.host,
               supervising: isHost && online && (!this.needsMedia(r) || media === 'ready'),
@@ -420,7 +453,30 @@ export class Rooms {
       swap: visible ? r.swap : null,
     }
   }
+  draft(s: string, c: Op) {
+    const ref = this.sockets.get(s)
+    if (!ref?.person.isHost || !this.authorized(s)) return fail('הסיכום אינו זמין')
+    ref.room.tools.check(ref.person, c, ref.room.id)
+    return ref.room.tools.generate(ref.room, ref.person, c, this.now())
+  }
   act(s: string, c: Op) {
+    const ref = this.sockets.get(s)
+    if (!ref) return fail('יש להתחבר לחדר')
+    const { room: r, person: p } = ref
+    r.tools.check(p, c, r.id)
+    const d = r.direction.data
+    const turn = d.turn
+    const swap = d.swap
+    this.apply(s, c)
+    if (r.endedAt !== null) return
+    const swapped =
+      c.op === 'director' &&
+      ['swap', 'acceptSwap', 'approveSwap'].includes(String(c.action)) &&
+      !d.swap &&
+      (c.action === 'swap' || !!swap)
+    r.tools.after(r, c, this.now(), turn, swapped)
+  }
+  private apply(s: string, c: Op) {
     const ref = this.sockets.get(s)
     if (!ref) return fail('יש להתחבר לחדר')
     const { room: r, person: p } = ref
@@ -439,6 +495,7 @@ export class Rooms {
       return
     }
     if (p.membership !== 'admitted') fail('נדרש אישור מהמנחה')
+    if (op === 'session' && c.action === 'stopSummary') return r.tools.apply(r, p, c, this.now())
     if (!p.isHost && r.started && !this.hasSupervisor(r)) fail('ממתינים לחיבור של המנחה')
     if (op === 'end') {
       host()
@@ -453,6 +510,10 @@ export class Rooms {
       r.direction.data.startedAt = this.now()
       return
     }
+    if (op === 'session') {
+      if (!r.started || st !== 'active' || r.recovering) fail('המפגש אינו פעיל')
+      return r.tools.apply(r, p, c, this.now())
+    }
     if (op === 'director') {
       if (st !== 'active' || r.recovering) fail('המפגש מושהה')
       if (c.action === 'remove') {
@@ -465,7 +526,8 @@ export class Rooms {
       const leavingStage = r.direction.data.stageOpen || r.direction.data.phase === 'stage'
       const hadCast = r.direction.data.cast.length > 0
       r.direction.act(r, p, c, this.now())
-      if (['permission', 'restore', 'all'].includes(String(c.action))) this.reconcileWorkshop(r)
+      if (['permission', 'permissionGroup', 'restore', 'all'].includes(String(c.action)))
+        this.reconcileWorkshop(r)
       if (
         c.action === 'launch' ||
         (hadCast && !r.direction.data.cast.length) ||
@@ -539,22 +601,35 @@ export class Rooms {
       if (c.value && r.direction.data.movement === 'locked') r.direction.data.movement = 'guided'
       return
     }
+    if (op === 'scene' || op === 'uploadBackdrop') {
+      if (c.rev !== undefined && c.rev !== r.direction.data.backdropRev)
+        fail('הרקע השתנה. אפשר לבחור אותו שוב')
+    }
     if (op === 'scene') {
       if (c.value !== 'studio' && c.value !== 'classroom' && c.value !== 'garden' && c.value !== 'home')
         return fail('רקע לא מוכר')
+      r.direction.data.backdropRev++
       r.scene = c.value
       delete r.backdrop
       return
     }
     if (op === 'uploadBackdrop') {
-      host()
+      const d = r.direction.data
+      if (
+        !p.isHost &&
+        (d.creationPaused ||
+          !d.guestUploads ||
+          d.backdropLocked ||
+          !permitted(d, p.id, 'background') ||
+          !p.stage ||
+          c.rev === undefined)
+      )
+        fail('נדרשת הרשאת העלאה מהמנחה')
       if (!r.started || !r.direction.data.stageOpen || r.direction.data.activityPaused)
         fail('העלאת רקע זמינה כשהבמה פעילה')
-      if (typeof c.image !== 'string' || c.image.length > 360_000 ||
-          !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(c.image) ||
-          !Buffer.from(c.image.slice(23), 'base64').subarray(-2).equals(Buffer.from([0xff, 0xd9])))
-        return fail('לא ניתן להחיל את התמונה. כדאי לנסות קובץ אחר')
+      if (!validBackdrop(c.image)) return fail('לא ניתן להחיל את התמונה. כדאי לנסות קובץ אחר')
       r.scene = 'studio'
+      d.backdropRev++
       r.backdrop = { id: randomUUID(), image: c.image }
       return
     }
@@ -582,10 +657,7 @@ export class Rooms {
       } else fail('בחירה לא תקינה')
       return
     }
-    if (
-      ['requestSwap', 'approveSwap', 'cancelSwap', 'size', 'role'].includes(String(op)) &&
-      !r.exercise
-    )
+    if (['requestSwap', 'approveSwap', 'cancelSwap', 'size', 'role'].includes(String(op)) && !r.exercise)
       fail('יש להתחיל את התרגיל')
     if (op === 'requestSwap' || op === 'approveSwap' || op === 'cancelSwap') {
       host()

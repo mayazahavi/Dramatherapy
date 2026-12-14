@@ -4,17 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { Room, Persona } from './rooms.js'
 import type { Director, Permission, Permissions, Role, Prop, DrawStroke } from './director-types.js'
 type Cmd = Record<string, unknown>
-const keys = [
-  'move',
-  'role',
-  'swap',
-  'double',
-  'size',
-  'props',
-  'draw',
-  'background',
-  'warmup',
-] as const
+const keys = ['move', 'role', 'swap', 'double', 'size', 'props', 'draw', 'background', 'warmup'] as const
 const initial: Permissions = {
   move: false,
   role: true,
@@ -79,6 +69,7 @@ const defaults = (primaryId: string): Director => ({
   centerId: '',
   movement: 'guided',
   question: '',
+  questionHidden: false,
   hands: [],
   handEnabled: true,
   skipId: '',
@@ -91,11 +82,19 @@ const defaults = (primaryId: string): Director => ({
   warmup: 'ball',
   instruction: '',
   pass: 'free',
+  turnSeq: 0,
+  improvPartner: '',
+  improvInvite: null,
+  catchEnabled: false,
+  catchUntil: 0,
+  includeHosts: false,
   warmupPaused: false,
   poses: {},
   motionFaces: {},
   lead: '',
   leadDirecting: false,
+  preapproveRoles: false,
+  moveConsent: [],
   artConsent: [],
   roleInvites: [],
   sceneReady: false,
@@ -108,6 +107,11 @@ const defaults = (primaryId: string): Director => ({
   chair: { visible: false, name: '', x: 50, y: 55, actor: '' },
   chairRequest: null,
   drawings: [],
+  artOffers: [],
+  backdropRev: 0,
+  backdropLocked: false,
+  creationPaused: false,
+  guestUploads: false,
   props: [],
   positions: {},
   avStops: { camera: 0, mic: 0 },
@@ -127,7 +131,11 @@ const host = (p: Persona) => check(p.isHost, 'הפעולה זמינה למנחה
 export const permitted = (d: Director, id: string, key: Permission) =>
   d.overrides[id]?.[key] ?? d.permissions[key]
 const requirePermission = (d: Director, p: Persona, key: Permission) =>
-  check(p.isHost || permitted(d, p.id, key), 'נדרש אישור מהמנחה')
+  check(
+    p.isHost ||
+      (permitted(d, p.id, key) && (!d.creationPaused || !['draw', 'props', 'background'].includes(key))),
+    'נדרש אישור מהמנחה',
+  )
 const body = (d: Director, id: string) =>
   d.cast.some((a) => a.id === id) ||
   !!(d.double?.accepted && d.double.approved && d.double.body && d.double.id === id)
@@ -135,8 +143,32 @@ function removeDecor(d: Director, id: string) {
   d.props = d.props.filter((p) => p.target !== id)
   d.drawings = d.drawings.filter((p) => p.target !== id)
 }
+// Resolve the whole permutation before changing any target. Otherwise, in
+// a two-way swap an accessory or stroke can travel twice back to its origin.
+function transferRoleArt(d: Director, targets: Map<string, string>) {
+  for (const item of d.props) {
+    const next = targets.get(item.target)
+    if (item.scope === 'role' && next && next !== item.target) {
+      item.target = next
+      item.rev++
+    }
+  }
+  const layers = new Map<string, DrawStroke[]>()
+  for (const { target, strokes } of d.drawings) {
+    const next = targets.get(target)
+    for (const stroke of strokes) {
+      const destination = stroke.followsRole && next ? next : target
+      const lines = layers.get(destination) ?? []
+      lines.push(stroke)
+      layers.set(destination, lines)
+    }
+  }
+  d.drawings = Array.from(layers, ([target, strokes]) => ({ target, strokes }))
+}
 function revokeDirection(d: Director) {
   d.leadDirecting = false
+  d.preapproveRoles = false
+  d.moveConsent = []
   d.sceneReady = false
   d.roleInvites = []
   d.artConsent = []
@@ -148,6 +180,7 @@ function releaseActor(d: Director, id: string) {
     d.chairRequest = null
   }
   d.pausedBy = d.pausedBy.filter((q) => q !== id)
+  d.moveConsent = d.moveConsent.filter((q) => q !== id)
   d.artConsent = d.artConsent.filter((q) => q !== id)
   d.roleInvites = []
   delete d.poses[id]
@@ -156,9 +189,7 @@ function releaseActor(d: Director, id: string) {
   removeDecor(d, id)
 }
 function directing(d: Director, id: string) {
-  return (
-    d.leadDirecting && d.lead === id && d.stageOpen && !d.activityPaused && permitted(d, id, 'role')
-  )
+  return d.leadDirecting && d.lead === id && d.stageOpen && !d.activityPaused && permitted(d, id, 'role')
 }
 function assistant(d: Director, id: string) {
   return id !== d.lead && d.cast.some((q) => q.id === id)
@@ -167,11 +198,42 @@ function clearDouble(d: Director) {
   if (d.double) removeDecor(d, d.double.id)
   d.double = null
 }
-function resetWarmup(d: Director) {
-  d.turn = ''
+// Compute candidate order from the same roster as the shared circle.
+// In free mode the host remains a manual target, never a default recipient.
+function passTargets(r: Room, p: Persona, d: Director) {
+  if (
+    !passing(d) ||
+    d.warmupPaused ||
+    d.catchUntil ||
+    (!p.isHost && (d.turn !== p.id || d.pass === 'guided'))
+  )
+    return []
+  const people = [...r.members.values()]
+  const i = people.findIndex((q) => q.id === d.turn) + 1
+  const ordered = people.slice(i).concat(people.slice(0, i))
+  const targets = ordered.filter(
+    (q) =>
+      q.online &&
+      q.membership === 'admitted' &&
+      q.id !== d.turn &&
+      (q.isHost ? d.includeHosts || d.pass !== 'clockwise' : permitted(d, q.id, 'warmup')),
+  )
+  if (d.pass === 'clockwise' && d.turn) return targets.slice(0, 1).map((q) => q.id)
+  return targets.map((q) => q.id)
+}
+function changeTurn(d: Director, id: string) {
+  d.turnSeq++
+  d.catchUntil = 0
+  d.improvPartner = ''
+  d.improvInvite = null
+  d.turn = id
   d.skipId = ''
+}
+function resetWarmup(d: Director) {
+  changeTurn(d, '')
   d.expressions = {}
   d.expressionEnabled = false
+  d.questionHidden = false
   d.objectLook = objectLook()
   d.instruction = ''
   d.object = ''
@@ -201,6 +263,11 @@ export function clearActivity(r: Room, close = false) {
   r.exercise = false
   r.swap = null
   if (close) {
+    d.artOffers = []
+    d.guestUploads = false
+    d.backdropLocked = false
+    d.creationPaused = false
+    d.backdropRev++
     r.scene = 'studio'
     delete r.backdrop
     d.stageOpen = false
@@ -223,6 +290,10 @@ export class Direction {
   }
   expire(now: number) {
     let changed = false
+    if (this.data.catchUntil && now >= this.data.catchUntil) {
+      this.data.catchUntil = 0
+      changed = true
+    }
     for (const [id, v] of this.prompts)
       if (now - v.at >= 30_000) {
         this.prompts.delete(id)
@@ -236,41 +307,41 @@ export class Direction {
     if (v && now - v.at >= 30_000) this.prompts.delete(p.id)
     return {
       ...d,
+      artOffers: p.isHost ? d.artOffers : d.artOffers.filter((q) => q.author === p.id),
       swapBusy: !!d.swap,
       doubleBusy: !!d.double,
       swap: p.isHost || d.swap?.from === p.id || d.swap?.to === p.id ? d.swap : null,
       double:
-        p.isHost || d.lead === p.id || d.double?.id === p.id || d.double?.target === p.id
+        p.isHost || d.double?.id === p.id || d.double?.target === p.id
           ? d.double
           : d.double?.approved && d.double.accepted
             ? { ...d.double, ref: '' }
             : null,
       hands: p.isHost ? d.hands : d.hands.filter((id) => id === p.id),
       skipId: p.isHost || d.skipId === p.id ? d.skipId : '',
-      expressions: p.isHost
-        ? d.expressions
-        : d.expressions[p.id]
-          ? { [p.id]: d.expressions[p.id] }
-          : {},
+      question: d.questionHidden && !p.isHost ? '' : d.question,
+      expressions: p.isHost ? d.expressions : d.expressions[p.id] ? { [p.id]: d.expressions[p.id] } : {},
       chairRequest: p.isHost || d.chairRequest?.id === p.id ? d.chairRequest : null,
       sceneReady: (p.isHost || d.lead === p.id) && d.sceneReady,
-      passTargets:
-        passing(d) && !d.warmupPaused && (p.isHost || (d.turn === p.id && d.pass === 'free'))
-          ? [...r.members.values()]
-              .filter(
-                (q) =>
-                  q.online &&
-                  q.membership === 'admitted' &&
-                  (p.isHost || q.id !== p.id) &&
-                  (q.isHost || permitted(d, q.id, 'warmup')),
-              )
-              .map((q) => q.id)
-          : [],
-      roleInvites:
-        p.isHost || p.id === d.lead ? d.roleInvites : d.roleInvites.filter((q) => q.id === p.id),
+      passTargets: passTargets(r, p, d),
+      improvInvite: p.isHost || d.improvInvite?.id === p.id ? d.improvInvite : null,
+      roleInvites: p.isHost
+        ? d.roleInvites
+        : d.roleInvites.filter((q) => q.id === p.id || (p.id === d.lead && !q.byHost)),
+      leadMayMove: d.leadDirecting && permitted(d, d.lead, 'move'),
+      moveConsent:
+        p.isHost || p.id === d.lead ? d.moveConsent : d.moveConsent.filter((id) => id === p.id),
       artConsent: p.isHost || p.id === d.lead ? d.artConsent : d.artConsent.filter((id) => id === p.id),
       pausedBy: p.isHost ? d.pausedBy : d.pausedBy.filter((id) => id === p.id),
-      overrides: p.isHost ? d.overrides : d.overrides[p.id] ? { [p.id]: d.overrides[p.id] } : {},
+      overrides: p.isHost
+        ? d.overrides
+        : d.creationPaused
+          ? {
+              [p.id]: { ...d.overrides[p.id], draw: false, props: false, background: false },
+            }
+          : d.overrides[p.id]
+            ? { [p.id]: d.overrides[p.id] }
+            : {},
       avStops: this.stops.get(p.id) ?? d.avStops,
       avRequest: this.prompts.get(p.id) ?? null,
     }
@@ -299,11 +370,11 @@ export class Direction {
     )
     if (c.permissions !== undefined) {
       check(obj(c.permissions))
-      for (const [k, v] of Object.entries(c.permissions))
-        settings.permissions[choice(k, keys)] = bool(v)
+      for (const [k, v] of Object.entries(c.permissions)) settings.permissions[choice(k, keys)] = bool(v)
     }
     const staff = [...r.members.values()].filter((person) => person.isHost)
     check(settings.hosts >= staff.length, 'כבר הצטרף מנחה נוסף לחדר')
+    r.tools.configure(c)
     if (settings.hosts === 1) delete r.hostInvite
     else if (d.hosts === 1 && !r.seeded && staff[0]?.staff)
       r.hostInvite = randomBytes(32).toString('base64url')
@@ -316,6 +387,7 @@ export class Direction {
     const d = this.data
     this.prompts.delete(p.id)
     this.stops.delete(p.id)
+    d.artOffers = d.artOffers.filter((q) => q.author !== p.id)
     d.hands = d.hands.filter((id) => id !== p.id)
     if (d.skipId === p.id) d.skipId = ''
     delete d.expressions[p.id]
@@ -327,10 +399,13 @@ export class Direction {
     }
     if (d.lead === p.id) revokeDirection(d)
     d.artConsent = d.artConsent.filter((id) => id !== p.id)
+    d.moveConsent = d.moveConsent.filter((id) => id !== p.id)
     d.roleInvites = d.roleInvites.filter((q) => q.id !== p.id)
-    if (d.turn === p.id) d.turn = ''
+    if (d.turn === p.id) changeTurn(d, '')
+    if (d.improvPartner === p.id) d.improvPartner = ''
+    if (d.improvInvite?.id === p.id) d.improvInvite = null
     if (d.centerId === p.id) d.centerId = ''
-    if (d.double?.id === p.id) {
+    if (d.double?.id === p.id || d.double?.target === p.id) {
       if (d.double.accepted && d.double.approved) d.activityPaused = true
       clearDouble(d)
     }
@@ -382,6 +457,7 @@ export class Direction {
     }
     if (operation === 'scene') {
       requirePermission(d, p, 'background')
+      check(!d.activityPaused && (p.isHost || !d.backdropLocked), 'החלפת הרקע נעולה כרגע')
       if (!p.isHost)
         check(
           d.stageOpen && !d.activityPaused && (!d.cast.length || p.stage),
@@ -401,7 +477,9 @@ export class Direction {
     if (d.cast.length) {
       if (operation === 'workshop')
         check(
-          ['stroke', 'undoStroke', 'removeStroke', 'transformDrawing', 'clearDrawing'].includes(String(c.action)),
+          ['stroke', 'undoStroke', 'removeStroke', 'transformDrawing', 'clearDrawing'].includes(
+            String(c.action),
+          ),
           'יש לסיים את הפעילות תחילה',
         )
       check(
@@ -454,6 +532,17 @@ export class Direction {
       d.canEnd = bool(c.value)
       return
     }
+    if (action === 'permissionGroup') {
+      host(p)
+      check(Array.isArray(c.ids) && c.ids.length > 0 && c.ids.length <= 30)
+      const ids = c.ids.map((id) => child(r, id).id)
+      check(new Set(ids).size === ids.length)
+      const key = choice(c.key, keys)
+      const value = bool(c.value)
+      // Validate every target before changing any override. Reuse all revocation side effects.
+      for (const id of ids) this.act(r, p, { action: 'permission', key, id, value }, now)
+      return
+    }
     if (['permission', 'all', 'restore'].includes(action)) {
       host(p)
       const id = c.id ? child(r, c.id, true).id : ''
@@ -488,14 +577,22 @@ export class Direction {
         d.swap = null
       if (d.double && !permitted(d, d.double.id, 'double')) clearDouble(d)
       if (d.phase === 'warmup') {
-        if (d.turn && !r.members.get(d.turn)?.isHost && !permitted(d, d.turn, 'warmup')) d.turn = ''
+        if (d.turn && !r.members.get(d.turn)?.isHost && !permitted(d, d.turn, 'warmup'))
+          changeTurn(d, '')
+        if (d.improvPartner && !permitted(d, d.improvPartner, 'warmup')) d.improvPartner = ''
+        if (d.improvInvite && !permitted(d, d.improvInvite.id, 'warmup')) d.improvInvite = null
         for (const id of Object.keys(d.poses)) if (!permitted(d, id, 'warmup')) delete d.poses[id]
-        for (const id of Object.keys(d.motionFaces)) if (!permitted(d, id, 'warmup')) delete d.motionFaces[id]
+        for (const id of Object.keys(d.motionFaces))
+          if (!permitted(d, id, 'warmup')) delete d.motionFaces[id]
       }
       if (d.chairRequest?.kind === 'swap' && !permitted(d, d.chair.actor, 'move')) d.chairRequest = null
       if (d.leadDirecting && !permitted(d, d.lead, 'role')) revokeDirection(d)
       d.roleInvites = d.roleInvites.filter((q) => permitted(d, q.id, 'role'))
       d.artConsent = d.artConsent.filter((id) => permitted(d, id, 'role'))
+      d.moveConsent = permitted(d, d.lead, 'move')
+        ? d.moveConsent.filter((id) => permitted(d, id, 'role'))
+        : []
+      d.artOffers = d.artOffers.filter((q) => permitted(d, q.author, 'draw'))
       return
     }
     if (action === 'requestAV') {
@@ -511,6 +608,7 @@ export class Direction {
         if (this.prompts.get(target.id)?.device === device) this.prompts.delete(target.id)
         return
       }
+      if (device === 'mic') check(r.tools.speak(r, target), 'יש לאפשר דיבור לפני בקשת מיקרופון')
       this.prompts.set(target.id, { at: now, on: true, device })
       return
     }
@@ -535,7 +633,8 @@ export class Direction {
       return
     }
     if (action === 'skip') {
-      check(!p.isHost && round(d) && d.turn === p.id)
+      const improv = d.phase === 'warmup' && ['theatre', 'motion'].includes(d.warmup) && !d.warmupPaused
+      check(!p.isHost && (round(d) || improv) && d.turn === p.id)
       d.skipId = bool(c.value) ? p.id : ''
       return
     }
@@ -563,6 +662,9 @@ export class Direction {
       host(p)
       const phase = choice(c.value, ['open', 'checkin', 'warmup', 'stage', 'sharing'] as const)
       if (phase === 'stage') return this.openStage()
+      const inRound = phase === 'checkin' || phase === 'sharing'
+      const first = inRound && c.first !== undefined ? child(r, c.first).id : ''
+      const question = inRound && c.question !== undefined ? string(c.question, 240, true) : undefined
       if (d.stageOpen || d.phase === 'stage') clearActivity(r, true)
       if (d.phase !== phase) {
         resetWarmup(d)
@@ -570,6 +672,11 @@ export class Direction {
         d.centerId = ''
       }
       d.phase = phase
+      if (first) changeTurn(d, first)
+      if (question !== undefined) {
+        d.question = question
+        d.questionHidden = false
+      }
       return
     }
     if (action === 'circle') {
@@ -623,10 +730,16 @@ export class Direction {
         privilege('move')
         check(!d.activityPaused && !d.warmupPaused && d.movement !== 'locked')
         if (p.id === id) check(d.movement === 'free' && (!d.cast.length || body(d, id)))
-        else check(directing(d, p.id) && assistant(d, id))
+        else check(directing(d, p.id) && assistant(d, id) && d.moveConsent.includes(id))
       }
       d.positions[id] = [num(c.x), num(c.y)]
       if (d.centerId === id) d.centerId = ''
+      return
+    }
+    if (action === 'questionHidden') {
+      host(p)
+      check(round(d) && !!d.question)
+      d.questionHidden = bool(c.value)
       return
     }
     if (action === 'question' || action === 'instruction' || action === 'object') {
@@ -635,13 +748,26 @@ export class Direction {
         action === 'question' ? ['checkin', 'sharing'].includes(d.phase) : d.phase === 'warmup',
         'יש לבחור פעילות מתאימה',
       )
+      if (action === 'object') check(d.warmup === 'object' && !d.warmupPaused && !d.catchUntil)
       d[action] = string(c.value, 240, true)
       if (action === 'object') d.objectLook = objectLook()
       if (action === 'question') {
+        d.questionHidden = false
         d.skipId = ''
         d.expressions = {}
       }
       return
+    }
+    if (['turn', 'objectLook', 'catch'].includes(action)) {
+      check(c.turnSeq === undefined || c.turnSeq === d.turnSeq, 'התור כבר השתנה')
+      check(!d.warmupPaused && !d.activityPaused)
+      if (action === 'catch') {
+        check(passing(d) && p.id === d.turn && d.catchUntil > now)
+        d.catchUntil = 0
+        return
+      }
+      check(now >= d.catchUntil, 'ממתינים לתפיסה')
+      d.catchUntil = 0
     }
     if (action === 'objectLook') {
       check(d.phase === 'warmup' && d.warmup === 'object' && !d.warmupPaused)
@@ -652,13 +778,7 @@ export class Direction {
       const size = c.size ?? d.objectLook.size
       check(size === 0.75 || size === 1 || size === 1.25)
       d.objectLook = {
-        shape: choice(c.shape ?? d.objectLook.shape, [
-          'auto',
-          'ball',
-          'star',
-          'cube',
-          'heart',
-        ] as const),
+        shape: choice(c.shape ?? d.objectLook.shape, ['auto', 'ball', 'star', 'cube', 'heart'] as const),
         color: color(c.color ?? d.objectLook.color),
         size,
       }
@@ -667,19 +787,27 @@ export class Direction {
     if (action === 'warmup') {
       host(p)
       const kind = choice(c.value, ['ball', 'object', 'theatre', 'motion'] as const)
+      const first = c.first === undefined ? '' : child(r, c.first).id
+      if (first) check(permitted(d, first, 'warmup'))
+      const object = kind === 'object' && c.object !== undefined ? string(c.object, 240, true) : ''
       if (d.stageOpen || d.phase === 'stage') clearActivity(r, true)
       d.phase = 'warmup'
       d.warmup = kind
       d.centerId = ''
       d.question = ''
       resetWarmup(d)
+      if (first) changeTurn(d, first)
+      d.object = object
       return
     }
     if (action === 'pass' || action === 'resetWarmup' || action === 'warmupPaused')
       check(d.phase === 'warmup')
     if (action === 'pass') {
       host(p)
-      d.pass = choice(c.value, ['guided', 'free'] as const)
+      const pass = choice(c.value, ['guided', 'free', 'clockwise'] as const)
+      const includeHosts = bool(c.includeHosts ?? d.includeHosts)
+      const catchEnabled = bool(c.catchEnabled ?? d.catchEnabled)
+      Object.assign(d, { pass, includeHosts, catchEnabled, catchUntil: 0, turnSeq: d.turnSeq + 1 })
       return
     }
     if (action === 'resetWarmup') {
@@ -690,6 +818,8 @@ export class Direction {
     if (action === 'warmupPaused') {
       host(p)
       d.warmupPaused = bool(c.value)
+      d.catchUntil = 0
+      d.turnSeq++
       return
     }
     if (action === 'groupPose' || action === 'motionFace') {
@@ -715,16 +845,47 @@ export class Direction {
       }
       return
     }
+    if (action === 'improvInvite' || action === 'improvReply' || action === 'improvStop') {
+      check(d.phase === 'warmup' && d.warmup === 'theatre' && !!d.turn)
+      if (action === 'improvStop') {
+        check(p.isHost || p.id === d.improvPartner)
+        d.improvInvite = null
+        d.improvPartner = ''
+        return
+      }
+      check(!d.warmupPaused)
+      if (action === 'improvInvite') {
+        host(p)
+        const guest = child(r, c.id)
+        check(
+          guest.id !== d.turn &&
+            c.lead === d.turn &&
+            permitted(d, guest.id, 'warmup') &&
+            !d.improvInvite &&
+            !d.improvPartner,
+        )
+        if (guest.simulated) d.improvPartner = guest.id
+        else d.improvInvite = { id: guest.id, ref: randomUUID() }
+        return
+      }
+      check(d.improvInvite?.id === p.id && c.ref === d.improvInvite.ref && permitted(d, p.id, 'warmup'))
+      d.improvPartner = bool(c.value) ? p.id : ''
+      d.improvInvite = null
+      return
+    }
     if (action === 'turn') {
       check(['checkin', 'warmup', 'sharing'].includes(d.phase) && !d.warmupPaused, 'אין כרגע סבב פעיל')
       if (!p.isHost) {
         privilege('warmup')
-        check(passing(d) && p.id === d.turn && d.pass === 'free' && c.id !== p.id)
+        check(passing(d) && p.id === d.turn && d.pass !== 'guided' && c.id !== p.id)
       }
       const next = c.id === '' && p.isHost ? null : get(r, c.id)
       if (d.phase === 'warmup' && next && !next.isHost) check(permitted(d, next.id, 'warmup'))
-      d.turn = next?.id ?? ''
-      d.skipId = ''
+      if (next && passing(d))
+        check(passTargets(r, p, d).includes(next.id), 'יש לבחור יעד זמין לפי סדר המסירה')
+      const transfer = !!d.turn && !!next && passing(d) && d.catchEnabled
+      changeTurn(d, next?.id ?? '')
+      if (transfer) d.catchUntil = now + 4000
       return
     }
     if (action === 'pose') {
@@ -733,7 +894,9 @@ export class Direction {
       const theatre = d.phase === 'warmup' && d.warmup === 'theatre'
       check(
         (motion && (actor.isHost || permitted(d, actor.id, 'warmup'))) ||
-          (theatre && (p.isHost || actor.id === d.turn) && (actor.isHost || permitted(d, actor.id, 'warmup'))) ||
+          (theatre &&
+            (p.isHost || actor.id === d.turn || actor.id === d.improvPartner) &&
+            (actor.isHost || permitted(d, actor.id, 'warmup'))) ||
           (d.stageOpen && (actor.stage || body(d, actor.id))),
         'תנוחה זמינה בחימום או לדמות על הבמה',
       )
@@ -743,13 +906,17 @@ export class Direction {
         check(!d.warmupPaused && !d.activityPaused && actor.id === p.id)
       }
       d.poses[actor.id] = choice(c.value, bodyPoses)
-      if (motion && p.isHost) d.turn = actor.id
+      if (motion && p.isHost) changeTurn(d, actor.id)
       return
     }
     if (action === 'chair') {
-      host(p)
-      check(d.stageOpen)
+      check(d.stageOpen && !d.activityPaused)
       const chair = d.chair
+      if (!p.isHost) {
+        check(chair.visible && p.stage && p.id === chair.actor && d.movement !== 'locked')
+        privilege('move')
+        check(c.visible === undefined && c.actor === undefined && c.figure === undefined)
+      }
       const visible = bool(c.visible ?? chair.visible)
       const actor = visible ? (c.actor ?? chair.actor) : ''
       check(typeof actor === 'string')
@@ -757,6 +924,7 @@ export class Direction {
       d.chair = {
         visible,
         actor,
+        figure: visible && bool(c.figure ?? chair.figure ?? false),
         name: string(c.name ?? chair.name, 48, true),
         x: num(c.x ?? chair.x),
         y: num(c.y ?? chair.y),
@@ -808,11 +976,7 @@ export class Direction {
       host(p)
       const actor = child(r, request.id)
       check(
-        d.stageOpen &&
-          !d.activityPaused &&
-          d.chair.visible &&
-          actor.stage &&
-          actor.id === d.chair.actor,
+        d.stageOpen && !d.activityPaused && d.chair.visible && actor.stage && actor.id === d.chair.actor,
       )
       if (request.kind === 'name') d.chair.name = request.name
       else if (request.kind === 'swap') {
@@ -831,7 +995,23 @@ export class Direction {
       d.chairRequest = null
       return
     }
-    if (['prop', 'editProp', 'removeProp', 'clearProps', 'drawing', 'removeMark'].includes(action)) {
+    if (
+      [
+        'prop',
+        'editProp',
+        'removeProp',
+        'clearProps',
+        'drawing',
+        'removeMark',
+        'appendInk',
+        'undoInk',
+        'offerInk',
+        'dismissInk',
+        'acceptInk',
+        'transformInk',
+        'backdropPolicy',
+      ].includes(action)
+    ) {
       this.creative(r, p, c)
       return
     }
@@ -893,6 +1073,35 @@ export class Direction {
       } else this.seatManualActor(p)
       return
     }
+    if (action === 'offerRole') {
+      host(p)
+      check(!d.activityPaused && !d.swap && d.stageOpen && d.cast.length)
+      const q = child(r, c.id)
+      check(
+        permitted(d, q.id, 'role') && q.id !== d.double?.id && !d.roleInvites.some((a) => a.id === q.id),
+      )
+      const label = role(c.role)
+      if (q.simulated) {
+        this.activity(
+          r,
+          p,
+          d.cast.some((a) => a.id === q.id)
+            ? { action: 'role', id: q.id, value: label }
+            : { action: 'addActor', id: q.id, role: label },
+        )
+      } else {
+        d.roleInvites.push({
+          id: q.id,
+          role: label,
+          ref: randomUUID(),
+          approved: true,
+          accepted: false,
+          byHost: true,
+        })
+        d.sceneReady = false
+      }
+      return
+    }
     check(d.cast.length, 'אין פעילות תפקידים פעילה')
     if (action === 'leadDirecting') {
       host(p)
@@ -917,6 +1126,21 @@ export class Direction {
       } else d.pausedBy = d.pausedBy.filter((id) => id !== p.id)
       return
     }
+    if (action === 'preapproveRoles') {
+      host(p)
+      check(directing(d, d.lead) && c.lead === d.lead)
+      d.preapproveRoles = bool(c.value)
+      if (!d.preapproveRoles) d.roleInvites = d.roleInvites.filter((q) => q.byHost)
+      return
+    }
+    if (action === 'moveConsent') {
+      check(assistant(d, p.id) && c.lead === d.lead && (c.id === undefined || c.id === p.id))
+      if (bool(c.value)) {
+        check(directing(d, d.lead) && permitted(d, p.id, 'role') && permitted(d, d.lead, 'move'))
+        if (!d.moveConsent.includes(p.id)) d.moveConsent.push(p.id)
+      } else d.moveConsent = d.moveConsent.filter((id) => id !== p.id)
+      return
+    }
     if (action === 'artConsent') {
       check(assistant(d, p.id) && (c.id === undefined || c.id === p.id))
       if (bool(c.value)) {
@@ -931,7 +1155,7 @@ export class Direction {
     }
     if (action === 'cancelRole') {
       check(p.isHost || p.id === d.lead)
-      check(d.roleInvites.some((q) => q.id === c.id && q.ref === c.ref))
+      check(d.roleInvites.some((q) => q.id === c.id && q.ref === c.ref && (p.isHost || !q.byHost)))
       d.roleInvites = d.roleInvites.filter((q) => q.id !== c.id)
       return
     }
@@ -951,7 +1175,11 @@ export class Direction {
         check(!offer.approved)
       }
       check(
-        directing(d, d.lead) && permitted(d, actor.id, 'role') && !d.swap && d.double?.id !== actor.id,
+        !d.activityPaused &&
+          (offer.byHost || directing(d, d.lead)) &&
+          permitted(d, actor.id, 'role') &&
+          !d.swap &&
+          d.double?.id !== actor.id,
       )
       child(r, d.lead)
       if (action === 'approveRole') offer.approved = true
@@ -978,13 +1206,17 @@ export class Direction {
       const id = child(r, c.id).id
       check(id !== d.lead && id !== d.double?.id && permitted(d, id, 'role'))
       check(!d.roleInvites.some((q) => q.id === id), 'כבר יש הצעה פתוחה למשתתף הזה')
-      d.roleInvites.push({
+      const simulated = child(r, id).simulated
+      const offer = {
         id,
         role: role(c.role),
         ref: randomUUID(),
-        approved: false,
-        accepted: child(r, id).simulated,
-      })
+        approved: d.preapproveRoles,
+        accepted: simulated && !d.preapproveRoles,
+      }
+      d.roleInvites.push(offer)
+      if (offer.approved && simulated)
+        this.activity(r, child(r, id), { action: 'respondRole', ref: offer.ref, value: true })
       d.sceneReady = false
       return
     }
@@ -1031,6 +1263,7 @@ export class Direction {
       next.role = slot.role
       next.stage = true
       next.size = 1
+      transferRoleArt(d, new Map([[previous, next.id]]))
       slot.id = next.id
       const original = d.originalCast.find((x) => x.id === previous)
       if (original) original.id = next.id
@@ -1081,7 +1314,7 @@ export class Direction {
       return
     }
     if (action === 'stopDouble') {
-      check(d.double && (p.isHost || [d.lead, d.double.id, d.double.target].includes(p.id)))
+      check(d.double && (p.isHost || [d.double.id, d.double.target].includes(p.id)))
       clearDouble(d)
       return
     }
@@ -1111,11 +1344,14 @@ export class Direction {
     // A slot belongs to the role on stage. Only its manual position moves with
     // it. Keep the cast array, permissions and all personal state keyed by actor.
     const stageOrder = () =>
-      [...d.cast].sort((a, b) => (a.slot ?? Number.MAX_SAFE_INTEGER) - (b.slot ?? Number.MAX_SAFE_INTEGER))
+      [...d.cast].sort(
+        (a, b) => (a.slot ?? Number.MAX_SAFE_INTEGER) - (b.slot ?? Number.MAX_SAFE_INTEGER),
+      )
     const transferPlaces = (before: Role[], after: Role[]) => {
       // Snapshot by role slot before assigning any of the new occupants.
       const bodies = before.map(({ id }) => ({ size: child(r, id, true).size, pose: d.poses[id] }))
       const saved = before.map((actor) => d.positions[actor.id])
+      transferRoleArt(d, new Map(before.map((actor, i) => [actor.id, after[i]?.id ?? actor.id])))
       after.forEach((actor, i) => {
         const body = bodies[i]
         if (body) {
@@ -1136,17 +1372,27 @@ export class Direction {
       sync()
       return
     }
+    // An explicit request is the requester's own consent. A facilitator
+    // suggesting a pairing cannot stand in for either real participant.
+    const pendingFor = (ids: string[]) => ids.filter((id) => id !== p.id && !child(r, id).simulated)
+    const accept = (offer: Director['swap'] | Director['double']) => {
+      check(offer && offer.pendingIds.includes(p.id))
+      offer.pendingIds = offer.pendingIds.filter((id) => id !== p.id)
+      offer.accepted = offer.pendingIds.length === 0
+    }
     if (action === 'swap') {
       const from = assigned(c.from).id,
         to = assigned(c.to).id
       check(!d.swap && from !== to && (p.isHost || p.id === from))
       check(permitted(d, from, 'swap') && permitted(d, to, 'swap'), 'חילוף תפקידים אינו מותר כרגע')
+      const pendingIds = pendingFor([from, to])
       d.swap = {
+        pendingIds,
         ref: randomUUID(),
         from,
         to,
         approved: p.isHost && c.asRequest !== true,
-        accepted: child(r, to).simulated,
+        accepted: !pendingIds.length,
       }
       d.roleInvites = []
     } else if (action === 'approveSwap') {
@@ -1154,8 +1400,7 @@ export class Direction {
       check(d.swap && !d.swap.approved, 'בקשת ההחלפה כבר אושרה או שאינה פעילה')
       d.swap.approved = true
     } else if (action === 'acceptSwap') {
-      check(d.swap && !d.swap.accepted && d.swap.to === p.id)
-      d.swap.accepted = true
+      accept(d.swap)
     } else if (action === 'double') {
       const actor = child(r, c.id)
       const target = assigned(c.target).id
@@ -1165,12 +1410,14 @@ export class Direction {
           (p.isHost || p.id === actor.id) &&
           permitted(d, actor.id, 'double'),
       )
+      const pendingIds = pendingFor([actor.id, target])
       d.double = {
+        pendingIds,
         ref: randomUUID(),
         id: actor.id,
         target,
         approved: p.isHost && c.asRequest !== true,
-        accepted: child(r, d.lead).simulated,
+        accepted: !pendingIds.length,
         body: bool(c.body ?? true),
       }
       d.roleInvites = d.roleInvites.filter((q) => q.id !== actor.id)
@@ -1181,8 +1428,7 @@ export class Direction {
       d.double.approved = true
       return
     } else if (action === 'acceptDouble') {
-      check(d.double && !d.double.accepted && d.lead === p.id)
-      d.double.accepted = true
+      accept(d.double)
       return
     } else if (action === 'doubleBody') {
       host(p)
@@ -1216,32 +1462,94 @@ export class Direction {
       check(p.isHost || p.id === id || shared(id))
       return id
     }
-    const scene = d.drawings.find((q) => !q.target)
-    if (c.action === 'removeMark') {
-      requirePermission(d, p, 'draw')
-      requirePermission(d, p, 'background')
-      const mark = scene?.strokes.find((line) => line.id === c.id)
-      check(scene && mark && mark.tool !== 'eraser' && (p.isHost || mark.author === p.id))
-      scene.strokes = removeLine(scene.strokes, mark)
-      if (!scene.strokes.some((line) => line.tool !== 'eraser'))
-        d.drawings = d.drawings.filter((q) => q !== scene)
+    if (c.action === 'backdropPolicy') {
+      host(p)
+      const key = choice(c.key, ['backdropLocked', 'guestUploads', 'creationPaused'] as const)
+      d[key] = bool(c.value)
+      d.backdropRev++
       return
     }
-    if (c.action === 'drawing') {
+    if (c.action === 'acceptInk' || c.action === 'dismissInk') {
+      const offer = d.artOffers.find((q) => q.id === c.id)
+      check(offer && (p.isHost || p.id === offer.author))
+      if (c.action === 'acceptInk') {
+        host(p)
+        check(offer.mayPublish && permitted(d, offer.author, 'draw'), 'לא ניתן אישור לשילוב בבמה')
+        const selected = offer.strokes.filter(
+          (line) => c.group === undefined || (line.group ?? 'legacy') === c.group,
+        )
+        check(selected.length, 'הציור אינו זמין')
+        const visible = d.drawings.find((q) => !q.target)?.strokes ?? []
+        check(visible.length + selected.length <= 128, 'אין מספיק מקום על הבמה')
+        d.drawings = [
+          ...d.drawings.filter((q) => q.target),
+          { target: '', strokes: [...visible, ...selected] },
+        ]
+        // Consume only the approved subset. A second facilitator cannot merge
+        // a previous selection twice, even from a still-visible preview.
+        if (selected.length !== offer.strokes.length) {
+          offer.strokes = offer.strokes.filter((line) => !selected.includes(line))
+          offer.id = randomUUID()
+          return
+        }
+      }
+      d.artOffers = d.artOffers.filter((q) => q !== offer)
+      return
+    }
+    if (c.action === 'removeMark' || c.action === 'undoInk' || c.action === 'transformInk') {
+      requirePermission(d, p, 'draw')
+      const target = c.action === 'removeMark' ? '' : targetId(c.target)
+      const drawing = d.drawings.find((q) => q.target === target)
+      check(drawing)
+      const mine = drawing.strokes.filter((line) => line.author === p.id)
+      if (c.action === 'transformInk') {
+        const group = mine.filter((line) => (line.group ?? 'legacy') === c.group)
+        check(
+          group.length &&
+            isDeepStrictEqual(
+              c.base,
+              group.map((line) => line.id),
+            ),
+          'הציור השתנה',
+        )
+        const scale = num(c.scale, 0.25, 3)
+        const rotation = num(c.rotation, -180, 180)
+        for (const line of group) Object.assign(line, { scale, rotation, id: randomUUID() })
+        return
+      }
+      const mark = drawing.strokes.find((line) => line.id === c.id)
+      // A legacy scenery draft needs background permission. An independent
+      // contribution stays removable by its artist even with the backdrop locked.
+      if (c.action === 'removeMark' && !mark?.independent) requirePermission(d, p, 'background')
+      check(
+        mark &&
+          (c.action === 'undoInk'
+            ? mark === mine.at(-1)
+            : mark.tool !== 'eraser' && (p.isHost || mark.author === p.id)),
+      )
+      drawing.strokes = removeLine(drawing.strokes, mark)
+      if (!drawing.strokes.length) d.drawings = d.drawings.filter((q) => q !== drawing)
+      return
+    }
+    if (c.action === 'drawing' || c.action === 'appendInk' || c.action === 'offerInk') {
       requirePermission(d, p, 'draw')
       const target = targetId(c.target)
-      check(
-        p.isHost ||
-          target === p.id ||
-          shared(target) ||
-          (c.target === '' && permitted(d, p.id, 'background')),
-        'נדרשות הרשאות ציור ורקע כדי לצייר על הבמה',
-      )
-      check(Array.isArray(c.strokes) && c.strokes.length <= 32, 'ניתן לצייר עד 32 קווים')
-      const previous = scene?.strokes ?? []
+      const append = c.action !== 'drawing'
+      check(typeof c.target === 'string')
+      // Legacy full drafts still need backdrop permission; independent lines do not.
+      if (!append && !target) requirePermission(d, p, 'background')
+      check(Array.isArray(c.strokes) && c.strokes.length <= 32, 'ניתן לצייר עד 32 קווים בטיוטה')
+      const previous = d.drawings.find((q) => q.target === target)?.strokes ?? []
       const remaining = new Map(previous.map((line) => [line.id, line]))
-      if (!target && c.base !== undefined)
-        check(isDeepStrictEqual(c.base, previous.map((line) => line.id)), 'הציור השתנה. יש לטעון את הגרסה העדכנית.')
+      if (!append && c.base !== undefined)
+        check(
+          isDeepStrictEqual(
+            c.base,
+            previous.map((line) => line.id),
+          ),
+          'הציור השתנה. יש לטעון את הגרסה העדכנית.',
+        )
+      if (append) check(c.strokes.length > 0)
       let points = 0
       const strokes: DrawStroke[] = c.strokes.map((entry) => {
         check(
@@ -1254,7 +1562,10 @@ export class Direction {
         check(points <= 900, 'הציור מפורט מדי')
         if (entry.group !== undefined)
           check(typeof entry.group === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(entry.group))
+        if (entry.followsRole !== undefined)
+          check(entry.followsRole === true && d.cast.some((actor) => actor.id === target))
         const line: DrawStroke = {
+          ...(entry.followsRole === true ? { followsRole: true } : {}),
           ...(typeof entry.group === 'string' ? { group: entry.group } : {}),
           ...(entry.scale !== undefined ? { scale: num(entry.scale, 0.25, 3) } : {}),
           ...(entry.rotation !== undefined ? { rotation: num(entry.rotation, -180, 180) } : {}),
@@ -1266,29 +1577,56 @@ export class Direction {
             return [num(pt[0]), num(pt[1])]
           }),
         }
-        if (target) return line
-        // IDs and authors come only from the server. A draft cannot revive a deleted line.
-        const old = typeof entry.id === 'string' ? remaining.get(entry.id) : undefined
+        const old = !append && typeof entry.id === 'string' ? remaining.get(entry.id) : undefined
         check(entry.id === undefined || old, 'הציור השתנה. יש לטעון את הגרסה העדכנית.')
         if (old) remaining.delete(old.id)
         const next = {
-          ...line, id: old?.id ?? randomUUID(), author: old?.author ?? p.id,
+          ...line,
+          id: old?.id ?? randomUUID(),
+          author: old?.author ?? p.id,
+          ...(append || old?.independent ? { independent: true as const } : {}),
           ...(old?.pivot ? { pivot: old.pivot } : {}),
         }
-        if (!p.isHost && old && old.author !== p.id) check(isDeepStrictEqual(next, old))
-        if (!p.isHost && !old && line.tool === 'eraser')
-          check(previous.every((s) => s.author === p.id), 'בציור משותף אפשר להסיר פריט שלך ישירות מהבמה.')
+        if (old && !isDeepStrictEqual(next, old)) {
+          check((p.isHost || old.author === p.id) && c.base !== undefined)
+          next.id = randomUUID()
+        }
         return next
       })
-      if (!target && !p.isHost)
-        check([...remaining.values()].every((s) => s.author === p.id), 'אפשר להסיר רק ציורים שלך')
+      if (c.action === 'offerInk') {
+        check(!target && !p.isHost)
+        const mayPublish = c.mayPublish === undefined ? false : bool(c.mayPublish)
+        d.artOffers = [
+          ...d.artOffers.filter((q) => q.author !== p.id),
+          { id: randomUUID(), author: p.id, strokes, mayPublish },
+        ]
+        return
+      }
+      if (!append && (!p.isHost || c.base === undefined)) {
+        check(
+          [...remaining.values()].every((s) => s.author === p.id),
+          'אפשר להסיר רק ציורים שלך',
+        )
+        const others = (lines: DrawStroke[]) =>
+          lines.filter((line) => line.author !== p.id).map((line) => line.id)
+        check(isDeepStrictEqual(others(previous), others(strokes)), 'אין לשנות את הסדר של ציורים אחרים')
+      }
+      const next = append ? [...previous, ...strokes] : strokes
+      check(next.length <= 128, 'אין מספיק מקום לציור נוסף')
       d.drawings = d.drawings.filter((v) => v.target !== target)
-      if (strokes.length) d.drawings.push({ target, strokes })
+      if (next.length) d.drawings.push({ target, strokes: next })
       return
     }
     requirePermission(d, p, 'props')
     if (c.action === 'clearProps') {
       host(p)
+      check(
+        isDeepStrictEqual(
+          c.base,
+          d.props.map((item) => [item.id, item.rev]),
+        ),
+        'רשימת האביזרים השתנתה. בדקו אותה לפני הניקוי.',
+      )
       d.props = []
       return
     }
@@ -1300,6 +1638,8 @@ export class Direction {
             prev.target === p.id ||
             (prev.owner === p.id && (!prev.target || shared(prev.target)))),
       )
+      check((c.rev ?? 0) === prev.rev, 'האביזר השתנה. בחרו בו שוב.')
+      check(!prev.locked || p.isHost, 'האביזר נעול')
       if (c.action === 'removeProp') {
         d.props = d.props.filter((q) => q.id !== c.id)
         return
@@ -1307,7 +1647,15 @@ export class Direction {
     } else check(!prev && d.props.length < 64, 'אין אפשרות להוסיף אביזר')
     const target = targetId(c.target ?? prev?.target)
     if (!p.isHost && target !== p.id && target && prev) check(prev.owner === p.id)
+    if (c.locked !== undefined) host(p)
+    const scope = target
+      ? choice(c.scope ?? (prev?.scope === 'role' ? 'role' : 'personal'), ['role', 'personal'] as const)
+      : 'scene'
+    if (scope === 'role') check(d.cast.some((q) => q.id === target))
     const next: Prop = {
+      scope,
+      rev: prev ? prev.rev + 1 : 0,
+      locked: c.locked === undefined ? (prev?.locked ?? false) : bool(c.locked),
       id: prev?.id ?? randomUUID(),
       owner: prev?.owner ?? p.id,
       target,
@@ -1321,11 +1669,18 @@ export class Direction {
         'star',
         'scarf',
         'flower',
+        'bag',
+        'book',
+        'umbrella',
+        'heart',
+        'cube',
+        'seat',
       ]),
       x: num(c.x ?? prev?.x ?? 50),
       y: num(c.y ?? prev?.y ?? 50),
       rotation: num(c.rotation ?? prev?.rotation ?? 0, -180, 180),
       scale: num(c.scale ?? prev?.scale ?? 1, 0.5, 2),
+      opacity: num(c.opacity ?? prev?.opacity ?? 1, 0.4, 1),
       color: color(c.color ?? prev?.color ?? '#365e66'),
       label: string(c.label ?? prev?.label ?? '', 36, true),
     }

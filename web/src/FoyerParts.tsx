@@ -134,7 +134,7 @@ export function InvitationActions({
     ? room.hostInvite
       ? cohostUrl(room.roomId, room.hostInvite)
       : ''
-    : inviteUrl(room.roomId);
+    : inviteUrl(room.guestInvite ?? room.roomId);
   if (!url) return <p>מטפלת נוספת כבר הצטרפה למפגש.</p>;
   async function copy() {
     try {
@@ -250,6 +250,11 @@ export function Admission({ room: r, session: s }: { room: Snapshot; session: Se
     </section>
   );
 }
+export function Address({value='neutral'}:{value?:string}){
+  return <label>לשון פנייה<select name="address" defaultValue={value}>
+    <option value="neutral">ניטרלית</option><option value="feminine">נקבה</option><option value="masculine">זכר</option>
+  </select></label>
+}
 export function Profile({
   initial,
   set,
@@ -269,6 +274,13 @@ export function Profile({
         onSubmit={async (e) => {
           e.preventDefault();
           if (!draft.trim()) return;
+          if (s.staff && !s.state) {
+            const address = new FormData(e.currentTarget).get('address');
+            if (!(await s.command({ op: 'ops', action: 'profile', name: draft.trim(), address }))) {
+              problem('לא הצלחנו לעדכן את החשבון.');
+              return;
+            }
+          }
           if (s.state?.isHost && !(await s.command(direct('alias', { value: draft.trim() })))) {
             problem('לא הצלחנו לעדכן את הכינוי בחדר.');
             return;
@@ -294,6 +306,7 @@ export function Profile({
             onChange={(e) => update(e.target.value)}
           />
         </label>
+        {s.staff && !s.state && <Address value={s.staff.address} />}
         <p>בחירת מצלמה ומיקרופון זמינה בשלב ההכנה למפגש, לפני הפעלת השיחה.</p>
         {error && <p role="alert">{error}</p>}
         <button className="foyer-primary" disabled={!draft.trim() || s.busy}>
@@ -320,6 +333,9 @@ export type Settings = {
   hosts: number;
   startsAt: string;
   duration: number;
+  speech: 'free' | 'turn' | 'actors' | 'staff';
+  hideNames: boolean;
+  reactions: boolean;
   permissions: Permissions;
 };
 export function defaults(room?: Snapshot | null): Settings {
@@ -331,6 +347,9 @@ export function defaults(room?: Snapshot | null): Settings {
     hosts: d?.hosts ?? 2,
     startsAt: d?.startsAt?.slice(0, 16) ?? '',
     duration: d?.duration ?? 0,
+    speech: room?.tools?.speech === 'selected' ? 'free' : room?.tools?.speech ?? 'free',
+    hideNames: room?.tools?.hideNames ?? false,
+    reactions: room?.tools?.feedback?.enabled ?? false,
     permissions: d
       ? { ...d.permissions }
       : {

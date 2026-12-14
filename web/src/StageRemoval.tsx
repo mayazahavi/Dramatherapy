@@ -112,15 +112,15 @@ export function useStageRemoval(room?: Snapshot, send?: ReturnType<typeof useRoo
           items.push({ id, label: 'קו', remove: () => void send({ op:'workshop', action:'removeStroke', id }) })
       }
     }
-    if (allowed('draw') && allowed('background')) {
-      for (const { id, tool, author } of d.drawings.find(q => !q.target)?.strokes ?? []) {
-        if (id && tool !== 'eraser' && (isHost || author === selfId))
+    if (allowed('draw')) {
+      for (const { id, tool, author, independent } of d.drawings.find(q => !q.target)?.strokes ?? []) {
+        if (id && tool !== 'eraser' && (independent || allowed('background')) && (isHost || author === selfId))
           items.push({ id, label: labels[tool], remove: () => void send(direct('removeMark', { id })) })
       }
     }
-    for (const { id, target, kind, owner } of d.props) {
-      if (!target && allowed('props') && (isHost || owner === selfId))
-        items.push({ id, label: catalog[kind as Kind], remove: () => void send(direct('removeProp', { id })) })
+    for (const { id, target, kind, owner, rev, locked } of d.props) {
+      if (!target && allowed('props') && (isHost || (!locked && owner === selfId)))
+        items.push({ id, label: catalog[kind as Kind], remove: () => void send(direct('removeProp', { id, rev })) })
     }
     if (isHost && d.chair.visible)
       items.push({ id: 'chair', label: 'כיסא', remove: () => void send(direct('chair', { visible:false, name:'' })) })

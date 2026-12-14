@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import net from "node:net";
+import { configureLoopback } from "./loopback.mjs";
 import path from "node:path";
 import { root, local, privateValue } from "./local.mjs";
 import { sharedSettings } from "./supabase.mjs";
@@ -176,30 +177,7 @@ try {
     env.LIVEKIT_API_KEY = privateValue("media-key", 18);
     env.LIVEKIT_API_SECRET = privateValue("media-secret", 36);
     const conf = local + "livekit.yaml";
-    writeFileSync(
-      conf,
-      [
-        "port: 7880",
-        "bind_addresses: [127.0.0.1]",
-        "room:",
-        "  auto_create: false",
-        "rtc:",
-        "  node_ip: 127.0.0.1",
-        "  use_external_ip: false",
-        "  use_ice_lite: true",
-        "  enable_loopback_candidate: true",
-        "  tcp_port: 0",
-        "  udp_port: 7882",
-        "  ips:",
-        "    includes: [127.0.0.1/32]",
-        "logging:",
-        "  level: error",
-        "keys:",
-        "  " + env.LIVEKIT_API_KEY + ": " + env.LIVEKIT_API_SECRET,
-        "",
-      ].join("\n"),
-      { mode: 0o600 },
-    );
+    configureLoopback(conf, env, 7880);
     start(lk, ["--config", conf]);
     await waitFor(7880);
     env.STAGE_LOOPBACK_MEDIA = "yes";

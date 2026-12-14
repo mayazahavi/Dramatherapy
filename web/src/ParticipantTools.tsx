@@ -32,13 +32,14 @@ function AskDevice({ r, send, toggleCamera, toggleMicrophone, camera, microphone
   const [answered, setAnswered] = useState<number | null>(null);
   if (!request || answered === request.at) return null;
   const isCamera = request.device === 'camera';
+  const blocked = !isCamera && request.on && r.tools?.canSpeak === false;
   const same = (isCamera ? camera : microphone) === request.on;
   const device = isCamera ? 'המצלמה' : 'המיקרופון';
   const verb = request.on ? 'להפעיל' : 'לכבות';
   function respond(accept: boolean) {
     if (!request) return;
     setAnswered(request.at);
-    if (accept && connected && !same) {
+    if (accept && !blocked && connected && !same) {
       if (isCamera) toggleCamera();
       else toggleMicrophone();
     }
@@ -49,14 +50,15 @@ function AskDevice({ r, send, toggleCamera, toggleMicrophone, camera, microphone
       <strong>
         המטפלת מבקשת {verb} את {device}
       </strong>
-      {same ? <p>ההגדרה כבר מתאימה לבקשה.</p> : <p>הבחירה שלך. אפשר גם לסרב.</p>}
+      {blocked ? <p>מצב הדיבור השתנה. כרגע אפשר רק להקשיב.</p> :
+        same ? <p>ההגדרה כבר מתאימה לבקשה.</p> : <p>הבחירה שלך. אפשר גם לסרב.</p>}
       <div className="dt-row">
-        {!same && (
+        {!blocked && !same && (
           <button className="primary" disabled={!connected} onClick={() => respond(true)}>
             {verb} את {device}
           </button>
         )}
-        <button onClick={() => respond(false)}>{same ? 'סגירה' : 'לא עכשיו'}</button>
+        <button onClick={() => respond(false)}>{same || blocked ? 'סגירה' : 'לא עכשיו'}</button>
       </div>
     </section>
   );
@@ -66,21 +68,22 @@ function ChooseAssistants({ r, send }: Pick<Props, 'r' | 'send'>) {
   const d = r.director;
   const [target, setTarget] = useState('');
   const [role, setRole] = useState('');
-  const pending = d.roleInvites ?? [];
+  const pending = d.roleInvites.filter(q => !q.byHost);
   const choices = r.people.filter(
     (p) =>
       p.online &&
       !p.isHost &&
       p.id !== r.selfId &&
       p.id !== d.double?.id &&
-      !pending.some((q) => q.id === p.id),
+      !d.roleInvites.some((q) => q.id === p.id),
   );
   const chosen = choices.find((p) => p.id === target);
   const locked = d.activityPaused || !!d.swapBusy || !!d.swap;
   return (
     <section className="dt-block" aria-label="בימוי הסצנה">
       <strong>בחירת שותפים לסיפור</strong>
-      <p>אפשר להציע תפקיד חדש או שינוי תפקיד. צריך הסכמה של השותף ואישור מהמטפלת.</p>
+      <p>{d.preapproveRoles ? 'אפשר להציע תפקיד. השותף יבחר אם להצטרף.' :
+        'אפשר להציע תפקיד חדש או שינוי תפקיד. צריך הסכמה של השותף ואישור מהמטפלת.'}</p>
       {!locked && choices.length > 0 && (
         <form
           className="dt-stack"
@@ -136,7 +139,7 @@ function ChooseAssistants({ r, send }: Pick<Props, 'r' | 'send'>) {
       {!locked && d.cast.length > 1 && (
         <>
           {can(d, r.selfId, 'move') && d.movement !== 'locked' && (
-            <small>אפשר לגרור את השותפים על הבמה.</small>
+            <small>אפשר לגרור דמויות של שותפים שאישרו זאת.</small>
           )}
           {(can(d, r.selfId, 'draw') || can(d, r.selfId, 'props')) && (
             <small>אפשר לעצב דמות של שותף רק אחרי שייתן אישור.</small>
@@ -157,7 +160,7 @@ export function RoleTools(props: Props) {
   const name = (who: string) => getName(r, who);
   const act = (action: string, args: Record<string, unknown> = {}) => void send(direct(action, args));
   const prompting = swap && (swap.from === id || swap.to === id);
-  const involved = double && (double.id === id || double.target === id || d.lead === id);
+  const involved = double && (double.id === id || double.target === id);
   const activeDouble = !!double?.accepted && double.approved;
   const others = d.cast.filter((a) => a.id !== id && r.people.some((p) => p.id === a.id && p.online));
   const target = others.find((a) => a.id === partner)?.id || others[0]?.id;
@@ -184,9 +187,9 @@ export function RoleTools(props: Props) {
           <strong>
             החלפת תפקידים עם <bdi>{name(swap.to === id ? swap.from : swap.to)}</bdi>
           </strong>
-          {swap.to === id && !swap.accepted && !d.activityPaused ? (
+          {swap.pendingIds.includes(id) && !d.activityPaused ? (
             <>
-              <p>רוצה לקבל את התפקיד ״{d.cast.find((a) => a.id === swap.from)?.role}״?</p>
+              <p>רוצה לקבל את התפקיד ״{d.cast.find((a) => a.id === (id === swap.from ? swap.to : swap.from))?.role}״?</p>
               <button
                 className="primary"
                 disabled={!swap.ref}
@@ -199,7 +202,7 @@ export function RoleTools(props: Props) {
             <p>{swap.approved ? 'ממתינים להסכמה של הצד השני.' : 'ממתינים לאישור המטפלת.'}</p>
           )}
           <button disabled={!swap.ref} onClick={() => act('cancelSwap', { ref: swap.ref })}>
-            {swap.to === id && !swap.accepted ? 'לא להחליף' : 'ביטול הבקשה'}
+            {swap.pendingIds.includes(id) ? 'לא להחליף' : 'ביטול הבקשה'}
           </button>
         </section>
       )}
@@ -212,19 +215,19 @@ export function RoleTools(props: Props) {
           {!activeDouble &&
             (!double.approved ? (
               <p>ממתינים לאישור המטפלת.</p>
-            ) : d.lead === id && !d.activityPaused ? (
+            ) : double.pendingIds.includes(id) && !d.activityPaused ? (
               <button
                 className="primary"
                 disabled={!double.ref}
                 onClick={() => act('acceptDouble', { ref: double.ref })}
               >
-                כן, אפשר להצטרף
+                {double.id === id ? 'כן, להצטרף ככפיל' : 'כן, אפשר להצטרף'}
               </button>
             ) : (
-              <p>ממתינים להסכמה של מספר הסיפור.</p>
+              <p>ממתינים להסכמה של הצד השני.</p>
             ))}
           <button disabled={!double.ref} onClick={() => act('stopDouble', { ref: double.ref })}>
-            {activeDouble ? 'סיום הכפיל' : d.lead === id ? 'לא לצרף' : 'ביטול הבקשה'}
+            {activeDouble ? 'סיום הכפיל' : double.pendingIds.includes(id) ? (double.target === id ? 'לא לצרף' : 'לא להצטרף') : 'ביטול הבקשה'}
           </button>
         </section>
       )}
@@ -242,6 +245,14 @@ export function RoleTools(props: Props) {
             </details>
           </div>
           {onBreak && <p role="status">המשחק נעצר. אפשר לסמן כשמתאים לך לחזור.</p>}
+          {!lead && d.leadMayMove && allowed('role') && (
+            <label className="dt-row">
+              <input type="checkbox" checked={d.moveConsent.includes(id)}
+                disabled={!d.moveConsent.includes(id) && !play}
+                onChange={e => act('moveConsent', {lead:d.lead, value:e.target.checked})} />
+              <span>לאפשר ל<bdi>{name(d.lead)}</bdi> להזיז את הדמות שלי בסצנה</span>
+            </label>
+          )}
           {!lead && d.leadDirecting && allowed('role') && (
             <label className="dt-row">
               <input
@@ -260,7 +271,7 @@ export function RoleTools(props: Props) {
       {offer && !offer.accepted && (
         <section className="dt-block" key={offer.ref} aria-live="polite">
           <strong>
-            הצעת תפקיד מאת <bdi>{name(d.lead)}</bdi>
+            הצעת תפקיד מאת <bdi>{offer.byHost ? 'המטפלת' : name(d.lead)}</bdi>
           </strong>
           <p>
             {mine ? 'לשנות את התפקיד שלי ל' : 'להצטרף לסצנה בתפקיד '}

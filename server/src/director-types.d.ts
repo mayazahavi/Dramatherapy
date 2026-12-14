@@ -15,6 +15,8 @@ export type Movement = 'guided' | 'free' | 'locked'
 export type Warmup = 'ball' | 'object' | 'theatre' | 'motion'
 export type Role = { id: string; role: string; slot?: number }
 export type DrawStroke = {
+  followsRole?: true
+  independent?: true
   id?: string
   author?: string
   pivot?: [number, number]
@@ -28,6 +30,10 @@ export type DrawStroke = {
 }
 export type Drawing = { target: string; strokes: DrawStroke[] }
 export type Prop = {
+  rev: number
+  scope: 'personal' | 'role' | 'scene'
+  opacity: number
+  locked: boolean
   target: string
   id: string
   kind: string
@@ -56,6 +62,7 @@ export type Director = {
   centerId: string
   movement: Movement
   question: string
+  questionHidden: boolean
   hands: string[]
   handEnabled: boolean
   skipId: string
@@ -70,14 +77,23 @@ export type Director = {
   passTargets: string[]
   turn: string
   warmup: Warmup
+  improvPartner: string
+  improvInvite: { id: string; ref: string } | null
   instruction: string
-  pass: 'guided' | 'free'
+  pass: 'guided' | 'free' | 'clockwise'
+  turnSeq: number
+  catchEnabled: boolean
+  catchUntil: number
+  includeHosts: boolean
   warmupPaused: boolean
   poses: Record<string, string>
   motionFaces: Record<string, string>
   lead: string
   leadDirecting: boolean
-  roleInvites: (Role & { ref: string; approved: boolean; accepted: boolean })[]
+  preapproveRoles: boolean
+  moveConsent: string[]
+  leadMayMove?: boolean
+  roleInvites: (Role & { byHost?: boolean; ref: string; approved: boolean; accepted: boolean })[]
   sceneReady: boolean
   pausedBy: string[]
   artConsent: string[]
@@ -87,8 +103,9 @@ export type Director = {
   // View-only availability flags. Pending request identities are private.
   swapBusy?: boolean
   doubleBusy?: boolean
-  swap: { ref: string; from: string; to: string; approved: boolean; accepted: boolean } | null
+  swap: { pendingIds: string[]; ref: string; from: string; to: string; approved: boolean; accepted: boolean } | null
   double: {
+    pendingIds: string[]
     ref: string
     id: string
     target: string
@@ -96,9 +113,14 @@ export type Director = {
     accepted: boolean
     body: boolean
   } | null
-  chair: { visible: boolean; name: string; x: number; y: number; actor: string }
+  chair: { figure?: boolean; visible: boolean; name: string; x: number; y: number; actor: string }
   chairRequest: { id: string; ref: string; kind: 'swap' | 'name' | 'return'; name: string } | null
   drawings: Drawing[]
+  artOffers: { id: string; author: string; strokes: DrawStroke[]; mayPublish: boolean }[]
+  backdropRev: number
+  backdropLocked: boolean
+  creationPaused: boolean
+  guestUploads: boolean
   props: Prop[]
   positions: Record<string, [number, number]>
   avStops: { camera: number; mic: number }
