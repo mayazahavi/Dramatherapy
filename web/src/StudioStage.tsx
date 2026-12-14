@@ -735,7 +735,7 @@ export function Stage(props: StageProps) {
   const itemAction = canCatch ? () => void send!(direct('catch'))
     : canStyle ? () => { close(); openTool('object'); }
     : d?.warmup === 'ball' && actionable && passTo ? () => void send!(direct('turn', {id:passTo})) : undefined;
-  const trial = import.meta.env.DEV && actionable && !open && !tool && !focusedItem && d && (room!.seeded || allowAdultTrial);
+  const trial = import.meta.env.DEV && actionable && !open && !tool && !focusedItem && handoff && d && d.turn === room!.selfId && (room!.seeded || allowAdultTrial);
   const targets = trial ? slots.filter(s => handoff
     ? (room!.isHost || child?.pass) && d.passTargets.includes(s.id)
     : room!.isHost && ['checkin','sharing'].includes(d.phase) && s.id !== d.turn && !online.some(p => p.id === s.id && p.isHost)
