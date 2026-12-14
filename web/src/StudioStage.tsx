@@ -735,7 +735,7 @@ export function Stage(props: StageProps) {
   const itemAction = canCatch ? () => void send!(direct('catch'))
     : canStyle ? () => { close(); openTool('object'); }
     : d?.warmup === 'ball' && actionable && passTo ? () => void send!(direct('turn', {id:passTo})) : undefined;
-  const trial = import.meta.env.DEV && actionable && !open && !tool && !focusedItem && d && (room!.seeded || allowAdultTrial);
+  const trial = actionable && !open && !tool && !focusedItem && handoff && d && d.turn === room!.selfId && (room!.isHost || child?.pass || canCatch) && (room!.seeded || allowAdultTrial);
   const targets = trial ? slots.filter(s => handoff
     ? (room!.isHost || child?.pass) && d.passTargets.includes(s.id)
     : room!.isHost && ['checkin','sharing'].includes(d.phase) && s.id !== d.turn && !online.some(p => p.id === s.id && p.isHost)
@@ -774,7 +774,7 @@ export function Stage(props: StageProps) {
       {removal.controls}
       {trial && d && (canCatch || targets.length > 0) &&
         <HeadControl key={JSON.stringify([room!.roomId,room!.selfId,d.phase,d.turnSeq,canCatch,W,H,targets])}
-          local={() => theater.current?.querySelector<HTMLVideoElement>('.studio-person[data-local] .face video, .studio-person .face video.demo-camera') ?? null}
+          local={() => theater.current?.querySelector<HTMLVideoElement>('.studio-person[data-local] .face video') ?? null}
           targets={targets} catching={canCatch}
           commit={id => void send!(canCatch ? direct('catch') : direct('turn',{id}))} />}
       {focusedItem && room && send && <PropTools item={focusedItem} room={room} send={send} done={close}/>}

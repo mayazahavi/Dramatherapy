@@ -41,7 +41,7 @@ const symbols: Partial<Record<Section, ReactNode>> = {
   drawing: <Icon name="pencil" />,
   cohost: <Icon name="people" />,
 };
-const phases: Section[] = ['open', 'checkin', 'warmup', 'stage', 'sharing'];
+const phases: Section[] = ['open', 'checkin', 'stage'];
 const short: Partial<Record<Section, string>> = {
   open: 'מעגל',
   checkin: 'דופק',
