@@ -14,7 +14,7 @@ export function RoomChest({ r, send, go }: Panels) {
     warm = d.phase === 'warmup',
     sharing = d.phase === 'sharing';
   const stick = sharing && r.tools?.talkingStick;
-  const [open, show] = useState(warm);
+  const [open, show] = useState(warm && d.warmup === 'choose');
   const [options, configure] = useState(false);
   useEffect(() => {
     if (warm && d.warmup === 'choose') {
@@ -32,7 +32,7 @@ export function RoomChest({ r, send, go }: Panels) {
       show(false);
     },
   );
-  if ((!warm && !stage && !sharing) || r.workshop?.enabled) return null;
+  if (r.workshop?.enabled) return null;
   const eligible = (kind: Item) => active(r).filter((p) => kind === 'stick' || can(d, p.id, 'warmup'));
   const start = (kind: Item, id?: string) => {
     const people = eligible(kind);
@@ -91,7 +91,7 @@ export function RoomChest({ r, send, go }: Panels) {
       </button>
       {open && (
         <div className={'chest-items' + (stage ? ' prop-shelf' : '')}>
-          {stage ? (
+          {stage && (
             <>
               {(Object.keys(catalog) as Kind[]).map((k) => (
                 <button key={k} {...drop.bind(k, () => {})} aria-pressed={drop.placing === k}>
@@ -110,9 +110,8 @@ export function RoomChest({ r, send, go }: Panels) {
               </button>
               <button onClick={() => go('props')}>עיצוב אביזר</button>
             </>
-          ) : (
-            (Object.keys(objects) as Item[])
-              .filter((k) => warm || k === 'stick')
+          )}
+          {(Object.keys(objects) as Item[])
               .map((k) => (
                 <button
                   key={k}
@@ -167,9 +166,8 @@ export function RoomChest({ r, send, go }: Panels) {
                   />
                   {k === 'ball' ? 'כדור' : k === 'object' ? 'חפץ דמיוני' : 'מקל דיבור'}
                 </button>
-              ))
-          )}
-          {warm && (
+              ))}
+          {!stage && (
             <details>
               <summary>עוד</summary>
               {(['theatre', 'motion'] as const).map((value) => (
@@ -189,7 +187,7 @@ export function RoomChest({ r, send, go }: Panels) {
         </div>
       )}
       {stick && <button onClick={() => send({ op: 'session', action: 'releaseStick' })}>החזרת המקל</button>}
-      {playing && open && <button onClick={() => send(direct('putAway'))}>החזרה לארגז</button>}
+      {playing && open && <button onClick={() => { configure(false); void send(direct('putAway')); }}>החזרה לארגז</button>}
       {playing && !open && (
         <button
           aria-expanded={options}
