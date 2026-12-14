@@ -6,6 +6,7 @@ import { palette } from './Workshop';
 import { usePencil } from './InkTools';
 import { ChildNotice, FeedbackBar, NetworkStatus } from './SessionPanel';
 import { Stage } from './StudioStage';
+import { RoomChestView } from './RoomChest';
 import { DemoFace, useDemoCamera } from './DemoCamera';
 import { getName, labels, Modal, type Base, type Session } from './RoomKit';
 import { Devices } from './MeetingMenu';
@@ -539,6 +540,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   ) : media.room ? <VideoFace room={media.room} identity={who} /> : null
                 }
               />
+              {!r.workshop?.enabled && <RoomChestView />}
               {media.room && <RoomAudio room={media.room} playback={media.playback} />}
             </section>
             {current && (
