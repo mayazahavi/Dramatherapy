@@ -8,6 +8,35 @@ import './roomChest.css';
 
 const objects = { ball: 'משחק כדור', object: 'העברת חפץ דמיוני', stick: 'מקל דיבור' };
 type Item = keyof typeof objects;
+
+function ChestArt({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 180 124" aria-hidden="true" className="chest-art">
+      <ellipse cx="90" cy="112" rx="81" ry="9" fill="#493322" opacity=".19" />
+      {open ? (
+        <>
+          <path d="M18 64 29 12 Q90 2 151 12 L162 64Z" fill="#a97447" stroke="#66452f" strokeWidth="2" />
+          <path d="M27 57 36 19 Q90 12 144 19 L153 57Z" fill="#e5b987" stroke="#95663e" />
+          <path d="M12 70 27 49H153L168 70Z" fill="#68452e" stroke="#66452f" strokeWidth="2" />
+        </>
+      ) : (
+        <path d="M12 70V49Q12 29 36 27H144Q168 29 168 49V70Z" fill="#e2ad74" stroke="#66452f" strokeWidth="2" />
+      )}
+      <path d="M12 70H168L159 108H21Z" fill="#b77e49" stroke="#66452f" strokeWidth="2" />
+      <path d="M15 82H165M18 96H162" stroke="#8b5c38" />
+      <path d="M31 71L34 107M149 71L146 107" stroke="#e0ad76" strokeWidth="8" />
+      <rect x="79" y="74" width="22" height="15" rx="3" fill="#f4ce79" stroke="#8b5c38" />
+    </svg>
+  );
+}
+
+export function RoomChestView() {
+  return (
+    <div className="room-chest physical-chest chest-view" role="img" aria-label="ארגז אביזרים">
+      <div className="chest-lid"><ChestArt open={false} /></div>
+    </div>
+  );
+}
 export function RoomChest({ r, send, go }: Panels) {
   const d = r.director;
   const stage = d.phase === 'stage',
@@ -32,7 +61,7 @@ export function RoomChest({ r, send, go }: Panels) {
       show(false);
     },
   );
-  if ((!warm && !stage && !sharing) || r.workshop?.enabled) return null;
+  if (r.workshop?.enabled) return null;
   const eligible = (kind: Item) => active(r).filter((p) => kind === 'stick' || can(d, p.id, 'warmup'));
   const start = (kind: Item, id?: string) => {
     const people = eligible(kind);
@@ -54,7 +83,7 @@ export function RoomChest({ r, send, go }: Panels) {
   const playing = warm && d.warmup !== 'choose';
   return (
     <div
-      className="room-chest"
+      className={"room-chest physical-chest" + (open ? " chest-open" : "")}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           show(false);
@@ -74,24 +103,11 @@ export function RoomChest({ r, send, go }: Panels) {
           drop.cancel();
         }}
       >
-        <svg
-          viewBox="0 0 64 50"
-          aria-hidden="true"
-          fill="#c87743"
-          stroke="#613a30"
-          strokeWidth="2.6"
-          strokeLinejoin="round"
-        >
-          <path d="M6 20H58V41Q58 45 54 45H10Q6 45 6 41Z" />
-          <path d="M4 20V14Q4 4 16 4H48Q60 4 60 14V20Z" fill="#eda967" />
-          <path d="M13 5V44M51 5V44M6 24H58" stroke="#82452b" strokeWidth="4" />
-          <rect x="25" y="16" width="14" height="14" rx="3" fill="#ffda78" />
-          <path d="M32 21V26" />
-        </svg>
+        <ChestArt open={open} />
       </button>
       {open && (
         <div className={'chest-items' + (stage ? ' prop-shelf' : '')}>
-          {stage ? (
+          {stage && (
             <>
               {(Object.keys(catalog) as Kind[]).map((k) => (
                 <button key={k} {...drop.bind(k, () => {})} aria-pressed={drop.placing === k}>
@@ -110,9 +126,9 @@ export function RoomChest({ r, send, go }: Panels) {
               </button>
               <button onClick={() => go('props')}>עיצוב אביזר</button>
             </>
-          ) : (
-            (Object.keys(objects) as Item[])
-              .filter((k) => warm || k === 'stick')
+          )}
+          <div className="chest-activity-items">
+            {(Object.keys(objects) as Item[])
               .map((k) => (
                 <button
                   key={k}
@@ -167,8 +183,8 @@ export function RoomChest({ r, send, go }: Panels) {
                   />
                   {k === 'ball' ? 'כדור' : k === 'object' ? 'חפץ דמיוני' : 'מקל דיבור'}
                 </button>
-              ))
-          )}
+              ))}
+          </div>
           {warm && (
             <details>
               <summary>עוד</summary>
