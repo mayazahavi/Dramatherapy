@@ -6,7 +6,7 @@ import { FeedbackBar } from './SessionPanel';
 import { Stage } from './StudioStage';
 import { Glyph } from './Glyph';
 import { MeetingClock } from './MeetingClock';
-import { RoomChest } from './RoomChest';
+import { RoomChest, RoomChestView } from './RoomChest';
 import { Detail, Menu } from './MeetingMenu';
 import { Modal, active, labels, type Section, type Session, Pick } from './RoomKit';
 
@@ -294,8 +294,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
               }
             />
             {!frozen && media.room && <RoomAudio room={media.room} playback={media.playback} />}
-            {host && !drawing && !frozen && section === 'menu' &&
-              <RoomChest key={d.phase} {...props} />}
+            {host && !drawing && !frozen ? <RoomChest key={d.phase} {...props} /> : <RoomChestView />}
             {hidden && (
               <button className="dt-reveal" onClick={() => go('menu')}>
                 <Icon name="panel" />
