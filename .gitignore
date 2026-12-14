@@ -19,3 +19,4 @@ deliverables/
 supabase.json
 livekit-cloud.json
 livekit.yaml
+/web/public/gesture-trial/

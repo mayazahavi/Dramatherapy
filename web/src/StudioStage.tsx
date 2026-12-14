@@ -801,7 +801,7 @@ export function Stage(props: StageProps) {
             !p.isHost && (d.phase === 'checkin' || d.phase === 'sharing' ||
               d.phase === 'warmup' && can(d, p.id, 'warmup')));
           const choose = takeTurn ? () => void send!(direct('turn', {id:p.id}))
-            : multi || !room?.isHost || d?.cast.length ? quick : undefined;
+            : quick;
           return (
             <Avatar
               quick={quick}

@@ -95,7 +95,7 @@ doc="""<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8">
 *{box-sizing:border-box}body{margin:0;background:#f9f6fc;color:#311e41;font:17px/1.5 Arial,sans-serif}
 main{max-width:1480px;margin:auto;padding:24px 4vw 80px}header{display:flex;align-items:baseline;gap:20px;justify-content:space-between;border-bottom:1px solid #d9cce2}header b{color:#763d8b}h1{font-size:clamp(25px,4vw,44px);margin:12px 0}h2{margin:30px 0 14px}a{color:#682c85}nav{display:flex;gap:24px;flex-wrap:wrap}
 section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(335px,100%),1fr))}button{font:inherit;cursor:pointer;border:1px solid #d6c1de;color:inherit;background:white;padding:7px 16px;border-radius:13px}button:hover,button:focus-visible{border-color:#7a469c;box-shadow:0 6px 18px #48215c25}
-.frame{text-align:right;overflow:hidden;padding:0}img{display:block;width:100%}.frame span{display:block;padding:10px 14px;font-weight:bold}.frame img{aspect-ratio:16/9;object-fit:cover;object-position:top}dialog{background:#291737;border:0;padding:12px;border-radius:18px;color:white;width:fit-content;max-width:99vw;max-height:99dvh}dialog::backdrop{background:#1a0a29da}dialog img{width:auto;max-width:94vw;max-height:80dvh;object-fit:contain;margin:auto;border-radius:10px}dialog button{color:white;background:#503166;border-color:#9675a6}footer{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:9px 0 0}footer strong{margin-inline-end:auto}footer button{padding:6px 12px}
+.frame{text-align:right;overflow:hidden;padding:0}img{display:block;width:100%}.frame span{display:block;padding:10px 14px;font-weight:bold}.frame img{aspect-ratio:16/9;object-fit:contain;object-position:top}dialog{background:#291737;border:0;padding:12px;border-radius:18px;color:white;width:fit-content;max-width:99vw;max-height:99dvh}dialog::backdrop{background:#1a0a29da}dialog img{width:auto;max-width:94vw;max-height:80dvh;object-fit:contain;margin:auto;border-radius:10px}dialog button{color:white;background:#503166;border-color:#9675a6}footer{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:9px 0 0}footer strong{margin-inline-end:auto}footer button{padding:6px 12px}
 </style><main><header><h1>ממשק המטפלת</h1></header>
 """
 if review:
@@ -130,8 +130,8 @@ const d=document.querySelector('dialog'),all=[...document.querySelectorAll('.fra
 function show(n){i=(n+all.length)%all.length;d.querySelector('img').src=all[i].querySelector('img').src;document.getElementById('label').textContent=all[i].textContent;if(!d.open)d.showModal()}
 all.forEach((b,n)=>b.onclick=()=>show(n));document.getElementById('next').onclick=()=>show(i+1);document.getElementById('previous').onclick=()=>show(i-1);document.getElementById('close').onclick=()=>d.close();d.onkeydown=e=>{if(e.key==='ArrowLeft')show(i+1);if(e.key==='ArrowRight')show(i-1)}
 </script></html>'''
-assert doc.count('data:image/webp;base64,')==(18 if review else 30 if child else 35) and '#join=' not in doc and 'joinHost=' not in doc
+assert doc.count('data:image/webp;base64,')==(23 if review else 30 if child else 35) and '#join=' not in doc and 'joinHost=' not in doc
 target=root/'docs'/('review-gallery.html' if review else 'child-gallery.html' if child else 'therapist-gallery.html')
 target.write_text(doc, encoding='utf-8')
 assert target.read_text(encoding='utf-8')==doc
-print('Verified 18 review screens.' if review else 'Verified 30 child states.' if child else 'Verified 7 setup screens and 28 meeting states.')
+print('Verified 23 review screens.' if review else 'Verified 30 child states.' if child else 'Verified 7 setup screens and 28 meeting states.')

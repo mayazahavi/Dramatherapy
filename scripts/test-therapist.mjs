@@ -22,6 +22,7 @@ const backend = spawn(process.execPath, ['server/dist/main.js'], {
     STAGE_PORT: String(port),
     STAGE_STAFF_KEY: keys[0],
     STAGE_STAFF_KEY_2: keys[1],
+    STAGE_TRIAL_LLAMA: process.env.STAGE_TEST_LLAMA === 'yes' ? 'yes' : 'no',
   },
   stdio: ['ignore', 'pipe', 'inherit'],
 });

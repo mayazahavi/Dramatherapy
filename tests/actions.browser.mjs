@@ -31,9 +31,11 @@ try {
   await click(h, 'פתיחת הדגמה');
   const character = h.locator('.actor').filter({ hasText: 'גל' }).first();
   await character.locator('.face').click();
+  await click(h.locator('.stage-direct'), 'כל הפעולות');
   await btn(side, 'בחירה לתפקיד').waitFor();
   await click(side, 'חזרה לתפריט');
   await character.press('Enter');
+  await click(h.locator('.stage-direct'), 'כל הפעולות');
   await click(side, 'בחירה לתפקיד');
   assert.equal(
     await side.getByLabel('פרוטגוניסט · בעל הסיפור').locator('option:checked').textContent(),

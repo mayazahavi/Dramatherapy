@@ -229,7 +229,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
               else hide(true);
             }
           }}
-          className="dt-side"
+          className={section === 'menu' ? 'dt-side ribbon-shell' : 'dt-side'}
           aria-label={host ? 'כלי המטפלת' : 'כלי השתתפות'}
           hidden={hidden}
           ref={panel}
@@ -244,7 +244,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             <Icon name="close" />
           </button>
           {section === 'menu' ? (
-            <Menu {...props} end={end} canEnd={canEnd} />
+            <Menu {...props} />
           ) : (
             <div className="dt-stack dt-detail" key={section + chosen}>
               <button className="dt-back" onClick={() => go('menu')}>

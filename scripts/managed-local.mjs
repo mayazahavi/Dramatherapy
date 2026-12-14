@@ -147,6 +147,7 @@ export async function localTrial({ media = false } = {}) {
       }
     }
     env.STAGE_TRIAL_SUMMARY = process.env.STAGE_TRIAL_SUMMARY === 'yes' ? 'yes' : 'no'
+    env.STAGE_TRIAL_LLAMA = process.env.STAGE_TRIAL_LLAMA === 'yes' ? 'yes' : 'no'
     children.push(
       spawn(process.execPath, ['server/dist/main.js'], {
         cwd: root,

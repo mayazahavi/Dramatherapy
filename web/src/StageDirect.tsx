@@ -227,6 +227,20 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
       {multi && <small>לחיצה על פנים במעגל או על הבמה מוסיפה או מסירה מהבחירה.</small>}
       {!multi && (
         <>
+          {r.isHost && !person.isHost && !stage && !d.stageOpen && (
+            <button onClick={() => act('center', { id: d.centerId === id ? '' : id })}>
+              {d.centerId === id ? 'החזרה למקום' : 'העברה למרכז'}
+            </button>
+          )}
+          {r.isHost && !person.isHost && d.stageOpen && !d.cast.length && !r.workshop?.enabled && (
+            <button
+              onClick={async () => {
+                if (await send({ op: stage ? 'seat' : 'stage', id })) close();
+              }}
+            >
+              {stage ? 'חזרה לקהל' : 'העלאה לבמה'}
+            </button>
+          )}
           {stage && r.exercise && ((a.size && self) || (r.isHost && simulated)) && (
             <BodySize person={person} send={send} />
           )}

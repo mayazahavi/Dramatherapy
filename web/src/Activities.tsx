@@ -109,6 +109,12 @@ export function Round({ r, send, sharing }: Base & { sharing: boolean }) {
     </>
   );
 }
+export function startWarmup({ r, send }: Base, value: Warmup) {
+  const people = active(r).filter(p => can(r.director, p.id, 'warmup'));
+  const first = value === 'ball' || value === 'object'
+    ? (people.find(p => !p.simulated) ?? people[0])?.id : undefined;
+  return send(direct('warmup', { value, first, object: value === 'object' ? 'כוכב' : '' }));
+}
 export function WarmupPanel({ r, send }: Base) {
   const d = r.director,
     people = active(r).filter((p) => can(d, p.id, 'warmup')),
@@ -137,9 +143,7 @@ export function WarmupPanel({ r, send }: Base) {
     if (!moving) setPick('');
   }, [moving, d.turn]);
   async function choose(value: Warmup) {
-    const first = value === 'ball' || value === 'object'
-      ? (people.find(p => !p.simulated) ?? people[0])?.id : undefined;
-    if (!(await send(direct('warmup', { value, first, object: value === 'object' ? 'כוכב' : '' })))) return;
+    if (!(await startWarmup({ r, send }, value))) return;
     write('');
     setPick('');
     setPose('handsUp');

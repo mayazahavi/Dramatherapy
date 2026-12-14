@@ -11,5 +11,5 @@ export default defineConfig({
     fs:{strict:true,allow:['.','../media','../node_modules'].map(local),
       deny:['**/.env*','**/*.pem','**/*.crt','**/*.key','**/.local/**','**/.git/**','**/database/**','**/server/**','**/media/server.*','**/*.map']}
   },
-  build:{sourcemap:false,chunkSizeWarningLimit:1000}
+  build:{copyPublicDir:false,sourcemap:false,chunkSizeWarningLimit:1000}
 });

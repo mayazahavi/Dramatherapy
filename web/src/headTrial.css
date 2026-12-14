@@ -1,0 +1,6 @@
+/* The demo camera picker occupies the same corner as the gesture button. */
+.dt-body:has(.dt-source) .shared-studio .head-trial {
+  top: 9rem;
+  max-height: calc(100% - 10rem);
+  overflow-y: auto;
+}

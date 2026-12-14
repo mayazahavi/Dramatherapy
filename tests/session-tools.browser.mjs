@@ -4,7 +4,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { joinChild } from './join-child.mjs'
 const port = process.env.STAGE_TEST_WEB || '4312'
-assert.match(port, /^(4310|4312)$/)
+assert.match(port, /^(4310|4312|4370)$/)
 const base = 'http://127.0.0.1:' + port
 const browser = await chromium.launch({
   ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}),
@@ -84,19 +84,23 @@ try {
   await guest.setViewportSize({ width: 390, height: 844 })
   assert.equal(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await click(consent, 'כן')
-  await button(side,'הכנת טיוטה').waitFor()
+  await button(side, 'הכנת טיוטה').waitFor()
   await menu('פעילויות חימום')
-  await click(side,'משחק כדור')
-  for (const name of ['אור','גל']) {
-    await click(side,'מסירת הכדור')
-    await side.getByText('עכשיו אצל '+name,{exact:true}).waitFor()
+  await click(side, 'משחק כדור')
+  for (const name of ['אור', 'גל']) {
+    await click(side, 'מסירת הכדור')
+    await side.getByText('עכשיו אצל ' + name, { exact: true }).waitFor()
   }
-  await click(side,'סיום החימום')
+  await click(side, 'סיום החימום')
   await menu('סיכום זמני')
   await click(side, 'הכנת טיוטה')
-  await side.getByText(/תבנית עובדתית ללא מודל/).waitFor()
-  await side.getByText(/מספר המסירות היה 2/).waitFor()
-  await capture(host, 'summary')
+  const expectModel = process.env.STAGE_TEST_LLAMA === 'yes'
+  const source = expectModel ? /ניסוח מוגבל בעזרת מודל מקומי/ : /תבנית עובדתית ללא מודל/
+  await side.getByText(source).waitFor({ timeout: 8000 })
+  await side.getByText(/מספר המסירות היה 2|נרשמו 2 מסירות/).waitFor()
+  assert.equal(await guest.getByText(source).count(), 0)
+  console.log('PASS draft source:', expectModel ? 'local model' : 'template')
+  await capture(host, expectModel ? 'summary-model' : 'summary')
   await click(side, 'עריכת הטיוטה')
   await side.locator('textarea').fill('טקסט זמני לבדיקה')
   await click(side, 'עדכון זמני')

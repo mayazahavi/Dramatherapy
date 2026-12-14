@@ -10,9 +10,8 @@ import {
   Invite,
   Roster,
   PermissionsPanel,
-  getName,
 } from './RoomKit';
-import { Round, WarmupPanel, Roles, Space, CastTool } from './Activities';
+import { startWarmup, Round, WarmupPanel, Roles, Space, CastTool } from './Activities';
 import { CreativePanel } from './CreativePanel';
 import { WorkshopPanel } from './Workshop';
 import { chooseDevices, readDeviceChoice } from './devices';
@@ -44,91 +43,101 @@ const symbols: Partial<Record<Section, ReactNode>> = {
 };
 const phases: Section[] = ['open', 'checkin', 'warmup', 'stage', 'sharing'];
 const tools: Section[] = ['roles', 'swap', 'double', 'chair', 'size', 'drawing', 'props', 'background'];
-export function Menu({ r, go, end, canEnd }: Panels & { end: () => void; canEnd: boolean }) {
+const short: Partial<Record<Section, string>> = {
+  open: 'מעגל',
+  checkin: 'דופק',
+  warmup: 'חימום',
+  stage: 'במה',
+  sharing: 'שיתוף',
+  roles: 'תפקידים',
+  swap: 'חילוף',
+  double: 'כפיל',
+  chair: 'כיסא',
+  size: 'גודל',
+  drawing: 'ציור',
+  props: 'אביזרים',
+  background: 'תפאורה',
+  people: 'קבוצה',
+  conversation: 'דיבור',
+  summary: 'סיכום',
+  space: 'מרחב',
+  permissions: 'הרשאות',
+  cohost: 'הנחיה',
+  settings: 'הגדרות',
+};
+export function Menu({ r, go, send }: Panels) {
   const d = r.director;
+  const settings: Section[] = [
+    'people',
+    'conversation',
+    'summary',
+    'space',
+    'permissions',
+    'cohost',
+    'settings',
+  ];
   function link(k: Section) {
+    const title = k === 'stage' ? 'מעבר לבמה' : labels[k];
+    if (k === 'summary' && !r.tools?.summaryAvailable) return null;
     return (
-      <button className="dt-mainlink" key={k} onClick={() => go(k)} aria-label={labels[k]}>
+      <button
+        key={k}
+        onClick={() => go(k)}
+        aria-label={title}
+        title={title}
+        aria-current={d.phase === k ? 'step' : undefined}
+        aria-pressed={
+          k === 'double'
+            ? !!d.double
+            : k === 'chair'
+              ? d.chair.visible
+              : k === 'roles'
+                ? !!d.cast.length
+                : undefined
+        }
+      >
         {symbols[k]}
-        {labels[k]}
-        {k === 'people' && <span>({r.people.filter((p) => p.online).length})</span>}
+        {short[k]}
         {k === 'people' && r.waiting.length > 0 && <b className="dt-count">{r.waiting.length}</b>}
-        <Glyph name="down" />
       </button>
     );
   }
   return (
-    <nav aria-label="ניהול המפגש" className="dt-menu">
-      <h2>
-        <Glyph name="calendar" />
-        {d.cast.length ? 'ניהול משחק התפקידים' : 'ניהול המפגש'}
-      </h2>
-      {link('people')}
-      {link('conversation')}
-      {d.cast.length > 0 && (
-        <button className="dt-current" onClick={() => go('roles')}>
-          {d.cast.map((a) => getName(r, a.id) + ' · ' + a.role).join(' / ')}
-          <Icon name="left" />
-        </button>
-      )}
-      <details open>
-        <summary>
-          <Glyph name="calendar" />
-          שלבי המפגש
-          <Glyph name="down" />
-        </summary>
-        {phases.map((k) => (
-          <button
-            className="dt-phase"
-            aria-current={d.phase === k ? 'step' : undefined}
-            key={k}
-            onClick={() => go(k)}
-          >
-            {symbols[k]}
-            {k === 'stage' ? 'מעבר לבמה' : labels[k]}
-            <i />
-          </button>
-        ))}
-        {canEnd && (
-          <button className="dt-phase" onClick={end}>
-            <Glyph name="flag" />
-            סיום מפגש
-            <i />
-          </button>
-        )}
-      </details>
-      <details open>
-        <summary>
-          <Glyph name="kit" />
-          ארגז כלים טיפולי
-          <Glyph name="down" />
-        </summary>
-        <div className="dt-toolbox">
-          {tools.map((k) => (
-            <button
-              key={k}
-              onClick={() => go(k)}
-              aria-pressed={
-                k === 'double'
-                  ? !!d.double
-                  : k === 'chair'
-                    ? d.chair.visible
-                    : k === 'roles'
-                      ? !!d.cast.length
-                      : undefined
-              }
-            >
-              {symbols[k]}
-              {labels[k]}
+    <nav aria-label="ניהול המפגש" className="dt-menu room-ribbon">
+      <div role="group" aria-label="שלבי המפגש">
+        {phases.map(link)}
+      </div>
+      <div role="group" aria-label="פעולות במרחב" className="instant-actions">
+        {d.stageOpen ? (
+          !d.cast.length &&
+          !r.workshop?.enabled && <button onClick={() => send(direct('circle'))}>חזרה למעגל</button>
+        ) : d.phase === 'warmup' ? (
+          <>
+            <button onClick={() => send(direct('warmupPaused', { value: !d.warmupPaused }))}>
+              {d.warmupPaused ? 'המשך חימום' : 'עצירת חימום'}
             </button>
-          ))}
-        </div>
-      </details>
-      {r.tools?.summaryAvailable && link('summary')}
-      {(['space', 'permissions', 'cohost', 'settings'] as Section[]).map(link)}
+            <button onClick={() => send(direct('circle'))}>חזרה למעגל</button>
+          </>
+        ) : d.phase === 'sharing' || d.phase === 'checkin' ? (
+          <button onClick={() => send(direct('circle'))}>חזרה למעגל</button>
+        ) : (
+          <>
+            <button onClick={() => startWarmup({ r, send }, 'ball')}>התחלת כדור</button>
+            <button onClick={() => startWarmup({ r, send }, 'object')}>העברת חפץ</button>
+            <button onClick={() => send(direct('stageOpen', { value: true }))}>עלייה לבמה</button>
+          </>
+        )}
+      </div>
+      <div role="group" aria-label="ארגז כלים טיפולי">
+        {tools.map(link)}
+      </div>
+      <div role="group" aria-label="ניהול">
+        {settings.map(link)}
+      </div>
     </nav>
   );
 }
+
 type Media = ReturnType<typeof useStageMedia>;
 export function Devices({ media }: { media: Media }) {
   const [list, update] = useState<MediaDeviceInfo[]>([]),
@@ -258,7 +267,8 @@ export function Detail(
               <div className="dt-grid" role="group" aria-label="פעילויות וכלים על הבמה">
                 {tools.map((key) => (
                   <button key={key} onClick={() => go(key)}>
-                    {symbols[key]} {key === 'roles' && !d.cast.length ? 'הגדרת משחק תפקידים' : labels[key]}
+                    {symbols[key]}{' '}
+                    {key === 'roles' && !d.cast.length ? 'הגדרת משחק תפקידים' : labels[key]}
                   </button>
                 ))}
               </div>

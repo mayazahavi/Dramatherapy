@@ -28,9 +28,7 @@
 .dt-dock,
 .dt-step,
 .dt-pen,
-.dt-row,
-.dt-menu h2,
-.dt-menu summary {
+.dt-row {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -164,7 +162,9 @@
     margin-inline-end: auto;
     padding-block: 2px;
   }
-  .dt-top .dt-time-notice + .dt-title { display: none; }
+  .dt-top .dt-time-notice + .dt-title {
+    display: none;
+  }
 }
 .dt-top .dt-time-notice button {
   padding: 7px;
@@ -207,6 +207,7 @@
   height: 36px;
 }
 .dt-body {
+  min-width: 0;
   min-height: 0;
   display: flex;
   position: relative;
@@ -243,117 +244,8 @@
   width: 17px;
   height: 17px;
 }
-.dt-menu,
 .dt-detail {
   padding: 12px 15px 18px;
-}
-.dt-menu h2 {
-  font-size: 1.22em;
-  line-height: 1.35;
-  font-weight: 650;
-  padding-inline-end: 32px;
-  margin: 2px 3px 10px;
-}
-.dt-menu h2 .icon,
-.dt-menu button > .icon:first-child,
-.dt-menu summary > .icon:first-child {
-  color: #64347f;
-}
-.dt-menu button,
-.dt-menu summary {
-  justify-content: flex-start;
-  gap: 9px;
-  padding: 7px 10px;
-  width: 100%;
-  background: transparent;
-  border-color: transparent;
-  min-height: 38px;
-  border-radius: 11px;
-  line-height: 1.18;
-  text-align: start;
-  cursor: pointer;
-}
-.dt-menu .dt-mainlink,
-.dt-menu summary {
-  font-weight: 550;
-  min-height: 41px;
-  box-shadow: none;
-  background: #f2eef5;
-  border: 1px solid transparent;
-  margin: 4px 0;
-}
-.dt-mainlink > .icon:last-child,
-.dt-menu summary > .icon:last-child {
-  margin-inline-start: auto;
-  width: 1em;
-}
-.dt-menu summary::-webkit-details-marker {
-  display: none;
-}
-.dt-menu details[open] > summary > .icon:last-child {
-  transform: rotate(180deg);
-}
-.dt-menu button:hover:not(:disabled),
-.dt-menu summary:hover {
-  background: #fff9;
-  border-color: var(--edge);
-}
-.dt-menu .dt-phase {
-  font-size: 0.96em;
-  padding-inline: 14px;
-  min-height: 34px;
-  font-weight: 400;
-}
-.dt-phase i {
-  margin-inline-start: auto;
-  height: 14px;
-  width: 14px;
-  border: 1.5px solid #b596c3;
-  border-radius: 50%;
-}
-.dt-menu button.dt-phase[aria-current],
-.dt-menu button.dt-current,
-.dt-menu .dt-toolbox button[aria-pressed='true'] {
-  background: #674375;
-  border-color: #674375;
-  color: white;
-  box-shadow: none;
-}
-.dt-menu button.dt-phase[aria-current] > .icon,
-.dt-menu button[aria-pressed='true'] > .icon {
-  color: white;
-}
-.dt-phase[aria-current] i {
-  background: #fff;
-  box-shadow: inset 0 0 0 3px #aa67cf;
-  border-color: white;
-}
-.dt-toolbox {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-  padding-block: 3px;
-}
-.dt-toolbox button {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-  gap: 3px;
-  background: #fff9;
-  border: 1px solid #e8d1ed;
-  border-radius: 11px;
-  font-size: 0.81em;
-  padding: 5px 2px;
-  min-height: 54px;
-  box-shadow: 0 2px 4px #5d2b7610;
-}
-.dt-toolbox button .icon {
-  width: 21px;
-  height: 21px;
-}
-.dt-toolbox button:last-child {
-  grid-column: span 2;
 }
 .dt-stage,
 .dt-scene {
@@ -760,25 +652,6 @@
   z-index: 90;
 }
 @media (max-height: 820px) {
-  .dt-menu {
-    padding: 10px 12px;
-  }
-  .dt-menu h2 {
-    margin-bottom: 6px;
-  }
-  .dt-menu .dt-mainlink,
-  .dt-menu summary {
-    min-height: 35px;
-    margin: 3px 0;
-    padding-block: 6px;
-  }
-  .dt-menu .dt-phase {
-    min-height: 29px;
-    padding-block: 5px;
-  }
-  .dt-toolbox button {
-    min-height: 46px;
-  }
   .dt-dock {
     bottom: 7px;
     padding-block: 6px;
@@ -1194,7 +1067,7 @@ main.notice h1 {
   .dt-side {
     bottom: 70px;
   }
-  .dt-side :is(.dt-back, .dt-menu h2, .dt-detail > h2:first-child) {
+  .dt-side :is(.dt-back, .dt-detail > h2:first-child) {
     padding-inline-end: 36px;
   }
   .dt-detail .dt-player summary {
@@ -1217,4 +1090,89 @@ main.notice h1 {
 .dt-cues button[aria-expanded='true'] {
   border-color: #79408d;
   background: #f2dff8;
+}
+
+/* Keep the meeting surface full width while choosing activities. */
+.dt-body:has(> .ribbon-shell:not([hidden])) {
+  flex-direction: column;
+}
+.dt-body > .dt-side.ribbon-shell:not([hidden]) {
+  position: relative;
+  inset: auto;
+  margin: 0;
+  flex: 0 0 auto;
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+.ribbon-shell.dt-side .dt-hide {
+  position: static;
+  flex: 0 0 36px;
+  margin: 0 4px;
+}
+.dt-menu.room-ribbon {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 4px;
+  gap: 4px;
+}
+.room-ribbon > div {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.room-ribbon > div + div:not(:empty) {
+  border-inline-start: 1px solid #e4dce7;
+  padding-inline-start: 4px;
+}
+.room-ribbon > div:empty {
+  display: none;
+}
+.dt-menu.room-ribbon button {
+  display: flex;
+  flex: 1;
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: none;
+  white-space: nowrap;
+  font-size: max(13px, 0.8em);
+  font-weight: 550;
+  line-height: 1.2;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 3px 5px;
+  border: none;
+  border-radius: 8px;
+  color: #44354e;
+  background: transparent;
+}
+.dt-menu.room-ribbon button > .icon {
+  width: 19px;
+  height: 19px;
+}
+.dt-menu.room-ribbon button:is(:hover, [aria-current], [aria-pressed='true']) {
+  color: #512c72;
+  background: #efe5fa;
+}
+.dt-menu.room-ribbon .instant-actions {
+  flex: 0 0 auto;
+}
+.dt-menu.room-ribbon .instant-actions button {
+  background: #f5eff9;
+  min-width: max-content;
+  padding-inline: 8px;
 }

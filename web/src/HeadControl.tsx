@@ -2,9 +2,8 @@
 import { useLayoutEffect, useState } from 'react';
 import { headInput, type Target } from './headInput';
 
-type Detector = new (opts: { fastMode: boolean; maxDetectedFaces: number }) => {
-  detect(video: HTMLVideoElement): Promise<{ boundingBox: DOMRectReadOnly }[]>;
-};
+import { loadHeadVision } from './headVision';
+import './headTrial.css';
 type Props = {
   local: () => HTMLVideoElement | null;
   targets: Target[];
@@ -22,7 +21,7 @@ const unavailable = 'הניסוי לא זמין בדפדפן הזה. ' + fallbac
 export function HeadControl({ local, targets, catching, commit }: Props) {
   const [state, set] = useState<'idle' | 'intro' | 'active' | 'stopped'>('idle');
   const [hint, show] = useState('');
-  const Detector = (window as Window & { FaceDetector?: Detector }).FaceDetector;
+  const available = import.meta.env.DEV && ['localhost', '127.0.0.1'].includes(location.hostname);
   useLayoutEffect(() => {
     if (state !== 'active') return;
     let timer = 0,
@@ -35,17 +34,12 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
     };
     const video = local();
     const source = video?.srcObject;
-    if (!Detector || !video || !(source instanceof MediaStream)) {
-      stop(Detector ? 'אין מצלמה פעילה. ' + fallback : unavailable);
+    if (!video || !(source instanceof MediaStream)) {
+      stop('אין מצלמה פעילה. ' + fallback);
       return;
     }
-    let detector: InstanceType<Detector>;
-    try {
-      detector = new Detector({ fastMode: true, maxDetectedFaces: 2 });
-    } catch {
-      stop(unavailable);
-      return;
-    }
+    let detector: Awaited<ReturnType<typeof loadHeadVision>> | undefined;
+    let lastFrame = -1;
     const live = () =>
       !closed &&
       !document.hidden &&
@@ -55,17 +49,18 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
       video.readyState >= 2 &&
       source.getVideoTracks().some((t) => t.enabled && !t.muted && t.readyState === 'live');
     const read = headInput(targets, catching);
-    const tick = async () => {
+    const tick = () => {
       if (!live()) return stop();
       try {
-        const faces = await detector.detect(video);
+        if (lastFrame === video.currentTime) {
+          timer = window.setTimeout(tick, 100);
+          return;
+        }
+        lastFrame = video.currentTime;
+        const face = detector?.detect(video);
         if (!live()) return stop();
-        if (faces.length !== 1) return stop('נדרשות פנים ברורות של אדם אחד. ' + fallback);
-        const b = faces[0].boundingBox;
-        const result = read(
-          { x: b.x + b.width / 2, y: b.y + b.height / 2, width: b.width },
-          performance.now(),
-        );
+        if (!face) return stop('נדרשות פנים ברורות של אדם אחד מול המצלמה. ' + fallback);
+        const result = read(face, performance.now());
         const name = result.target?.name ?? '';
         if (result.phase === 'stop') return stop();
         if (result.phase === 'trigger') {
@@ -93,9 +88,16 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
     document.addEventListener('pointerdown', cancel, true);
     document.addEventListener('keydown', cancel, true);
     window.addEventListener('blur', cancel);
-    void tick();
+    void loadHeadVision()
+      .then((loaded) => {
+        if (closed) return loaded.close();
+        detector = loaded;
+        tick();
+      })
+      .catch(() => stop('מודל התנועה המקומי לא נטען. ' + fallback));
     return () => {
       closed = true;
+      detector?.close();
       clearTimeout(timer);
       clearTimeout(timeout);
       document.removeEventListener('visibilitychange', cancel);
@@ -113,7 +115,7 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
           {state === 'intro' ? (
             <>
               <strong>ניסוי למבוגרים מתנדבים בלבד</strong>
-              {!Detector ? (
+              {!available ? (
                 <span>{unavailable}</span>
               ) : !local() ? (
                 <span>נדרשת מצלמה פעילה. {fallback}</span>
@@ -125,7 +127,7 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
                   </span>
                   <button
                     onClick={() => {
-                      show('מתחילים כיול');
+                      show('טוענים את מודל התנועה המקומי');
                       set('active');
                     }}
                   >

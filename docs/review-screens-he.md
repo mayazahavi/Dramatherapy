@@ -24,6 +24,16 @@
 <a id="stage"></a>
 ## במה וחימום
 
+[איך מפעילים מסירה בתנועת ראש](head-he.md)
+
+![מעגל מלא עם סרגל פעולות](preview/review/stage-ribbon.jpg)
+
+![מסירה מהמעגל בלי לוח צד](preview/review/stage-ribbon-pass.jpg)
+
+![החזרה לקהל מתוך תפריט הדמות](preview/review/stage-ribbon-actor.jpg)
+
+![העברת חפץ ברוחב 390 פיקסלים](preview/review/stage-ribbon-mobile.jpg)
+
 ![בחירה ישירות על הבמה](preview/review/stage-selection.jpg)
 
 ![הרשאות לקבוצת משתתפים](preview/review/stage-permissions.jpg)
@@ -32,7 +42,7 @@
 
 ![עיצוב החפץ בזמן הפעילות](preview/review/stage-object.jpg)
 
-![חזרה ללחיצה ולמקלדת כשהדפדפן אינו תומך בניסוי הראש](preview/review/stage-head.jpg)
+![חזרה ללחיצה ולמקלדת בהיעדר מצלמה פעילה](preview/review/stage-head.jpg)
 
 ![שינוי גודל הגוף מבלי לשנות את גודל הפנים](preview/review/stage-body.jpg)
 
@@ -51,6 +61,10 @@
 
 <a id="tools"></a>
 ## דיבור, תגובות וסיכום זמני
+
+[איך בודקים שהמודל המקומי פעל](local-ai-he.md)
+
+![טיוטה שניסח המודל המקומי אחרי שתי מסירות](preview/review/summary-model.jpg)
 
 ![בחירת דוברים וניהול תגובות](preview/review/speech.jpg)
 
