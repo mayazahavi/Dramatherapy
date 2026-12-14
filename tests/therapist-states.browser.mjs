@@ -1,6 +1,7 @@
 import { joinChild } from './join-child.mjs';
 // Reproducible reference gallery of synthetic sessions. Use only the isolated local QA stack.
 import { chromium } from 'playwright';
+import { openStageTool } from './stage-tools.mjs';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -95,7 +96,8 @@ async function secondary() {
   await press(second, 'כניסה כמטפלת נוספת');
   await second.getByRole('heading', { name: 'הכנה למפגש' }).waitFor();
   await press(host, 'התחלת המפגש');
-  await press(host.locator('.dt-side'), 'מטפלת נוספת');
+  await press(host, 'משתתפים במפגש');
+  await press(host.locator('.dt-side'), 'ניהול מטפלת נוספת');
   await host
     .locator('.dt-side')
     .getByText(/מחוברת למפגש/)
@@ -136,20 +138,36 @@ try {
   await c('אישור כניסה');
   await g.locator('.shared-studio.circle').waitFor();
   await panel('סבב דופק');
-  await c('התחלת סבב');
-  await c('הבא בתור');
+  await c('עריכת שאלת הסבב');
+  await h.getByLabel('שאלת הסבב', { exact: true }).fill('איך בחרתי להגיע היום?');
+  await c('הצגת השאלה לכולם');
+  await g.getByText('איך בחרתי להגיע היום?').waitFor();
+  await h.locator('.actor').filter({ hasText: 'גל' }).locator('.face').click();
+  await g.locator('.actor[data-turn]').filter({ hasText: 'גל' }).waitFor();
   await save(3);
-  await c('סיום הסבב');
+  await c('עריכת שאלת הסבב');
+  await c('הסתרת השאלה');
+  await g.getByText('איך בחרתי להגיע היום?').waitFor({state:'hidden'});
+  await c('החזרת השאלה');
+  await g.getByText('איך בחרתי להגיע היום?').waitFor();
+  await panel('פתיחה במעגל');
   await panel('פעילויות חימום');
+  const chest = h.locator('.room-chest');
+  await chest.getByRole('button', {name:'משחק כדור'}).waitFor();
   await save(4);
   await c('משחק כדור');
+  await c('אפשרויות מסירה');
   await c('מסירת הכדור');
   await save(5);
+  await c('ארגז אביזרים');
   await c('העברת חפץ דמיוני');
+  await c('אפשרויות מסירה');
   await c('העברת החפץ');
   await save(6);
+  await c('ארגז אביזרים');
+  await chest.getByText('עוד', {exact:true}).click();
   await c('תנועה והבעות');
-  await side.getByLabel('הנחיה לתרגיל').fill('נעשה תנועה וכולם יחזרו אחרינו');
+  await chest.getByLabel('הנחיה לתרגיל').fill('נעשה תנועה וכולם יחזרו אחרינו');
   await c('הצגת הנחיה');
   await c('הפעלת תנועה');
   await g.locator('[data-pose=handsUp] .actor-body').first().waitFor();
@@ -157,8 +175,9 @@ try {
   await c('הצגת הבעה לכולם');
   await g.locator('.studio-motion-face').first().waitFor();
   await save(7);
-  await c('סיום החימום');
-  await panel('משחקי תפקידים');
+  await panel('מעבר לבמה');
+  await h.locator('.shared-studio.performing').waitFor();
+  await openStageTool(h, 'הכנת תפקידים מראש');
   await side.getByLabel('תפקיד בסצנה 1').fill('תלמידה');
   await side.getByLabel('תפקיד בסצנה 2').fill('מורה');
   await save(8);
@@ -171,7 +190,7 @@ try {
   await g.locator('.onstage').nth(1).waitFor();
   const before = await roleSlots();
   await save(9);
-  await c('חילופי תפקידים');
+  await panel('חילופי תפקידים');
   await c('בקשת החלפה');
   await b(h, 'אישור החלפה').waitFor();
   await save(10);
@@ -183,7 +202,8 @@ try {
   assert.notEqual(after['תלמידה'].portrait, before['תלמידה'].portrait);
   assert.equal(after['תלמידה'].portrait, before['מורה'].portrait);
   await save(11);
-  await panel('שינוי גודל הגוף');
+  await panel('משחקי תפקידים');
+  await c('גודל הגוף');
   const size = side.getByRole('group', { name: 'גודל הדמות של אור' });
   if (process.env.STAGE_TIMING === 'yes') {
     // From the start of a Playwright interaction to an observable local or remote
@@ -227,23 +247,34 @@ try {
   await g.locator('.double-player').waitFor();
   await save(14);
   await c('סיום הכפיל');
-  await panel('הכיסא הריק');
+  await panel('משחקי תפקידים');
+  await c('כיסא ריק');
   await side.getByLabel('מי יושב בכיסא?').fill('חבר מהכיתה');
   await c('הוספת כיסא');
   await g.locator('.physical-chair').waitFor();
   await save(15);
   await c('הסרת הכיסא');
-  await panel('שליטה במרחב');
-  await c('ימינה');
+  await c('הגדרות שיחה');
+  await c('שליטה במרחב');
+  const actor = h.locator('.onstage').filter({ hasText: 'אור' });
+  const position = await actor.evaluate((el) => parseFloat(el.style.left));
+  await actor.press('ArrowRight');
+  await h.waitForFunction((x) =>
+    [...document.querySelectorAll('.onstage')].some((el) =>
+      el.innerText.includes('אור') && parseFloat(el.style.left) > x
+    ), position
+  );
   await save(16);
   await c('איפוס מיקומים');
-  await panel('אביזרים ותחפושות');
+  await panel('משחקי תפקידים');
+  await c('אביזרים');
   await c('כתר');
   await side.getByLabel('יעד האביזר').selectOption({ index: 1 });
   await c('הצמדה לגוף');
   await g.locator('.attached-prop').first().waitFor();
   await save(17);
-  await panel('ציור ויצירה');
+  await panel('משחקי תפקידים');
+  await c('ציור');
   await side.getByLabel('אזור הציור').selectOption({ index: 1 });
   async function sketch() {
     const pad = h.getByLabel('משטח יצירה');
@@ -288,15 +319,15 @@ try {
   await save(20);
   await c('התפאורה מוכנה');
   await g.locator('.scene-inset .applied-drawing').first().waitFor();
-  await panel('הרשאות');
+  await c('הגדרות שיחה');
+  await c('הרשאות');
   await side.getByLabel('ההרשאות של').selectOption({ label: 'יעל' });
   await side.getByRole('checkbox', { name: 'ציור', exact: true }).click();
   await side.getByText('הגדרה אישית').waitFor();
   await save(21);
-  await panel('הגדרות');
+  await c('הגדרות שיחה');
   await save(24);
   await panel('שיתוף וסגירה');
-  await c('מעבר לשיתוף');
   await g.locator('.shared-studio.circle').waitFor();
   assert.equal(await g.locator('.attached-prop,.onstage,.physical-chair,.backdrop').count(), 0);
   await save(25);

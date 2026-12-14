@@ -76,7 +76,7 @@ export function useDemoCamera(enabled: boolean) {
       if (generation.current === request) setWaiting(false);
     }
   }
-  return { stream: enabled ? stream : null, waiting, error, toggle };
+  return { stream: enabled ? stream : null, waiting, error, toggle, stop };
 }
 
 export function DemoFace({ stream }: { stream: MediaStream }) {

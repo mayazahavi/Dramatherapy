@@ -2,7 +2,7 @@
 
 כל הצילומים נוצרו בחדרים מקומיים עם דמויות ושמות בדויים. [דוח הבדיקות](review-14-12-he.md) מפרט מה נבדק בסביבת וידאו ומה הודגם ללא מצלמה.
 
-[סרטון הדגמה של שני המסכים, 36 שניות ללא קול](preview/review/demo-local.mp4)
+[סרטון מהגרסה הקודמת של הסרגל, 36 שניות ללא קול](preview/review/demo-local.mp4)
 
 [ניהול](#staff) · [במה וחימום](#stage) · [יצירה](#art) · [דיבור וסיכום](#tools) · [מסלול המטפלת](therapist-gallery.html) · [מסלול הילד](child-gallery.html)
 
@@ -27,6 +27,12 @@
 [איך מפעילים מסירה בתנועת ראש](head-he.md)
 
 ![מעגל מלא עם סרגל פעולות](preview/review/stage-ribbon.jpg)
+
+![שאלה במרכז המעגל ותור מסומן](preview/review/stage-round.jpg)
+
+![ארגז החימום](preview/review/stage-chest.jpg)
+
+![מקל הדיבור במעגל השיתוף](preview/review/stage-stick.jpg)
 
 ![מסירה מהמעגל בלי לוח צד](preview/review/stage-ribbon-pass.jpg)
 

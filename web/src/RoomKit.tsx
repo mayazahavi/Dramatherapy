@@ -326,6 +326,12 @@ export function Roster({ r, send, go, chosen }: Panels) {
     [remove, ask] = useState<Person>(),
     [sent, info] = useState('');
   const d = r.director;
+  const manualCast = !d.cast.length && r.people.some(p => p.stage);
+  async function moveActor(p: Person) {
+    if (manualCast) return send({ op: p.stage ? 'seat' : 'stage', id: p.id });
+    if (!d.stageOpen && !await send(direct('stageOpen', { value: true }))) return;
+    return send(direct('stageActor', { id: p.id, value: !p.stage }));
+  }
   async function request(id: string, device: string, on = true) {
     if (await send(direct('requestAV', { id, device, on })))
       info(on ? 'הבקשה נשלחה. הבחירה נשארת אצל המשתתף.' :
@@ -390,8 +396,9 @@ export function Roster({ r, send, go, chosen }: Panels) {
                       {d.centerId === p.id ? 'החזרה למקום' : 'העברה למרכז'}
                     </button>
                   )}
-                  {!d.cast.length && (
-                    <button onClick={() => send({ op: p.stage ? 'seat' : 'stage', id: p.id })}>
+                  {!r.workshop?.enabled && !d.activityPaused && !d.swapBusy && d.double?.id !== p.id &&
+                    !d.roleInvites.some(i => i.id === p.id) && (p.stage || can(d, p.id, 'role')) && (
+                    <button onClick={() => moveActor(p)}>
                       {p.stage ? 'החזרה לקהל' : 'העברה לבמה'}
                     </button>
                   )}

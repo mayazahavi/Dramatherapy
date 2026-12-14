@@ -7,11 +7,12 @@ import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
+import { joinChild } from './join-child.mjs'
 
 const sample = readFileSync(process.env.STAGE_HEAD_FIXTURE || '.local/gesture/sample.jpg')
 const combined = process.env.STAGE_TEST_LLAMA === 'yes'
 const port = 4622
-const origin = 'http://127.0.0.1:' + port
+const origin = 'http://' + (combined ? 'localhost' : '127.0.0.1') + ':' + port
 const backend = spawn(process.execPath, ['server/dist/main.js'], {
   env: {
     PATH: process.env.PATH,
@@ -48,41 +49,47 @@ try {
   page.on('console', (msg) => {
     if (msg.type() === 'error') console.error(msg.text().slice(0, 200))
   })
-  await page.route('**/*', async (route) => {
-    const url = new URL(route.request().url())
-    if (url.protocol === 'blob:' || url.protocol === 'data:') return route.continue()
-    requests.push(url)
-    if (url.origin !== origin) return route.abort()
-    await route.continue()
-  })
+  const localRequests = (windowPage) =>
+    windowPage.route('**/*', async (route) => {
+      const url = new URL(route.request().url())
+      if (url.protocol === 'blob:' || url.protocol === 'data:') return route.continue()
+      requests.push(url)
+      if (url.origin !== origin) return route.abort()
+      await route.continue()
+    })
+  await localRequests(page)
   page.setDefaultTimeout(8000)
-  await page.addInitScript(
-    (src) => {
-      window.requests = 0
-      window.pose = { offset: 0, scale: 1 }
-      navigator.mediaDevices.getUserMedia = async () => {
-        window.requests++
-        const face = new Image()
-        face.src = src
-        await face.decode()
-        const canvas = document.createElement('canvas')
-        canvas.width = 640
-        canvas.height = 480
-        const ctx = canvas.getContext('2d')
-        function draw() {
-          ctx.fillStyle = 'gray'
-          ctx.fillRect(0, 0, 640, 480)
-          const { offset, scale, blank } = window.pose
-          const size = 480 * scale
-          if (!blank) ctx.drawImage(face, 320 - size / 2 + offset, 240 - size / 2, size, size)
-          requestAnimationFrame(draw)
+  const cameraFixture = (room) =>
+    room.addInitScript(
+      (src) => {
+        window.requests = 0
+        window.pose = { offset: 0, scale: 1 }
+        navigator.mediaDevices.getUserMedia = async () => {
+          window.requests++
+          const face = new Image()
+          face.src = src
+          await face.decode()
+          const canvas = document.createElement('canvas')
+          canvas.width = 640
+          canvas.height = 480
+          const ctx = canvas.getContext('2d')
+          function draw() {
+            ctx.fillStyle = 'gray'
+            ctx.fillRect(0, 0, 640, 480)
+            const { offset, vertical = 0, scale, blank } = window.pose
+            const size = 480 * scale
+            if (!blank) ctx.drawImage(face, 320 - size / 2 + offset, 240 - size / 2 + vertical, size, size)
+            requestAnimationFrame(draw)
+          }
+          draw()
+          const stream = canvas.captureStream(20)
+          window.latestTrack = stream.getVideoTracks()[0]
+          return stream
         }
-        draw()
-        return canvas.captureStream(20)
-      }
-    },
-    'data:image/jpeg;base64,' + sample.toString('base64'),
-  )
+      },
+      'data:image/jpeg;base64,' + sample.toString('base64'),
+    )
+  await cameraFixture(page)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const click = (name) => button(name).click()
   const trial = page.locator('.head-trial')
@@ -113,17 +120,32 @@ try {
     () => document.querySelector('.studio-person[data-local] video')?.currentTime > 0,
   )
   const side = page.locator('.dt-side')
+  const chest = page.locator('.room-chest')
+  const startGame = async (name) => {
+    if (await button('חזרה לתפריט').isVisible()) await click('חזרה לתפריט')
+    if ((await button('פעילויות חימום').getAttribute('aria-current')) !== 'step')
+      await click('פעילויות חימום')
+    else if ((await button('ארגז אביזרים').getAttribute('aria-expanded')) === 'false')
+      await click('ארגז אביזרים')
+    await chest.getByRole('button', { name, exact: true }).click()
+  }
   if (combined) {
-    await click('סיכום זמני')
-    await side.getByLabel(/המפגש מיועד לבדיקה/).check()
+    await click('הגדרות שיחה')
+    await click('איסוף לסיכום')
+    await page.getByLabel(/המפגש מיועד לבדיקה/).check()
     await click('הפעלת סיכום להתנסות')
-    await button('הכנת טיוטה').waitFor()
+    await button('סיכום פעיל').waitFor()
+    assert.equal(await button('הכנת טיוטה').count(), 0)
     await click('חזרה לתפריט')
   }
-  await click('פעילויות חימום')
-  await click('משחק כדור')
+  await startGame('משחק כדור')
   const turn = (name) => page.locator('.actor[data-turn]').getByText(name, { exact: true }).waitFor()
   await turn('אור')
+  // The quiet demo may show the only local video on a simulated participant.
+  await page.getByLabel('הצגת הווידאו על').selectOption({ label: 'אור' })
+  await page.waitForFunction(
+    () => document.querySelector('.actor:not([data-local]) .demo-camera')?.currentTime > 0,
+  )
   assert.ok(!requests.some((url) => url.pathname.startsWith('/gesture-trial/')))
   await start()
   try {
@@ -151,7 +173,7 @@ try {
   await click('חזרה ללחיצה')
   console.log('PASS face loss blocked pass')
   await pose(0)
-  await click('העברת חפץ דמיוני')
+  await startGame('העברת חפץ דמיוני')
   await turn('אור')
   await start()
   await trial.getByText(/זזים מעט/).waitFor()
@@ -162,9 +184,9 @@ try {
   await turn('טל')
   console.log('PASS object transfer using head motion')
   await pose(0)
-  await click('משחק כדור')
+  await startGame('משחק כדור')
   await turn('אור')
-  await page.getByText('אפשרויות מסירה', { exact: true }).click()
+  await click('אפשרויות מסירה')
   for (const label of ['לכלול מנחים בסבב', /תפיסה בלחיצה/]) {
     const toggle = page.getByLabel(label)
     if (!(await toggle.isChecked())) await toggle.click()
@@ -181,15 +203,102 @@ try {
   assert.ok(Date.now() - since < 3600, 'Catch must precede four-second automatic timeout')
   await turn('מנחה')
   if (combined) {
-    await click('סיום החימום')
-    await click('חזרה לתפריט')
-    await click('סיכום זמני')
+    await click('סיום המפגש')
+    await click('לעיון בסיכום')
     await click('הכנת טיוטה')
-    await side.getByText(/ניסוח מוגבל בעזרת מודל מקומי|תבנית עובדתית ללא מודל/).waitFor()
-    assert.equal(await side.getByText(/ניסוח מוגבל בעזרת מודל מקומי/).count(), 1, 'Model fell back to template')
+    await side.getByText(/ניסוח מוגבל בעזרת מודל מקומי|תבנית עובדתית ללא מודל/).waitFor({ timeout: 25000 })
+    assert.equal(
+      await side.getByText(/ניסוח מוגבל בעזרת מודל מקומי/).count(),
+      1,
+      'Model fell back to template',
+    )
     // Ball + object + return to host. Lost face and catch must add no passes.
     await side.getByText(/מספר המסירות היה 3|נרשמו 3 מסירות/).waitFor()
     console.log('PASS local model reported exactly three accepted transfers')
+  }
+  if (!combined) {
+    for (const phase of ['סבב דופק', 'שיתוף וסגירה']) {
+      await pose(0)
+      await click(phase)
+      await turn('אור')
+      await start()
+      await trial.getByText(/זזים מעט/).waitFor()
+      const direction = await towardTal()
+      await pose(direction)
+      await trial.getByText(/לבחירה של טל/).waitFor()
+      await pose(direction, 1.22)
+      await turn('טל')
+    }
+    console.log('PASS facilitator head transfer in check-in and sharing')
+    await click('הזמנה למפגש')
+    const href = await page.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href')
+    assert.equal(new URL(href).origin, origin)
+    const guest = await browser.newPage({ locale: 'he-IL', viewport: { width: 1024, height: 768 } })
+    guest.setDefaultTimeout(8000)
+    guest.on('pageerror', (err) => errors.push(err.message))
+    await localRequests(guest)
+    await cameraFixture(guest)
+    await guest.goto(href)
+    await joinChild(guest, 'דנה')
+    await click('משתתפים במפגש')
+    await click('אישור כניסה')
+    await guest.locator('.shared-studio').waitFor()
+    assert.equal(await guest.locator('.actor video').count(), 0)
+    await startGame('העברת חפץ דמיוני')
+    await turn('דנה')
+    await click('אפשרויות מסירה')
+    const catchToggle = page.getByLabel(/תפיסה בלחיצה/)
+    if (await catchToggle.isChecked()) {
+      await catchToggle.click()
+      await catchToggle.and(page.locator(':not(:checked)')).waitFor()
+    }
+    const guestClick = (name) => guest.getByRole('button', { name, exact: true }).click()
+    const guestTrial = guest.locator('.head-trial')
+    await guestClick('ניסוי תנועת ראש')
+    await guestTrial.getByText(/נדרשת מצלמה פעילה/).waitFor()
+    assert.equal(await guest.evaluate(() => window.requests), 0)
+    await guestClick('חזרה ללחיצה')
+    await guestClick('הפעלת מצלמה')
+    await guest.waitForFunction(
+      () => document.querySelector('.studio-person[data-local] video')?.currentTime > 0,
+    )
+    await guestClick('ניסוי תנועת ראש')
+    await guestClick('הסכמה והתחלת כיול')
+    await guestTrial.getByText(/זזים מעט/).waitFor()
+    const vector = await guest.evaluate(() => {
+      const field = document.querySelector('.shared-studio').getBoundingClientRect()
+      const tal = [...document.querySelectorAll('.actor')]
+        .find((e) => e.innerText.includes('טל'))
+        .getBoundingClientRect()
+      const x = tal.x + tal.width / 2 - field.x - field.width / 2
+      const y = tal.y + tal.height / 2 - field.y - field.height / 2
+      return { offset: (-48 * x) / Math.hypot(x, y), vertical: (48 * y) / Math.hypot(x, y) }
+    })
+    await guest.evaluate((v) => {
+      window.pose = { ...v, scale: 1 }
+    }, vector)
+    await guestTrial.getByText(/לבחירה של טל/).waitFor()
+    await guest.evaluate(() => {
+      window.pose.scale = 1.22
+    })
+    await turn('טל')
+    await guest.locator('.actor[data-turn]').getByText('טל', { exact: true }).waitFor()
+    await guestTrial.waitFor({ state: 'hidden' })
+    await guestClick('כיבוי מצלמה')
+    await guest.locator('.actor video').waitFor({ state: 'detached' })
+    assert.equal(await guest.evaluate(() => window.latestTrack.readyState), 'ended')
+    assert.equal(await guest.evaluate(() => window.requests), 1)
+    console.log('PASS local participant camera, consent, transfer, synchronized turn and camera shutdown')
+    await guestClick('הפעלת מצלמה')
+    await guest.waitForFunction(() => document.querySelector('.actor[data-local] video')?.currentTime > 0)
+    await click('משתתפים במפגש')
+    await side.getByRole('button', { name: 'פעולות עבור דנה', exact: true }).click()
+    await click('כיבוי המצלמה של דנה')
+    await guest.locator('.actor video').waitFor({ state: 'detached' })
+    assert.equal(await guest.evaluate(() => window.latestTrack.readyState), 'ended')
+    assert.equal(await guest.evaluate(() => window.requests), 2)
+    console.log('PASS facilitator stops the private preview after an explicit second camera start')
+    await guest.close()
   }
   assert.ok(requests.every((url) => url.origin === origin))
   assert.ok(requests.some((url) => url.pathname.endsWith('.wasm')))

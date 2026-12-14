@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { chromium } from 'playwright'
+import { joinChild } from './join-child.mjs'
+
+const port = Number(process.env.STAGE_TEST_WEB || 4310)
+assert.ok(Number.isInteger(port) && port >= 1024 && port < 65535)
+const origin = 'http://127.0.0.1:' + port
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const browser = await chromium.launch({
+  executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),
+})
+const errors = []
+const open = async (width, height) => {
+  const page = await browser.newPage({
+    locale: 'he-IL',
+    viewport: { width, height },
+    reducedMotion: 'reduce',
+  })
+  page.setDefaultTimeout(5000)
+  page.on('pageerror', (e) => errors.push(e.message))
+  return page
+}
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+const actor = (page, name) => page.locator('.actor').filter({ has: page.getByText(name, { exact: true }) })
+const point = async (locator, y = 0.5) => {
+  const b = await locator.boundingBox()
+  return [b.x + b.width / 2, b.y + b.height * y]
+}
+async function drop(page, source, target) {
+  await source.waitFor()
+  await source.scrollIntoViewIfNeeded()
+  await page.mouse.move(...(await point(source)))
+  await page.mouse.down()
+  await page.mouse.move(...target, { steps: 12 })
+  await page.mouse.up()
+}
+async function drag(page, who, height) {
+  await drop(page, actor(page, who).locator('.face'), await point(page.locator('.studio-field'), height))
+}
+async function waitCast(page, count, lead) {
+  await page.waitForFunction(
+    ([count, lead]) => {
+      const actors = document.querySelectorAll('.actor.onstage')
+      const cushions = document.querySelectorAll('.audience-cushion')
+      return (
+        actors.length === count &&
+        actors.length + cushions.length === document.querySelectorAll('.actor').length &&
+        (!lead || document.querySelector('.actor.lead-player')?.textContent.includes(lead))
+      )
+    },
+    [count, lead],
+    { timeout: 5000 },
+  )
+}
+try {
+  const host = await open(1366, 768)
+  await host.goto(origin)
+  await button(host, 'פתיחת הדגמה').click()
+  const quiet = button(host, 'הדגמה שקטה')
+  await quiet.or(host.locator('.actor.facilitator')).first().waitFor()
+  if (await quiet.isVisible()) await quiet.click()
+  await host.locator('.actor.facilitator').waitFor()
+  await drag(host, 'אור', 0.5)
+  await host.waitForFunction(
+    () => {
+      const center = (node) => {
+        const b = node.getBoundingClientRect()
+        return [b.x + b.width / 2, b.y + b.height / 2]
+      }
+      const [x, y] = center(document.querySelector('.studio-field'))
+      const [a, b] = center(
+        [...document.querySelectorAll('.actor')].find((n) => n.textContent.includes('אור')),
+      )
+      return Math.hypot(a - x, b - y) < 3
+    },
+    null,
+    { timeout: 5000 },
+  )
+
+  await button(host, 'מעבר לבמה').click()
+  await waitCast(host, 0)
+  const chest = button(host, 'ארגז אביזרים')
+  const shelf = host.locator('.prop-shelf')
+  const prop = (name) => host.locator('.stage-prop[title="' + name + '"]')
+  for (const [name, y] of [
+    ['בלון', 0.25],
+    ['כוכב', 0.75],
+  ]) {
+    await chest.click()
+    await drop(host, button(shelf, name), await point(host.locator('.scene-inset'), y))
+    await prop(name).waitFor()
+  }
+  await drop(host, prop('בלון'), await point(chest))
+  await prop('בלון').waitFor({ state: 'detached' })
+  assert.equal(await prop('כוכב').count(), 1)
+  await drop(host, prop('כוכב'), await point(chest))
+  await prop('כוכב').waitFor({ state: 'detached' })
+  const names = ['אור', 'גל', 'טל']
+  for (const [i, name] of names.entries()) {
+    await drag(host, name, 0.39)
+    await waitCast(host, i + 1, 'אור')
+  }
+  await button(host, 'פעולות מהירות עבור גל').click()
+  await button(host, 'בחירה כבעל הסיפור').click()
+  await waitCast(host, 3, 'גל')
+  await drag(host, 'גל', 0.9)
+  await waitCast(host, 2, 'אור')
+  await drag(host, 'אור', 0.9)
+  await waitCast(host, 1, 'טל')
+
+  await button(host, 'הזמנה למפגש').click()
+  const href = await host.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href')
+  assert.equal(new URL(href).origin, origin)
+  const participant = await open(390, 844)
+  await participant.goto(href)
+  await joinChild(participant, 'דנה')
+  await button(host, 'משתתפים במפגש').click()
+  await button(host, 'אישור כניסה').click()
+  await waitCast(participant, 1, 'טל')
+  if (await button(host, 'חזרה לתפריט').isVisible()) await button(host, 'חזרה לתפריט').click()
+  const enter = button(participant, 'עלייה לבמה')
+  const panel = host.locator('.stage-direct')
+  const toggleMove = async () => {
+    await button(host, 'פעולות מהירות עבור דנה').click()
+    await panel.getByText('הרשאות לבחירה', { exact: true }).click()
+    await panel.getByRole('checkbox', { name: 'תנועה במרחב' }).click()
+    await panel.waitFor({ state: 'hidden' })
+  }
+  await enter.waitFor()
+  await toggleMove()
+  await enter.waitFor({ state: 'hidden' })
+  await toggleMove()
+  await enter.click()
+  for (const page of [host, participant]) await waitCast(page, 2, 'טל')
+  await button(host, 'פעולות מהירות עבור דנה').click()
+  await button(panel, 'הגדלת הגוף').click()
+  const slider = participant.locator('.actor[data-self] .body-handle input')
+  await participant.waitForFunction(
+    () => document.querySelector('.actor[data-self] .body-handle input')?.value === '2',
+    null,
+    { timeout: 5000 },
+  )
+  await slider.press('ArrowLeft')
+  await panel.locator('.body-size[data-size="1"]').waitFor()
+  await button(participant, 'חזרה לקהל').click()
+  for (const page of [host, participant]) {
+    await waitCast(page, 1, 'טל')
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+  }
+  assert.deepEqual(errors, [])
+  console.log(
+    'PASS circle drag, prop return, 3 actors, lead selection and succession, mobile self-entry, size sync and return',
+  )
+} finally {
+  await browser.close()
+}

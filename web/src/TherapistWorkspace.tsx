@@ -6,8 +6,9 @@ import { FeedbackBar } from './SessionPanel';
 import { Stage } from './StudioStage';
 import { Glyph } from './Glyph';
 import { MeetingClock } from './MeetingClock';
+import { RoomChest } from './RoomChest';
 import { Detail, Menu } from './MeetingMenu';
-import { Modal, labels, type Section, type Session, Pick } from './RoomKit';
+import { Modal, active, labels, type Section, type Session, Pick } from './RoomKit';
 
 import { readDeviceChoice } from './devices';
 import { lostMedia, notifyMedia, type Snapshot } from './room';
@@ -24,7 +25,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     me = r.people.find((x) => x.id === r.selfId);
   const [section, setSection] = useState<Section>('menu'),
     [chosen, pick] = useState(''),
-    [hidden, hide] = useState(() => innerWidth < 800 || !host),
+    [hidden, hide] = useState(!host),
     [away, leave] = useState(false),
     [confirm, ask] = useState<'' | 'end' | 'leave'>(''),
     [face, show] = useState(r.selfId),
@@ -45,6 +46,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     notifyMedia,
     lostMedia,
     readDeviceChoice(),
+    r.demoMedia,
   );
   const preview = useDemoCamera(sim && r.started && !frozen && !away);
   const faces = r.people.filter((p) => p.online && (p.id === r.selfId || p.simulated)),
@@ -62,21 +64,25 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     (d.roleInvites?.length ?? 0) +
     Number(!!d.swap) +
     Number(!!d.double && !(d.double.approved && d.double.accepted));
-  const artist = r.people.find(
-    (p) =>
-      p.online &&
-      !p.isHost &&
-      (host ? p.simulated : p.id === r.selfId) &&
-      can(d, p.id, 'draw') &&
-      (p.stage ||
-        (r.workshop?.enabled &&
-          r.workshop.mode === 'scene' &&
-          (r.workshop.lead === p.id || r.workshop.cast.includes(p.id) || r.workshop.double === p.id))),
-  );
+  const artist = d.stageOpen && !d.creationPaused ? me : undefined;
   const drawing = artist && pen && !frozen && !d.activityPaused;
   const full = (r.workshop?.strokes.length || 0) >= 60;
   const pencil = usePencil(!!drawing, artist?.id ?? '', ink, r.workshop?.strokes ?? [], send);
   function go(v: Section, id = '') {
+    if (!id && (v==='open'||v==='stage'||v==='checkin'||v==='sharing'||v==='warmup')) {
+      draw(false);
+      setSection('menu');
+      hide(false);
+      if (v === 'open') void send(direct('circle'));
+      else if (v !== d.phase) {
+        const round = v === 'checkin' || v === 'sharing';
+        void send(direct('phase', { value:v, ...(round && {
+          first:active(r)[0]?.id, question:v === 'sharing' ? 'מה אני לוקח מהמפגש?' : 'איך הגעתי היום למפגש?'
+        }) }));
+      }
+      return;
+    }
+    if (v !== 'menu') draw(false);
     setSection(v);
     pick(id);
     hide(false);
@@ -86,19 +92,14 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   const layout = useRef<Record<string, [number, number]>>({});
   const props = { r, send, go, chosen, layout };
   useEffect(() => {
-    const narrow = window.matchMedia('(max-width: 799px)');
-    const resize = () => {
-      if (narrow.matches) hide(true);
-    };
-    narrow.addEventListener('change', resize);
-    return () => narrow.removeEventListener('change', resize);
-  }, []);
+    if (host) { setSection('menu'); hide(false); }
+  }, [d.phase, host]);
   useEffect(() => {
     if (frozen && innerWidth < 800) hide(true);
   }, [frozen]);
   useEffect(() => {
     draw(false);
-  }, [artist?.id, frozen, d.activityPaused]);
+  }, [artist?.id, frozen, d.activityPaused, d.phase]);
   useEffect(() => {
     const messages: string[] = [];
     for (const p of r.people) {
@@ -239,7 +240,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             className="dt-hide"
             title="הסתרת התפריט"
             aria-label="הסתרת התפריט"
-            onClick={() => hide(true)}
+            onClick={() => section === 'menu' ? hide(true) : go('menu')}
           >
             <Icon name="close" />
           </button>
@@ -292,20 +293,11 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 ) : null
               }
             />
-            {!frozen && media.room && <RoomAudio room={media.room} />}
-            <button
-              className="dt-step"
-              onClick={() => (host ? go(d.phase) : hide(!hidden))}
-            >
-              <Icon name="tools" />
-              <span>
-                <small>שלב המפגש</small>
-                {labels[d.phase]}
-              </span>
-              <Glyph name="down" />
-            </button>
+            {!frozen && media.room && <RoomAudio room={media.room} playback={media.playback} />}
+            {host && !drawing && !frozen && section === 'menu' &&
+              <RoomChest key={d.phase} {...props} />}
             {hidden && (
-              <button className="dt-reveal" onClick={() => hide(false)}>
+              <button className="dt-reveal" onClick={() => go('menu')}>
                 <Icon name="panel" />
                 {host ? 'הצגת התפריט' : 'כלי השתתפות'}
               </button>
@@ -487,9 +479,9 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 )}
                 {artist && !pen && !d.activityPaused && (
                   <button
-                    onClick={() => draw(true)}
+                    onClick={() => { go('menu'); draw(true); }}
                     title="ציור"
-                    aria-label={host ? 'ציור בתור ' + artist.name : 'ציור'}
+                    aria-label="ציור על הבמה"
                   >
                     <Icon name="pencil" />
                     <span>ציור</span>
@@ -524,8 +516,11 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   : 'המפגש יושהה עד לחזרת מטפלת.'
                 : 'כדי להיכנס שוב יידרש אישור מטפלת.'}
           </p>
+          {confirm === 'end' && r.tools?.summaryAvailable && !r.tools.facts && (
+            <p>אין כרגע נתונים לסיכום. איסוף מתחיל רק אחרי הפעלה בהגדרות והסכמה, ואינו חל על מה שכבר קרה.</p>
+          )}
           {confirm === 'end' && r.tools?.facts && (
-            <p>הסיכום הזמני יימחק בסיום. <button onClick={() => {ask(''); go('summary')}}>לעיון בסיכום</button></p>
+            <p>הסיכום הזמני יימחק בסיום. <button onClick={() => {ask(''); go('summary','review')}}>לעיון בסיכום</button></p>
           )}
           <div className="dt-row">
             <button onClick={() => ask('')}>חזרה למפגש</button>

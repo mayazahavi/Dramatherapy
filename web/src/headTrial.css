@@ -1,6 +1,56 @@
 /* The demo camera picker occupies the same corner as the gesture button. */
-.dt-body:has(.dt-source) .shared-studio .head-trial {
-  top: 9rem;
-  max-height: calc(100% - 10rem);
-  overflow-y: auto;
+@media (min-width: 800px) {
+  .dt-body:has(.dt-source) .shared-studio .head-trial[data-trial='idle'] {
+    top: min(8rem, calc(100% - 3rem));
+  }
+}
+@media (max-width: 799px) {
+  .dt-body:has(.dt-side[hidden]):has(.dt-source) .shared-studio .head-trial[data-trial='idle'] {
+    top: min(8rem, calc(100% - 3rem));
+  }
+  .shared-studio .head-trial[data-trial='idle'] {
+    top: 6px;
+    right: 6px;
+    font-size: 13px;
+  }
+}
+/* Keep the directions inside the circle so that targets remain in sight. */
+.shared-studio .head-trial:not([data-trial='idle']) {
+  top: 50%;
+  right: 50%;
+  transform: translate(50%, -50%);
+  width: min(17rem, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  box-sizing: border-box;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.shared-studio .head-trial[data-trial='active'] {
+  width: min(17rem, 35%);
+  padding: 9px;
+  font-size: 14px;
+  text-align: center;
+}
+.dt-scene:has(.head-trial[data-trial='active']) .dt-source {
+  visibility: hidden;
+}
+@media (min-height: 471px) {
+  .dt-workspace .shared-studio .head-trial:not([data-trial='idle']) {
+    top: calc(50% - 2.5rem);
+  }
+}
+@media (max-height: 470px) {
+  .shared-studio .head-trial[data-trial='active'] {
+    width: min(16rem, 36%);
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    font-size: 13px;
+  }
+}
+.shared-studio .head-trial code {
+  display: block;
+  font-size: 0.85em;
+  margin-block: 0.35rem;
+  user-select: text;
 }

@@ -76,7 +76,7 @@ export type Director = {
   }
   passTargets: string[]
   turn: string
-  warmup: Warmup
+  warmup: Warmup | 'choose'
   improvPartner: string
   improvInvite: { id: string; ref: string } | null
   instruction: string

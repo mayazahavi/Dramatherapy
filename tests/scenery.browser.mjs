@@ -2,6 +2,7 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { joinChild } from './join-child.mjs'
+import { openStageTool } from './stage-tools.mjs'
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const browser = await chromium.launch({
   executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),
@@ -29,8 +30,12 @@ try {
   }
   const side = host.locator('.dt-side')
   const menu = async (name) => {
-    await click(side, 'חזרה לתפריט')
+    if (await side.getByRole('button', { name: 'חזרה לתפריט' }).isVisible()) await click(side, 'חזרה לתפריט')
     await click(side, name)
+  }
+  const castAction = async (name) => {
+    await click(host, 'פעולות מהירות עבור צופה')
+    await click(host.locator('.stage-direct'), name)
   }
   await host.goto(origin)
   await click(host, 'פתיחת הדגמה')
@@ -47,15 +52,14 @@ try {
   await guest.locator('.shared-studio.circle').waitFor()
   assert.equal(await guest.locator('.actor[data-self] .self-suffix').textContent(), '(אני)')
   await menu('מעבר לבמה')
-  await click(side, 'מעבר לבמה')
-  await side.getByRole('group', { name: 'פעילויות וכלים על הבמה' }).waitFor()
+  await side.getByRole('group', { name: 'כלים על הבמה' }).waitFor()
   const guestSeat = guest.locator('.actor[data-self] .audience-cushion')
   await guestSeat.waitFor()
   assert.equal(await guest.locator('.audience-cushion').count(), 5)
-  await click(side, 'צופה · העלאה לבמה')
+  await castAction('העלאה לבמה')
   await guestSeat.waitFor({ state: 'detached' })
   assert.equal(await guest.locator('.audience-cushion').count(), 4)
-  await menu('ציור ויצירה')
+  await openStageTool(host, 'יצירה על דמות או רקע')
   const grant = side.getByLabel('לאפשר ציור למשתתפים')
   if (!(await grant.isChecked())) await grant.click()
   await side.locator('.creation-access input:checked').waitFor()
@@ -145,7 +149,7 @@ try {
   await click(guestPanel, 'החלה על הדמות')
   await dot.waitFor({ state: 'detached' })
   await click(guest, 'סגירת החלונית')
-  await menu('אביזרים ותחפושות')
+  await openStageTool(host, 'עריכת אביזרים ותחפושות')
   await click(side, 'כתר')
   await side.getByLabel('יעד האביזר').selectOption({ index: 1 })
   await click(side, 'הצמדה לגוף')
@@ -168,6 +172,7 @@ try {
   await side.getByLabel('יעד האביזר').selectOption({ index: 0 })
   await click(side, 'הוספה למרחב')
   await guest.locator('.scene-inset .stage-prop').waitFor()
+  await click(side, 'חזרה לתפריט')
   await click(host, 'הסתרת התפריט')
   await side.waitFor({state:'hidden'})
   await click(host, 'מחיקה מהבמה')
@@ -179,7 +184,7 @@ try {
   await click(host.locator('.stage-removal'), 'הסרת כוכב')
   await guest.locator('.scene-inset .stage-prop').waitFor({state:'detached'})
   await click(host, 'הצגת התפריט')
-  await menu('הכיסא הריק')
+  await openStageTool(host, 'הגדרות הכיסא הריק')
   await side.getByLabel('מי עובד מול הכיסא?').selectOption({ label: 'צופה' })
   await side.getByLabel('מי יושב בכיסא?').fill('דמות מהסיפור')
   await click(side, 'הוספת כיסא')
@@ -201,8 +206,8 @@ try {
   await host.locator('.physical-chair .pick-object').click()
   await click(host.locator('.stage-removal'), 'הסרת כיסא')
   await childChair.waitFor({ state: 'detached' })
-  await menu('מעבר לבמה')
-  await click(side, 'צופה · החזרה לקהל')
+  await click(side, 'חזרה לתפריט')
+  await castAction('חזרה לקהל')
   await childPage.waitFor({ state: 'detached' })
   await menu('רקעים ותפאורה')
   await click(side, 'בית')
@@ -214,7 +219,7 @@ try {
   await guest.locator('.backdrop.garden').waitFor()
   await guestSeat.waitFor()
   for (const page of [host, guest]) assert.equal(await page.locator('.audience-cushion').count(), 5)
-  await menu('ציור ויצירה')
+  await openStageTool(host, 'יצירה על דמות או רקע')
   const pad = side.getByLabel('משטח יצירה')
   await pad.scrollIntoViewIfNeeded()
   const rect = await pad.boundingBox()
@@ -287,7 +292,7 @@ try {
   const firstAfter = await firstMark.boundingBox()
   assert.ok(Math.hypot(firstAfter.x - firstBefore.x, firstAfter.y - firstBefore.y) < 1)
   await click(host, 'ביטול מחיקה')
-  await menu('ציור ויצירה')
+  await openStageTool(host, 'יצירה על דמות או רקע')
   await click(side, 'ניקוי')
   await click(side, 'החלה על הבמה')
   await guest.locator(sceneCanvas).waitFor({ state: 'detached' })
@@ -338,7 +343,7 @@ try {
   assert.equal(await onScene(guest), await onScene(host))
   await click(guestPanel, 'יצירת רקע')
   await guestPad.tap()
-  await menu('ציור ויצירה')
+  await openStageTool(host, 'יצירה על דמות או רקע')
   await grant.click()
   await guestPad.waitFor({ state: 'detached' })
   await click(host, 'סיום המפגש')

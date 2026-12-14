@@ -11,7 +11,7 @@ import {
   Roster,
   PermissionsPanel,
 } from './RoomKit';
-import { startWarmup, Round, WarmupPanel, Roles, Space, CastTool } from './Activities';
+import { WarmupPanel, Roles, Space, CastTool } from './Activities';
 import { CreativePanel } from './CreativePanel';
 import { WorkshopPanel } from './Workshop';
 import { chooseDevices, readDeviceChoice } from './devices';
@@ -42,7 +42,6 @@ const symbols: Partial<Record<Section, ReactNode>> = {
   cohost: <Icon name="people" />,
 };
 const phases: Section[] = ['open', 'checkin', 'warmup', 'stage', 'sharing'];
-const tools: Section[] = ['roles', 'swap', 'double', 'chair', 'size', 'drawing', 'props', 'background'];
 const short: Partial<Record<Section, string>> = {
   open: 'מעגל',
   checkin: 'דופק',
@@ -67,73 +66,28 @@ const short: Partial<Record<Section, string>> = {
 };
 export function Menu({ r, go, send }: Panels) {
   const d = r.director;
-  const settings: Section[] = [
-    'people',
-    'conversation',
-    'summary',
-    'space',
-    'permissions',
-    'cohost',
-    'settings',
-  ];
   function link(k: Section) {
     const title = k === 'stage' ? 'מעבר לבמה' : labels[k];
-    if (k === 'summary' && !r.tools?.summaryAvailable) return null;
-    return (
-      <button
-        key={k}
-        onClick={() => go(k)}
-        aria-label={title}
-        title={title}
-        aria-current={d.phase === k ? 'step' : undefined}
-        aria-pressed={
-          k === 'double'
-            ? !!d.double
-            : k === 'chair'
-              ? d.chair.visible
-              : k === 'roles'
-                ? !!d.cast.length
-                : undefined
-        }
-      >
-        {symbols[k]}
-        {short[k]}
-        {k === 'people' && r.waiting.length > 0 && <b className="dt-count">{r.waiting.length}</b>}
-      </button>
-    );
+    return <button key={k} onClick={() => go(k)} aria-label={title} title={title}
+      aria-current={d.phase === k ? 'step' : undefined}>
+      {symbols[k]}{short[k]}
+    </button>
   }
+  const playing = d.phase === 'warmup' && d.warmup !== 'choose';
   return (
     <nav aria-label="ניהול המפגש" className="dt-menu room-ribbon">
-      <div role="group" aria-label="שלבי המפגש">
-        {phases.map(link)}
-      </div>
-      <div role="group" aria-label="פעולות במרחב" className="instant-actions">
-        {d.stageOpen ? (
-          !d.cast.length &&
-          !r.workshop?.enabled && <button onClick={() => send(direct('circle'))}>חזרה למעגל</button>
-        ) : d.phase === 'warmup' ? (
-          <>
-            <button onClick={() => send(direct('warmupPaused', { value: !d.warmupPaused }))}>
-              {d.warmupPaused ? 'המשך חימום' : 'עצירת חימום'}
-            </button>
-            <button onClick={() => send(direct('circle'))}>חזרה למעגל</button>
-          </>
-        ) : d.phase === 'sharing' || d.phase === 'checkin' ? (
-          <button onClick={() => send(direct('circle'))}>חזרה למעגל</button>
-        ) : (
-          <>
-            <button onClick={() => startWarmup({ r, send }, 'ball')}>התחלת כדור</button>
-            <button onClick={() => startWarmup({ r, send }, 'object')}>העברת חפץ</button>
-            <button onClick={() => send(direct('stageOpen', { value: true }))}>עלייה לבמה</button>
-          </>
-        )}
-      </div>
-      <div role="group" aria-label="ארגז כלים טיפולי">
-        {tools.map(link)}
-      </div>
-      <div role="group" aria-label="ניהול">
-        {settings.map(link)}
-      </div>
+      <div role="group" aria-label="שלבי המפגש">{phases.map(link)}</div>
+      {d.stageOpen && <div role="group" aria-label="כלים על הבמה">
+        {link('background')}
+        {d.cast.length > 1 && link('swap')}
+        {d.cast.length > 0 && link('double')}
+        {d.cast.length > 0 && link('roles')}
+      </div>}
+      {playing && <div role="group" aria-label="בקרת חימום">
+        <button onClick={() => send(direct('warmupPaused', { value: !d.warmupPaused }))}>
+          {d.warmupPaused ? 'המשך חימום' : 'עצירת חימום'}
+        </button>
+      </div>}
     </nav>
   );
 }
@@ -161,6 +115,19 @@ export function Devices({ media }: { media: Media }) {
   }, [media.camera, media.microphone]);
   return (
     <>
+      {media.playback.siblings.size > 0 && (
+        <>
+          <label className="dt-check">
+            השמעת חלונות אחרים בדפדפן הזה
+            <input
+              type="checkbox"
+              checked={media.playback.listen}
+              onChange={e => media.playback.setListen(e.target.checked)}
+            />
+          </label>
+          <small>כדי למנוע הד בהדגמה, כדאי להשאיר את האפשרות כבויה ולהפעיל מיקרופון רק בחלון אחד.</small>
+        </>
+      )}
       {(
         [
           ['videoinput', 'cameraId', 'מצלמה'],
@@ -237,58 +204,10 @@ export function Detail(
           <button onClick={() => go('people')}>מעבר למשתתפים</button>
         </>
       );
-    case 'open':
-      return (
-        <>
-          <p>במעגל הפתיחה כל הקבוצה יכולה לשוחח. אפשר להזמין משתתף למרכז או לעבור לסבב דופק.</p>
-          {d.phase !== 'open' && (
-            <button className="primary" onClick={() => send(direct('circle'))}>
-              סיום הפעילות וחזרה למעגל
-            </button>
-          )}
-          <button onClick={() => go('space')}>הזמנה למרכז</button>
-          <button onClick={() => go('checkin')}>סבב דופק</button>
-        </>
-      );
-    case 'checkin':
-    case 'sharing':
-      return <Round {...p} key={k} sharing={k === 'sharing'} />;
     case 'warmup':
       return <WarmupPanel {...p} />;
     case 'stage':
-      return (
-        <>
-          {!d.stageOpen ? (
-            <button className="primary" onClick={() => send(direct('stageOpen', { value: true }))}>
-              מעבר לבמה
-            </button>
-          ) : (
-            <>
-              <div className="dt-grid" role="group" aria-label="פעילויות וכלים על הבמה">
-                {tools.map((key) => (
-                  <button key={key} onClick={() => go(key)}>
-                    {symbols[key]}{' '}
-                    {key === 'roles' && !d.cast.length ? 'הגדרת משחק תפקידים' : labels[key]}
-                  </button>
-                ))}
-              </div>
-              {!d.cast.length &&
-                active(r).map((x) => (
-                  <button key={x.id} onClick={() => send({ op: x.stage ? 'seat' : 'stage', id: x.id })}>
-                    {x.name} · {x.stage ? 'החזרה לקהל' : 'העלאה לבמה'}
-                  </button>
-                ))}
-              <button onClick={() => send(direct('circle'))}>סיום וחזרה למעגל</button>
-            </>
-          )}
-          {!d.cast.length && (
-            <details open={!!r.workshop?.enabled}>
-              <summary>{r.seeded ? 'בחירת שחקנים בהובלת משתתף' : 'התנדבות לסיפור וכלי תרגול'}</summary>
-              <WorkshopPanel room={r} send={send} />
-            </details>
-          )}
-        </>
-      );
+      return <WorkshopPanel room={r} send={send} />;
     case 'space':
       return <Space {...p} />;
     case 'roles':
@@ -315,12 +234,26 @@ export function Detail(
     case 'conversation':
       return <Conversation r={r} send={send} />;
     case 'summary':
-      return <TemporarySummary r={r} send={send} />;
+      return <TemporarySummary r={r} send={send} review={p.chosen === 'review'} />;
     case 'permissions':
       return <PermissionsPanel {...p} />;
     case 'settings':
       return (
         <>
+          <div className="dt-grid">
+            {(['conversation','permissions','space'] as const).map(key=>
+              <button key={key} onClick={() => go(key)}>{symbols[key]}{labels[key]}</button>)}
+            {r.tools?.summaryAvailable && <button onClick={() => go('summary')}>איסוף לסיכום</button>}
+          </div>
+          {d.stageOpen && <details><summary>כלים נוספים לבמה</summary>
+            <div className="dt-stack">
+            <button onClick={()=>go('props')}>עריכת אביזרים ותחפושות</button>
+            <button onClick={()=>go('drawing')}>יצירה על דמות או רקע</button>
+            <button onClick={()=>go('chair')}>הגדרות הכיסא הריק</button>
+            {!d.cast.length && <button onClick={()=>go('roles')}>הכנת תפקידים מראש</button>}
+            {!d.cast.length && <button onClick={()=>go('stage','workshop')}>התנדבות לסיפור וכלי תרגול</button>}
+            </div>
+          </details>}
           <h3>וידאו ושמע</h3>
           <NetworkStatus quality={media.quality} />
           {r.seeded && !r.demoMedia ? (
@@ -352,10 +285,10 @@ export function Detail(
           <button onClick={() => go('invite')}>הזמנה למפגש</button>
           <h3>איך מעלים סצנה?</h3>
           <p>
-            במשחקי תפקידים בחרי את בעל הסיפור והשחקנים, כתבי תפקיד לכל דמות ופתחי את הבמה. אפשר לגרור
-            דמות או להזיז אותה בחצים.
+            בחרי במה וגררי את בעל הסיפור מהקהל אל הבמה. אפשר לצרף שחקנים באותה הדרך ולהחזיר אותם לקהל בגרירה. בשלוש הנקודות ליד הדמות אפשר לשנות את בעל הסיפור.
           </p>
-          <button onClick={() => go('roles')}>משחקי תפקידים</button>
+          <h3>איך עובדים במעגל?</h3>
+          <p>בדופק ובשיתוף לוחצים על השאלה כדי לערוך אותה ועל דמות כדי לתת לה את התור. בחימום אפשר לגרור חפץ מהארגז למעגל או לבחור בו בלחיצה.</p>
           <h3>איך נותנים לבעל הסיפור לביים?</h3>
           <p>
             אחרי פתיחת המשחק הפעילי ״בימוי בידי בעל הסיפור״. בחלון ההשתתפות אפשר להציע תפקידים. לכל שחקן

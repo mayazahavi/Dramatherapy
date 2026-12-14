@@ -1,12 +1,15 @@
 import { joinChild } from './join-child.mjs';
 import { chromium } from 'playwright';
+import { openStageTool } from './stage-tools.mjs';
 import { existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({
   executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),
 });
-const base = 'http://127.0.0.1:' + (process.env.STAGE_TEST_WEB === '4312' ? 4312 : 4310) + '/';
+const port = process.env.STAGE_TEST_WEB || '4310';
+assert.match(port, /^(4310|4312|4410|4420)$/);
+const base = 'http://127.0.0.1:' + port + '/';
 const dir = process.env.STAGE_PREVIEWS === 'yes' ? 'docs/preview/' : 'test-results/design/';
 mkdirSync(dir, { recursive: true });
 const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
@@ -97,10 +100,14 @@ try {
   await capture(h, 'mobile-home');
   await h.setViewportSize({ width: 1440, height: 900 });
   await click(h, 'פתיחת הדגמה');
+  const quiet = h.getByRole('button', { name: 'הדגמה שקטה', exact: true });
+  await quiet.or(h.locator('.actor.facilitator')).first().waitFor();
+  if (await quiet.isVisible()) await quiet.click();
   await checkLayout(h, 4);
   await capture(h, 'circle');
   await click(h, 'הזמנה למפגש');
   const link = await h.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href');
+  await click(h, 'הסתרת התפריט');
   await click(h, 'הסתרת התפריט');
   assert.equal(await h.locator('.dt-side').isVisible(), false);
   const guest = await page();
@@ -121,7 +128,9 @@ try {
   await checkLayout(guest, 5);
   const side = h.locator('.dt-side');
   await click(side, 'חזרה לתפריט');
-  await click(side, 'משחקי תפקידים');
+  await click(side, 'מעבר לבמה');
+  await h.locator('.shared-studio.performing').waitFor();
+  await openStageTool(h, 'הכנת תפקידים מראש');
   await side.getByLabel('תפקיד בסצנה 1').fill('מורה');
   await side.getByLabel('תפקיד בסצנה 2').fill('תלמיד');
   await side.getByLabel('תפאורה').selectOption('classroom');

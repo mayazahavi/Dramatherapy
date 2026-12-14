@@ -56,6 +56,7 @@ export const faceChoices: Record<string, { icon: string; label: string }> = {
  warmup {value:Warmup,first?,object?}, instruction {value:string}, pass {value:'free'|'guided'|'clockwise',includeHosts?,catchEnabled?}
  improvInvite {lead,id}, improvReply {ref,value:boolean}, improvStop {}, warmupPaused {value:boolean}, resetWarmup {}, pose {id,value:string}
  launch {lead:string,cast:Role[]}, addActor {id,role}, removeActor {id}, role {id,value:string}, pauseActivity {value:boolean}, endActivity {value:'stage'|'circle'}
+ stageActor {id,value:boolean}, stageLead {id}
  replaceActor {id,next}, resetPositions {}, resetSizes {}
  leadDirecting {id:lead,value:boolean}, inviteActor {id,role}, offerRole {id,role}, cancelRole {id,ref}, respondRole {ref,value:boolean}
  preapproveRoles {lead,value:boolean}, moveConsent {lead,value:boolean}

@@ -282,8 +282,9 @@
     0 0 22px 6px #ffffcf;
 }
 .shared-studio .studio-person[data-speaking] .face {
-  outline: 3px solid #7ee3b1;
-  outline-offset: 2px;
+  outline: 5px solid #08795b;
+  outline-offset: 4px;
+  border-color: #adffdc;
 }
 .shared-studio .figure .pass-target {
   position: absolute;
@@ -1093,3 +1094,40 @@
   pointer-events: auto;
   cursor: pointer;
 }
+.shared-studio .round-question {
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  border: 0;
+  padding: 6px;
+  cursor: text;
+  width: 100%;
+  color: #34243f;
+  background: transparent;
+}
+.shared-studio .talk-stick[data-return] {pointer-events:auto; touch-action:none; cursor:grab}
+.round-restore {background:white;color:#583577;border:0;border-radius:10px;padding:8px;cursor:pointer}
+.round-question small {
+  display:inline-block;
+  margin-top: 6px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.shared-studio .circle-mid:has(.round-edit) {z-index:12;width:min(380px,90%)}
+.round-edit {
+  width:100%;pointer-events:auto;background:white;padding:10px;
+  border-radius:14px;box-shadow:0 6px 24px #34243f30;
+}
+.round-edit input {width:100%;padding:9px;border:1px solid #8e77a3;border-radius:8px;margin-bottom:6px}
+.round-edit button {background:white;color:#5a326b;border:0;padding:8px;cursor:pointer;border-radius:8px}
+.round-edit button:first-of-type {background:#633c81;color:white}
+.shared-studio .talk-stick {
+  position: absolute;
+  top: 24%;
+  left: -36%;
+  width: 44%;
+  pointer-events:none;
+  filter:drop-shadow(0 0 3px #fff);
+}
+.shared-studio .talk-stick svg {display:block;width:100%}
+.shared-studio .passing-item[role=button] {touch-action:none}

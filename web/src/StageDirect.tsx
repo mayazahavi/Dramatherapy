@@ -33,20 +33,12 @@ export function StagePopover({
         [anchor.x - w - 86, anchor.y - h / 2],
         [anchor.x - w / 2, anchor.y + 105],
         [anchor.x - w / 2, anchor.y - h - 105],
-        [0, 83],
-        [W, 0],
-        [W, H],
-        [0, H],
-        [(W - w) / 2, (H - h) / 2],
-        ...Array.from({ length: 9 }, (_, i) => (i * (W - w)) / 8).flatMap((x) =>
-          [6, 83, (H - h) / 2, H - h - 6].map((y) => [x, y]),
-        ),
       ].map(([left, top]) => {
         const x = Math.max(6, Math.min(W - w - 6, left));
         const y = Math.max(6, Math.min(H - h - 6, top));
         // Keep the phase menu and the selected item clear. Prefer covering
         // empty stage or the bottom of a figure over a face or name.
-        let overlap = x < 230 && y < 78 ? 6 : 0;
+        let overlap = Math.hypot(x + w/2 - anchor.x, y + h/2 - anchor.y) / 160;
         if (Math.abs(anchor.x - x - w / 2) < w / 2 + 65 && Math.abs(anchor.y - y - h / 2) < h / 2 + 65)
           overlap += 5;
         for (const s of slots) {
@@ -219,29 +211,19 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
     !d.roleInvites.some((i) => i.id === id);
   return (
     <>
-      {r.isHost && (
-        <button aria-pressed={multi} onClick={toggleMulti}>
-          {multi ? 'חזרה לבחירה אישית' : 'בחירת כמה משתתפים'}
-        </button>
-      )}
-      {multi && <small>לחיצה על פנים במעגל או על הבמה מוסיפה או מסירה מהבחירה.</small>}
       {!multi && (
         <>
-          {r.isHost && !person.isHost && !stage && !d.stageOpen && (
-            <button onClick={() => act('center', { id: d.centerId === id ? '' : id })}>
-              {d.centerId === id ? 'החזרה למקום' : 'העברה למרכז'}
-            </button>
+          {r.isHost && d.stageOpen && !r.workshop?.enabled && (
+            <>
+              {!d.swapBusy && d.double?.id!==id && !d.roleInvites.some(i=>i.id===id) && (stage || can(d,id,'role')) &&
+                <button onClick={() => act('stageActor', {id, value: !stage})}>
+                  {stage ? 'חזרה לקהל' : 'העלאה לבמה'}
+                </button>}
+              {cast && d.lead !== id && can(d,id,'role') && !d.swapBusy &&
+                <button onClick={() => act('stageLead',{id})}>בחירה כבעל הסיפור</button>}
+            </>
           )}
-          {r.isHost && !person.isHost && d.stageOpen && !d.cast.length && !r.workshop?.enabled && (
-            <button
-              onClick={async () => {
-                if (await send({ op: stage ? 'seat' : 'stage', id })) close();
-              }}
-            >
-              {stage ? 'חזרה לקהל' : 'העלאה לבמה'}
-            </button>
-          )}
-          {stage && r.exercise && ((a.size && self) || (r.isHost && simulated)) && (
+          {stage && r.exercise && r.isHost && can(d,id,'size') && (
             <BodySize person={person} send={send} />
           )}
           {mayPose && (
@@ -260,7 +242,7 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
               </select>
             </label>
           )}
-          {canOffer && (
+          {canOffer && !r.isHost && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -304,6 +286,12 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
         </>
       )}
       {r.isHost && (
+        <details open={multi || undefined}>
+          <summary>הרשאות לבחירה</summary>
+          <button aria-pressed={multi} onClick={toggleMulti}>
+            {multi ? 'חזרה לבחירה אישית' : 'בחירת כמה משתתפים'}
+          </button>
+          {multi && <small>לחיצה על דמות מוסיפה או מסירה אותה מהבחירה.</small>}
         <button
           onClick={async () => {
             if (
@@ -314,10 +302,6 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
         >
           דיבור רק לבחירה ולצוות
         </button>
-      )}
-      {r.isHost && (
-        <details>
-          <summary>הרשאות לבחירה</summary>
           <div className="sd-permissions">
             {permissionKeys.map((key) => {
               const n = ids.filter((who) => can(d, who, key)).length;

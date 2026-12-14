@@ -156,3 +156,40 @@ test('T-04 opening policy persists through edits, validates before committing an
   rooms.act('h',{op:'director',action:'warmup',value:'object'})
   assert.equal(rooms.canSpeak('g'),false)
 })
+
+test('talking stick follows the speaker and restores the prior rule on release or phase change', () => {
+  const { rooms, act, child, tools } = setup()
+  const phase = { op:'director', action:'phase', value:'sharing', first:child.selfId, stick:true }
+  const other = rooms.view('h')!.people.find(p=>p.simulated)!.id
+  act('h','speech',{mode:'staff'})
+  assert.throws(()=>rooms.act('g', phase))
+  rooms.act('h',phase)
+  assert.equal(tools('g').talkingStick,true)
+  assert.equal(rooms.canSpeak('g'),true)
+  assert.throws(()=>act('g','releaseStick'))
+  rooms.act('h',{op:'director',action:'turn',id:other})
+  assert.equal(rooms.canSpeak('g'),false)
+  assert.equal(rooms.canSpeak('h'),true)
+  act('h','releaseStick')
+  assert.equal(tools().talkingStick,false)
+  assert.equal(tools().speech,'staff')
+  rooms.act('h',phase)
+  rooms.act('h',{op:'director',action:'circle'})
+  assert.equal(tools().speech,'staff')
+  assert.equal(tools('g').talkingStick,false)
+  assert.throws(()=>act('h','releaseStick'))
+})
+
+test('warmup waits for an item and only staff can put it away',()=>{
+  const {rooms,child}=setup()
+  rooms.act('h',{op:'director',action:'phase',value:'warmup'})
+  const director=()=>rooms.view('h')!.director
+  assert.equal(director().warmup,'choose')
+  assert.throws(()=>rooms.act('h',{op:'director',action:'turn',id:child.selfId}))
+  rooms.act('h',{op:'director',action:'warmup',value:'object',first:child.selfId,object:'כוכב'})
+  assert.throws(()=>rooms.act('g',{op:'director',action:'putAway'}))
+  rooms.act('h',{op:'director',action:'putAway'})
+  assert.equal(director().warmup,'choose')
+  assert.equal(director().turn,'')
+  assert.equal(director().object,'')
+})

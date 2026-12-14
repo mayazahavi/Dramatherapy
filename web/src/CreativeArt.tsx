@@ -32,7 +32,15 @@ export function PropArt({ kind, color }: { kind: string; color: string }) {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {kind === 'bag' ? (
+      {kind === 'stick' ? (
+        <g transform="rotate(32 50 50)">
+          <rect x="42" y="14" width="16" height="81" rx="8" fill="#b36b3b"/>
+          <path d="M42 45h16v17H42z" fill="#50b5aa"/>
+          <path d="M42 45l16 8-16 9" fill="none"/>
+          <circle cx="50" cy="19" r="15" fill="#e5a64a"/>
+          <path d="M43 16q3-6 9-5" stroke="white" strokeWidth="4" fill="none"/>
+        </g>
+      ) : kind === 'bag' ? (
         <g>
           <path d="M37 25V17Q37 8 49 8T62 17V25" strokeWidth="6" fill="none" />
           <rect x="14" y="24" width="72" height="64" rx="12" />

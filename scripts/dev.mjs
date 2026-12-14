@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import net from "node:net";
+import { prepareHeadAssets } from "./head-assets.mjs";
 import { configureLoopback } from "./loopback.mjs";
 import path from "node:path";
 import { root, local, privateValue } from "./local.mjs";
@@ -24,6 +25,7 @@ if (
   process.exit(r.status ?? 1);
 }
 const env = { ...process.env };
+env.VITE_HEAD_ASSETS = (await prepareHeadAssets({offline: env.STAGE_HEAD_OFFLINE === '1'})) ? '1' : '0';
 const mediaEnv = process.argv.includes("--media-env");
 if (mediaEnv) {
   if (env.DATABASE_URL || process.argv.includes("--cloud") || process.argv.includes("--shared-db")) {

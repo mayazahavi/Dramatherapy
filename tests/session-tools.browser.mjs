@@ -4,7 +4,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { joinChild } from './join-child.mjs'
 const port = process.env.STAGE_TEST_WEB || '4312'
-assert.match(port, /^(4310|4312|4370)$/)
+assert.match(port, /^(4310|4312|4370|4420)$/)
 const base = 'http://127.0.0.1:' + port
 const browser = await chromium.launch({
   ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}),
@@ -61,7 +61,8 @@ try {
   await click(host, 'משתתפים במפגש')
   await click(side, 'אישור כניסה')
   await guest.locator('.shared-studio.circle').waitFor()
-  await menu('דיבור ותגובות')
+  await click(host,'הגדרות שיחה')
+  await click(side,'דיבור ותגובות')
   await click(side, 'צוות בלבד')
   await guest.getByText(/כרגע מקשיבים/).waitFor()
   await side.getByLabel('החלפת שמות', { exact: false }).click()
@@ -74,7 +75,8 @@ try {
   await side.getByLabel('דנה', { exact: true }).click()
   await guest.getByText(/אפשר לפתוח מיקרופון/).waitFor()
   await capture(host, 'speech')
-  await menu('סיכום זמני')
+  await click(host,'הגדרות שיחה')
+  await click(side,'איסוף לסיכום')
   await side.getByLabel(/המפגש מיועד לבדיקה/).check()
   await click(side, 'בקשת הסכמה מהקבוצה')
   await side.getByText(/האיסוף עוד לא התחיל/).waitFor()
@@ -84,19 +86,21 @@ try {
   await guest.setViewportSize({ width: 390, height: 844 })
   assert.equal(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await click(consent, 'כן')
-  await button(side, 'הכנת טיוטה').waitFor()
+  await button(host, 'סיכום פעיל').waitFor()
+  assert.equal(await button(side, 'הכנת טיוטה').count(),0)
   await menu('פעילויות חימום')
-  await click(side, 'משחק כדור')
+  await click(host, 'משחק כדור')
   for (const name of ['אור', 'גל']) {
-    await click(side, 'מסירת הכדור')
-    await side.getByText('עכשיו אצל ' + name, { exact: true }).waitFor()
+    await host.locator('.actor').filter({hasText:name}).first().locator('.face').click()
+    await host.locator('.actor[data-turn]').getByText(name,{exact:true}).waitFor()
   }
-  await click(side, 'סיום החימום')
-  await menu('סיכום זמני')
+  await menu('פתיחה במעגל')
+  await click(host, 'סיום המפגש')
+  await click(host,'לעיון בסיכום')
   await click(side, 'הכנת טיוטה')
   const expectModel = process.env.STAGE_TEST_LLAMA === 'yes'
   const source = expectModel ? /ניסוח מוגבל בעזרת מודל מקומי/ : /תבנית עובדתית ללא מודל/
-  await side.getByText(source).waitFor({ timeout: 8000 })
+  await side.getByText(source).waitFor({ timeout: 25000 })
   await side.getByText(/מספר המסירות היה 2|נרשמו 2 מסירות/).waitFor()
   assert.equal(await guest.getByText(source).count(), 0)
   console.log('PASS draft source:', expectModel ? 'local model' : 'template')

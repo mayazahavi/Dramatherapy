@@ -107,7 +107,8 @@ export class Workshops {
     }
     const artist = actor.isHost ? found(a.artist) : found(actor.id);
     if (op === "undoStroke" || op === "stroke" || op === "transformDrawing") {
-      if (!artist || artist.isHost || (actor.isHost && !artist.simulated))
+      const ownHost = actor.isHost && artist?.id === actor.id;
+      if (!artist || (!ownHost && (artist.isHost || (actor.isHost && !artist.simulated))))
         return reject();
       const inScene =
         s.enabled &&
@@ -115,7 +116,7 @@ export class Workshops {
         (s.lead === artist.id ||
           s.cast.includes(artist.id) ||
           s.double === artist.id);
-      if (!artist.stage && !inScene) reject();
+      if (!ownHost && !artist.stage && !inScene) reject();
       if (op === "transformDrawing") {
         const { group, scale, rotation } = a;
         const lines = s.strokes.filter(line => line.author === artist.id && line.group === group);

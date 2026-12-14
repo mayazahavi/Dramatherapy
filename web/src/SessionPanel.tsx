@@ -122,6 +122,7 @@ export function Conversation({ r, send }: Base) {
 const events: Record<string, string> = {
   open: 'מעגל פתיחה',
   checkin: 'סבב דופק',
+  choose: 'בחירת פעילות חימום',
   ball: 'משחק כדור',
   object: 'חפץ דמיוני',
   motion: 'תנועה והבעות',
@@ -222,7 +223,7 @@ function Draft({ r, send }: Base) {
   );
 }
 
-export function TemporarySummary({ r, send }: Base) {
+export function TemporarySummary({ r, send, review = false }: Base & {review?: boolean}) {
   const t = r.tools;
   const [trial, setTrial] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -293,7 +294,8 @@ export function TemporarySummary({ r, send }: Base) {
               <dd>{facts.outages}</dd>
             </div>
           </dl>
-          <Draft r={r} send={send} />
+          {!review && <p>כדי להכין טיוטה בחרי ״סיום המפגש״ ואז ״לעיון בסיכום״ לפני הסגירה.</p>}
+          {review && <Draft r={r} send={send} />}
           <button onClick={() => send(session('mark'))}>סימון רגע בציר הזמן</button>
           <details open>
             <summary>ציר זמן מההפעלה</summary>

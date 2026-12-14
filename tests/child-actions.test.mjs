@@ -42,6 +42,18 @@ test('audience may offer to double but cannot control actors or backgrounds', ()
   const view = childActions(scene({}, false));
   assert.ok(view.double && !view.body && !view.move && !view.swap && !view.background);
 });
+test('direct stage entry requires permission and an open stage, not an empty cast', () => {
+  assert.ok(childActions(scene({}, false)).joinStage);
+  assert.ok(!childActions(scene()).joinStage);
+  for (const change of [
+    { overrides: { a: { move: false } } },
+    { overrides: { a: { role: false } } },
+    { movement: 'locked' },
+    { activityPaused: true },
+    { stageOpen: false },
+    { roleInvites: [{id: 'a'}] },
+  ]) assert.equal(childActions(scene(change, false)).joinStage, false);
+});
 test('actor tools react to locks and personal grants', () => {
   const v = childActions(
     scene({ movement: 'locked', overrides: { a: { size: false, props: false, draw: false } } }),

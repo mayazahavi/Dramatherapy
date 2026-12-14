@@ -1,6 +1,6 @@
 // One opt-in, one action. These provisional thresholds are for adult trials,
-// using local head displacement, not gaze estimation or identity detection.
-type Sample = { x: number; y: number; width: number };
+// using relative pose and displacement, not gaze estimation or identity detection.
+type Sample = { x: number; y: number; width: number; turn?: number; tilt?: number };
 export type Target = { id: string; name: string; x: number; y: number };
 type Result = { phase: 'calibrate' | 'ready' | 'hold' | 'locked' | 'trigger' | 'stop'; target?: Target };
 
@@ -19,15 +19,18 @@ export function headInput(targets: Target[], catching: boolean) {
     if (
       stopped ||
       !face ||
-      ![face.x, face.y, face.width, now].every(Number.isFinite) ||
+      ![face.x, face.y, face.width, face.turn ?? 0, face.tilt ?? 0, now].every(Number.isFinite) ||
       face.width < 64 ||
       (previous >= 0 && (now <= previous || now - previous > 500))
     )
       return stop();
     previous = now;
+    const rotationFrom = (ref: Sample) =>
+      Math.hypot((ref.turn ?? 0) - (face.turn ?? 0), (ref.tilt ?? 0) - (face.tilt ?? 0));
     if (!origin || samples < 6) {
       if (
         !origin ||
+        rotationFrom(origin) > 0.04 ||
         Math.hypot(origin.x - face.x, origin.y - face.y) > origin.width * 0.07 ||
         Math.abs(face.width - origin.width) > origin.width * 0.08
       ) {
@@ -47,6 +50,9 @@ export function headInput(targets: Target[], catching: boolean) {
       if (
         now - since > 3000 ||
         delta > 0.16 ||
+        // Turning back to the camera also increases apparent face width.
+        // Reject that change instead of treating it as a forward confirmation.
+        rotationFrom(baseline) > 0.07 ||
         face.width < baseline.width * 0.86 ||
         face.width > baseline.width * 1.36
       )
@@ -57,9 +63,12 @@ export function headInput(targets: Target[], catching: boolean) {
       }
       return { phase: 'locked', target: candidate };
     }
-    // The local preview is mirrored. Compare to visible screen positions.
-    const dx = origin.x - face.x,
-      dy = face.y - origin.y;
+    // A deliberate turn can move the cheek midpoint opposite to the nose.
+    // Prefer pose beyond its dead zone. Otherwise allow whole-head movement.
+    // Both use the mirrored screen coordinates of the local preview.
+    const rotated = rotationFrom(origin) >= 0.1;
+    const dx = rotated ? (origin.turn ?? 0) - (face.turn ?? 0) : origin.x - face.x,
+      dy = rotated ? (face.tilt ?? 0) - (origin.tilt ?? 0) : face.y - origin.y;
     const distance = Math.hypot(dx, dy);
     const eligible = targets
       .filter((t) => Math.hypot(t.x, t.y) > 10)
@@ -70,7 +79,7 @@ export function headInput(targets: Target[], catching: boolean) {
       .sort((a, b) => b.score - a.score);
     const [best, next] = eligible;
     if (
-      distance < origin.width * 0.17 ||
+      (!rotated && distance < origin.width * 0.17) ||
       !best ||
       best.score < 0.88 ||
       (next && best.score - next.score < 0.035)

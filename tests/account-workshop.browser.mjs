@@ -1,4 +1,5 @@
 import { joinChild } from './join-child.mjs';
+import { openStageTool } from './stage-tools.mjs';
 // The browser uses the QA frontend only. Socket traffic goes to a new in-memory
 // backend with generated credentials, no database connection and no media provider.
 import { chromium } from 'playwright';
@@ -16,7 +17,9 @@ const people = ['מטפלת א', 'מטפלת ב'].map((name) => ({
   username: 'qa_' + randomBytes(8).toString('hex') + '@example.invalid',
   password: secret(25),
 }));
-const base = 'http://127.0.0.1:4312';
+const webPort = process.env.STAGE_TEST_WEB || '4312';
+assert.match(webPort, /^(4310|4312|4410|4420)$/);
+const base = 'http://127.0.0.1:' + webPort;
 const port = await new Promise((ok, fail) => {
   const tcp = createServer().once('error', fail);
   tcp.listen(0, '127.0.0.1', () => {
@@ -34,6 +37,7 @@ const backend = spawn(
       STAGE_STAFF_KEY: people[0].key,
       STAGE_STAFF_KEY_2: people[1].key,
       STAGE_PORT: String(port),
+      STAGE_DEV_WEB_PORT: webPort,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   },
@@ -210,11 +214,14 @@ async function run() {
       assert.equal(await page.locator('.dt-side,.dt-time,.dt-menu').count(), 0);
     }
     step = 'warm-up and shared ball';
-    const warmup = await panel(host, 'פעילויות חימום');
+    const ribbon = await panel(host, 'פעילויות חימום');
+    const chest = host.locator('.room-chest');
+    const warmup = chest.locator('.chest-settings');
     for (const [activity, verb] of [['משחק כדור', 'מסירת הכדור'], ['העברת חפץ דמיוני', 'העברת החפץ']]) {
       step = 'participant round trip: ' + activity;
-      await click(warmup, activity);
+      await click(chest, activity);
       await co.locator('.passing-item').waitFor();
+      await click(chest, 'אפשרויות מסירה');
       const mode = warmup.getByLabel('סדר העברה');
       assert.equal(await mode.inputValue(), 'free');
       const pick = 'בחירה למסירה אל ';
@@ -230,17 +237,21 @@ async function run() {
       await target.click();
       await click(helper, pick + 'משתתף 1');
       await target.waitFor();
-      await click(warmup, 'השהיית הפעילות');
+      await click(ribbon, 'עצירת חימום');
       await target.waitFor({ state: 'hidden' });
-      await click(warmup, 'המשך הפעילות');
+      await click(ribbon, 'המשך חימום');
       await target.waitFor();
       await click(warmup, verb);
       await target.waitFor({ state: 'hidden' });
+      await click(chest, 'סגירה');
+      await click(chest, 'ארגז אביזרים');
+      await click(chest, 'החזרה לארגז');
+      await co.locator('.passing-item').waitFor({ state: 'hidden' });
     }
-    await click(warmup, 'סיום החימום');
     step = 'real volunteers can withdraw and cannot cast through the practice tools';
     const practice = await panel(host, 'מעבר לבמה');
-    await practice.getByText('התנדבות לסיפור וכלי תרגול', { exact: true }).click();
+    await host.locator('.theater.performing').waitFor();
+    await openStageTool(host, 'התנדבות לסיפור וכלי תרגול');
     await click(practice, 'פתיחת כלי המפגש');
     await practice.locator('.workshop-panel select').first().selectOption('scene');
     await click(lead, 'השתתפות');
@@ -261,7 +272,8 @@ async function run() {
     await click(lead, 'אני רוצה להציע סיפור');
     await volunteers.waitFor();
     step = 'two actors and seven observers';
-    const roles = await panel(host, 'משחקי תפקידים');
+    await openStageTool(host, 'הכנת תפקידים מראש');
+    const roles = host.locator('.dt-side');
     await roles.getByLabel('תפקיד בסצנה 1').fill('מורה');
     await roles.getByLabel('תפקיד בסצנה 2').fill('תלמידה');
     await roles.getByRole('combobox', { name: /תפאורה/ }).selectOption('garden');
@@ -308,12 +320,15 @@ async function run() {
     await click(lead, 'ביטול ההצעה');
     await button(shadow, 'כן, להצטרף').waitFor({ state: 'hidden' });
     step = 'empty chair and sharing';
-    const chair = await panel(co, 'הכיסא הריק');
+    await openStageTool(co, 'הגדרות הכיסא הריק');
+    const chair = co.locator('.dt-side');
     await chair.getByLabel('מי יושב בכיסא?').fill('חבר');
     await click(chair, 'הוספת כיסא');
     await lead.locator('.physical-chair').waitFor();
     await click(chair, 'הסרת הכיסא');
-    await click(await panel(host, 'שיתוף וסגירה'), 'מעבר לשיתוף');
+    await lead.locator('.physical-chair').waitFor({ state: 'hidden' });
+    await panel(host, 'שיתוף וסגירה');
+    await helper.getByText('מעגל שיתוף', { exact: true }).waitFor();
     await helper.locator('.actor.onstage').first().waitFor({ state: 'hidden' });
     assert.equal(await helper.locator('.audience-cushion').count(), 0);
     step = 'cohost exit and resume';

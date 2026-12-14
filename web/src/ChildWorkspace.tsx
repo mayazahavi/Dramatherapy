@@ -6,6 +6,7 @@ import { palette } from './Workshop';
 import { usePencil } from './InkTools';
 import { ChildNotice, FeedbackBar, NetworkStatus } from './SessionPanel';
 import { Stage } from './StudioStage';
+import { DemoFace, useDemoCamera } from './DemoCamera';
 import { getName, labels, Modal, type Base, type Session } from './RoomKit';
 import { Devices } from './MeetingMenu';
 import { PersonalTools, RoleTools } from './ParticipantTools';
@@ -88,8 +89,7 @@ function Movement({
   layout,
 }: Base & { layout: { current: Record<string, [number, number]> } }) {
   const d = r.director,
-    id = r.selfId,
-    me = r.people.find((p) => p.id === id)!;
+    id = r.selfId;
   function nudge(dx: number, dy: number) {
     const [x, y] = layout.current[id] || d.positions[id] || [50, 50];
     const within = (v: number) => Math.max(0, Math.min(100, v));
@@ -105,13 +105,6 @@ function Movement({
           {d.centerId === id ? 'חזרה למקום שלי' : 'מעבר למרכז המעגל'}
         </button>
       )}
-      {d.stageOpen &&
-        !r.exercise &&
-        !me.stage &&
-        can(d, id, 'role') &&
-        r.people.filter((p) => p.stage).length < 2 && (
-          <button onClick={() => send({ op: 'stage', id })}>עלייה לבמה</button>
-        )}
       {d.movement === 'free' && (
         <>
           <p>אפשר לגרור את הדמות שלך או להזיז אותה בעזרת החצים.</p>
@@ -135,6 +128,7 @@ function Movement({
   );
 }
 const warmupNames = {
+  choose: 'חימום',
   ball: 'משחק כדור',
   object: 'חפץ דמיוני',
   theatre: 'תרגיל תיאטרון',
@@ -160,6 +154,7 @@ function cue(r: Snapshot) {
     if (d.warmup === 'ball') return 'הכדור אצלך! אפשר למסור לפי הסדר או לבחור דמות במעגל';
     return what + ' אצלך! למי למסור? לחצו על דמות במעגל';
   }
+  if (d.phase === 'warmup' && d.warmup === 'choose') return 'בוחרים חפץ מהארגז';
   if (d.phase === 'warmup' && d.warmup === 'theatre') {
     if (d.improvPartner === id) return 'מאלתרים יחד עם ' + getName(r,d.turn);
     if (d.turn === id) return a.pose ? 'עכשיו תורך להציג. אפשר לבחור תנוחה ב״הכלים שלי״' : 'עכשיו תורך להציג';
@@ -235,14 +230,28 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     notifyMedia,
     lostMedia,
     readDeviceChoice(),
+    r.demoMedia,
   );
   const connected = media.status === 'connected',
     me = r.people.find((p) => p.id === id);
+  // The quiet demo uses a private preview. It never publishes a media track.
+  const quiet = r.seeded && !r.demoMedia;
+  const preview = useDemoCamera(quiet && !frozen && r.started);
+  const camera = quiet ? !!preview.stream : media.camera;
+  const openingCamera = quiet ? preview.waiting : media.openingCamera;
   const joined = useRef(false);
   const stopped = useRef({ camera: 0, mic: 0 });
   const [deviceNote, setDeviceNote] = useState('');
   const stops = d.avStops;
   useEffect(() => {
+    if (quiet) {
+      if (stops?.camera && stops.camera !== stopped.current.camera) {
+        stopped.current.camera = stops.camera;
+        preview.stop();
+        setDeviceNote('צוות ההנחיה כיבה את המצלמה המקומית');
+      }
+      return;
+    }
     if (frozen || media.status === 'failed') {
       takeJoinDevices();
       joined.current = true;
@@ -262,7 +271,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     if (stopCamera || stopMic)
       setDeviceNote(stopCamera && stopMic ? 'צוות ההנחיה כיבה את המצלמה והמיקרופון' :
         stopCamera ? 'צוות ההנחיה כיבה את המצלמה' : 'צוות ההנחיה השתיק את המיקרופון');
-  }, [connected, frozen, media.status, stops?.camera, stops?.mic, r.tools?.canSpeak]);
+  }, [quiet, connected, frozen, media.status, stops?.camera, stops?.mic, r.tools?.canSpeak]);
   useEffect(() => {
     if (!deviceNote) return;
     const t = setTimeout(() => setDeviceNote(''), 3500);
@@ -452,6 +461,14 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 <strong role="status" dir="auto">
                   {a.passing ? cue(r) : note || cue(r)}
                 </strong>
+                {(a.joinStage || (a.active && a.actor)) && (
+                  <button
+                    className={a.joinStage ? 'primary' : ''}
+                    onClick={() => send(direct('stageActor', { id, value: !a.actor }))}
+                  >
+                    {a.actor ? 'חזרה לקהל' : 'עלייה לבמה'}
+                  </button>
+                )}
                 {available.role && (
                   <button
                     className="child-invite"
@@ -516,9 +533,13 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   setPanel(null);
                   void send(direct('turn', { id: who }));
                 } : undefined}
-                video={(who) => (media.room ? <VideoFace room={media.room} identity={who} /> : null)}
+                video={(who) =>
+                  quiet ? (
+                    who === id && preview.stream ? <DemoFace stream={preview.stream} /> : null
+                  ) : media.room ? <VideoFace room={media.room} identity={who} /> : null
+                }
               />
-              {media.room && <RoomAudio room={media.room} />}
+              {media.room && <RoomAudio room={media.room} playback={media.playback} />}
             </section>
             {current && (
               <aside
@@ -640,6 +661,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
           <footer className="child-footer">
             <ChildNotice r={r} send={send} />
             {deviceNote && <div role="status">{deviceNote}</div>}
+            {quiet && preview.error && <div role="alert">{preview.error}</div>}
             {media.error && <div role="alert">{media.error}</div>}
             {media.audioBlocked && <button onClick={media.startAudio}>הפעלת שמע</button>}
             {me?.mediaLost && (
@@ -663,13 +685,14 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 </button>
                 <button
                   className="child-device-control"
-                  aria-label={media.camera ? 'כיבוי מצלמה' : media.openingCamera ? 'ביטול הפעלת מצלמה' : 'הפעלת מצלמה'}
-                  disabled={!connected}
-                  aria-pressed={media.camera}
-                  onClick={media.toggleCamera}
+                  aria-label={camera ? 'כיבוי מצלמה' : openingCamera ? 'ביטול הפעלת מצלמה' : 'הפעלת מצלמה'}
+                  title={quiet ? 'הדגמה שקטה · רק אני רואה את המצלמה' : undefined}
+                  disabled={quiet ? frozen || !r.started : !connected}
+                  aria-pressed={camera}
+                  onClick={quiet ? preview.toggle : media.toggleCamera}
                 >
                   <Icon name="camera" />
-                  <span>{media.camera ? 'כיבוי מצלמה' : media.openingCamera ? 'ביטול' : 'מצלמה'}</span>
+                  <span>{camera ? 'כיבוי מצלמה' : openingCamera ? 'ביטול' : quiet ? 'מצלמה מקומית' : 'מצלמה'}</span>
                 </button>
               </div>
               {((a.active && d.handEnabled) || available.move || available.tools) && (

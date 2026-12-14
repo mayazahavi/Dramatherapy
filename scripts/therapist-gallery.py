@@ -130,8 +130,8 @@ const d=document.querySelector('dialog'),all=[...document.querySelectorAll('.fra
 function show(n){i=(n+all.length)%all.length;d.querySelector('img').src=all[i].querySelector('img').src;document.getElementById('label').textContent=all[i].textContent;if(!d.open)d.showModal()}
 all.forEach((b,n)=>b.onclick=()=>show(n));document.getElementById('next').onclick=()=>show(i+1);document.getElementById('previous').onclick=()=>show(i-1);document.getElementById('close').onclick=()=>d.close();d.onkeydown=e=>{if(e.key==='ArrowLeft')show(i+1);if(e.key==='ArrowRight')show(i-1)}
 </script></html>'''
-assert doc.count('data:image/webp;base64,')==(23 if review else 30 if child else 35) and '#join=' not in doc and 'joinHost=' not in doc
+assert doc.count('data:image/webp;base64,')==(26 if review else 30 if child else 35) and '#join=' not in doc and 'joinHost=' not in doc
 target=root/'docs'/('review-gallery.html' if review else 'child-gallery.html' if child else 'therapist-gallery.html')
 target.write_text(doc, encoding='utf-8')
 assert target.read_text(encoding='utf-8')==doc
-print('Verified 23 review screens.' if review else 'Verified 30 child states.' if child else 'Verified 7 setup screens and 28 meeting states.')
+print('Verified 26 review screens.' if review else 'Verified 30 child states.' if child else 'Verified 7 setup screens and 28 meeting states.')

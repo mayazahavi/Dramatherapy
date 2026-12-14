@@ -1,7 +1,7 @@
 import { BodySize } from './BodySize';
 import { useEffect, useState } from 'react';
 import { nextBallRecipient } from './ballPass';
-import { can, direct, faceChoices, type Role, type Warmup } from './director';
+import { can, direct, faceChoices, type Role } from './director';
 import { active, getName, Pick, Requests, type Panels, type Base } from './RoomKit';
 import { sceneNames, Icon, colorNumber } from './Art';
 import { Glyph } from './Glyph';
@@ -16,12 +16,6 @@ export const poses: Record<string, string> = {
   bow: 'קידה',
   dance: 'ריקוד',
 };
-const warmups: Record<Warmup, string> = {
-  ball: 'משחק כדור',
-  object: 'העברת חפץ דמיוני',
-  theatre: 'תרגילי תיאטרון',
-  motion: 'תנועה והבעות',
-};
 const exercises = {
   theatre: [
     'פתחת דלת ומצאת משהו מפתיע. מה קרה?',
@@ -30,91 +24,6 @@ const exercises = {
   ],
   motion: ['נעשה תנועה וכולם יחזרו אחרינו', 'ננוע כמו הרוח ואז נעצור', 'נחקה הבעת פנים יחד'],
 };
-export function Round({ r, send, sharing }: Base & { sharing: boolean }) {
-  const d = r.director,
-    items = active(r),
-    i = items.findIndex((p) => p.id === d.turn),
-    phase = sharing ? 'sharing' : 'checkin';
-  const prompts = sharing
-    ? ['מה אני לוקח מהמפגש?', 'מה נגע בי בסיפור?', 'איך אני מרגיש עכשיו?']
-    : ['איך הגעתי היום למפגש?', 'איזו תחושה הבאתי איתי?', 'אם הייתי צבע, איזה צבע הייתי היום?'];
-  const [q, set] = useState((d.phase === phase && d.question) || prompts[0]);
-  const turn = (id: string) => send(direct('turn', { id }));
-  const step = (n: number) => turn(items[i < 0 ? 0 : (i + n + items.length) % items.length].id);
-  async function begin() {
-    if (d.phase === phase) await send(direct('question', { value: q }));
-    else await send(direct('phase', { value: phase, first: items[0]?.id, question: q }));
-  }
-  return (
-    <>
-      <p>
-        {sharing
-          ? 'שיתוף מחזיר את כולם למעגל ומסיר את הדמויות והתפאורה.'
-          : 'אפשר לבחור שאלה או לכתוב אחת משלך. אפשר גם לדלג על תור.'}
-      </p>
-      <label className="dt-label">
-        שאלה לבחירה
-        <select value={prompts.includes(q) ? q : ''} onChange={(e) => set(e.target.value)}>
-          {prompts.map((v) => (
-            <option key={v}>{v}</option>
-          ))}
-          <option value="">שאלה משלי</option>
-        </select>
-      </label>
-      <textarea
-        aria-label="שאלת הסבב"
-        value={q}
-        maxLength={240}
-        rows={2}
-        onChange={(e) => set(e.target.value)}
-      />
-      <button className="primary" onClick={begin}>
-        {d.phase !== phase ? (sharing ? 'מעבר לשיתוף' : 'התחלת סבב') : 'הצגת השאלה לכולם'}
-      </button>
-      {d.phase === phase && (
-        <>
-          <label className="dt-check">
-            בחירת צבע בסבב
-            <input
-              type="checkbox"
-              checked={!!d.expressionEnabled}
-              onChange={(e) => send(direct('allowExpression', { value: e.target.checked }))}
-            />
-          </label>
-          <small>אפשר להעביר את התור בלחיצה על פנים במעגל.</small>
-          {d.question && <button onClick={() => send(direct('questionHidden', { value: !d.questionHidden }))}>
-            {d.questionHidden ? 'החזרת השאלה' : 'הסתרת השאלה'}
-          </button>}
-          {d.skipId && <p role="status">{getName(r, d.skipId)} ביקש לדלג על התור</p>}
-          {items.length > 0 && (
-            <>
-              <Pick
-                title={i < 0 ? 'שיתוף חופשי' : 'בתור עכשיו · ' + (i + 1) + ' מתוך ' + items.length}
-                people={items}
-                value={d.turn}
-                change={turn}
-                empty="ללא סדר קבוע"
-              />
-              <div className="dt-row">
-                <button onClick={() => step(-1)}>הקודם</button>
-                <button onClick={() => step(1)}>דילוג</button>
-                <button onClick={() => step(1)}>הבא בתור</button>
-              </div>
-              <button onClick={() => turn('')}>שיתוף חופשי</button>
-            </>
-          )}
-          <button onClick={() => send(direct('circle'))}>{sharing ? 'סיום השיתוף' : 'סיום הסבב'}</button>
-        </>
-      )}
-    </>
-  );
-}
-export function startWarmup({ r, send }: Base, value: Warmup) {
-  const people = active(r).filter(p => can(r.director, p.id, 'warmup'));
-  const first = value === 'ball' || value === 'object'
-    ? (people.find(p => !p.simulated) ?? people[0])?.id : undefined;
-  return send(direct('warmup', { value, first, object: value === 'object' ? 'כוכב' : '' }));
-}
 export function WarmupPanel({ r, send }: Base) {
   const d = r.director,
     people = active(r).filter((p) => can(d, p.id, 'warmup')),
@@ -142,25 +51,8 @@ export function WarmupPanel({ r, send }: Base) {
   useEffect(() => {
     if (!moving) setPick('');
   }, [moving, d.turn]);
-  async function choose(value: Warmup) {
-    if (!(await startWarmup({ r, send }, value))) return;
-    write('');
-    setPick('');
-    setPose('handsUp');
-  }
   return (
     <>
-      <div className="dt-grid">
-        {(Object.keys(warmups) as Warmup[]).map((k) => (
-          <button
-            aria-pressed={d.phase === 'warmup' && d.warmup === k}
-            key={k}
-            onClick={() => choose(k)}
-          >
-            {warmups[k]}
-          </button>
-        ))}
-      </div>
       {d.phase === 'warmup' && (
         <>
           {d.skipId && <p role="status">{getName(r,d.skipId)} ביקש לדלג</p>}
@@ -290,7 +182,7 @@ export function WarmupPanel({ r, send }: Base) {
                   <option value="clockwise">רק עם כיוון השעון</option>
                 </select>
               </label>
-              <details><summary>אפשרויות מסירה</summary>
+              <div className="dt-stack">
                 <label className="dt-check">לכלול מנחים בסבב
                   <input type="checkbox" checked={d.includeHosts}
                     onChange={e => send(direct('pass', {value:d.pass, includeHosts:e.target.checked}))} />
@@ -299,38 +191,20 @@ export function WarmupPanel({ r, send }: Base) {
                   <input type="checkbox" checked={d.catchEnabled}
                     onChange={e => send(direct('pass', {value:d.pass, catchEnabled:e.target.checked}))} />
                 </label>
-              </details>
+              </div>
             </>
           )}
-          <button onClick={() => send(direct('warmupPaused', { value: !d.warmupPaused }))}>
-            {d.warmupPaused ? 'המשך הפעילות' : 'השהיית הפעילות'}
-          </button>
           <div className="dt-row">
             <button onClick={() => send(direct('resetWarmup'))}>איפוס</button>
-            <button onClick={() => send(direct('circle'))}>סיום החימום</button>
+
           </div>
         </>
       )}
     </>
   );
 }
-export function Space({ r, send, go, layout }: Panels) {
-  const d = r.director,
-    [who, set] = useState(''),
-    attached = d.double?.approved && d.double.accepted ? d.double.id : r.workshop?.double,
-    kids = active(r).filter((p) => p.id !== attached),
-    id = kids.find((p) => p.id === who)?.id || kids[0]?.id || '';
-  function move(dx: number, dy: number) {
-    const pos = layout.current[id] ?? d.positions[id];
-    if (!pos) return;
-    return send(
-      direct('position', {
-        id,
-        x: Math.max(0, Math.min(100, pos[0] + dx)),
-        y: Math.max(0, Math.min(100, pos[1] + dy)),
-      }),
-    );
-  }
+export function Space({ r, send }: Panels) {
+  const d = r.director;
   return (
     <>
       <label className="dt-label">
@@ -350,38 +224,7 @@ export function Space({ r, send, go, layout }: Panels) {
         />
       </label>
       <p>אפשר לגרור דמות על הבמה בעכבר או במגע. כשהעיפרון פעיל, מסיימים לצייר לפני הגרירה.</p>
-      {id && (
-        <>
-          <Pick title="מיקום משתתף" people={kids} value={id} change={set} />
-          <button onClick={() => go('permissions', id)}>הרשאות אישיות</button>
-          {!d.stageOpen && (
-            <button onClick={() => send(direct('center', { id: d.centerId === id ? '' : id }))}>
-              {d.centerId === id ? 'החזרה למקום' : 'העברה למרכז'}
-            </button>
-          )}
-          <div className="dt-grid">
-            {(
-              [
-                ['ימינה', 8, 0],
-                ['שמאלה', -8, 0],
-                ['למעלה', 0, -8],
-                ['למטה', 0, 8],
-              ] as const
-            ).map(([name, dx, dy]) => (
-              <button key={name} onClick={() => move(dx, dy)}>
-                {name}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
       <button onClick={() => send(direct('resetPositions'))}>איפוס מיקומים</button>
-      <button
-        className="primary"
-        onClick={() => send(direct(d.stageOpen ? 'circle' : 'stageOpen', { value: true }))}
-      >
-        {d.stageOpen ? 'החזרת כולם למעגל' : 'פתיחת במה'}
-      </button>
     </>
   );
 }

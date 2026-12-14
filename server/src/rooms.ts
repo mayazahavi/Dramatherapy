@@ -525,6 +525,8 @@ export class Rooms {
       }
       const leavingStage = r.direction.data.stageOpen || r.direction.data.phase === 'stage'
       const hadCast = r.direction.data.cast.length > 0
+      if (c.action === 'stageActor' && this.workshops.view(r.id).enabled)
+        fail('יש לסיים את הסדנה הפעילה לפני מעבר לבמה')
       r.direction.act(r, p, c, this.now())
       if (['permission', 'permissionGroup', 'restore', 'all'].includes(String(c.action)))
         this.reconcileWorkshop(r)
@@ -707,7 +709,8 @@ export class Rooms {
     }
     if (!q.stage) fail('המשתתף צריך להיות על הבמה')
     if (op === 'size') {
-      if (p !== q && (!p.isHost || !q.simulated)) fail('כל משתתף משנה רק את הגודל של עצמו')
+      if (p !== q && (!p.isHost || !q.online || !permitted(r.direction.data, q.id, 'size')))
+        fail('אפשר לשנות את הגודל רק לשחקן מורשה')
       if (typeof c.value !== 'number' || ![0.75, 1, 1.25, 1.5].includes(c.value))
         return fail('גודל לא תקין')
       q.size = c.value

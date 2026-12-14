@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useReducer } from 'react'
 import {
+  AudioPresets,
   Room,
   RoomEvent,
   Track,
@@ -15,6 +16,50 @@ type Status = 'off' | 'connecting' | 'connected' | 'failed'
 type Notify = (generation: string) => void
 type Devices = { cameraId?: string; microphoneId?: string; speakerId?: string }
 
+// A facilitator may open the participant invitation in a second tab for a
+// rehearsal. Both microphones then come from the same computer. Discover
+// these copies by transient LiveKit SIDs only, never by device, ticket or name.
+function useDemoPlayback(room: Room | null) {
+  const [siblings, setSiblings] = useState<ReadonlySet<string>>(new Set())
+  const [listen, setListen] = useState(false)
+  useEffect(() => {
+    setSiblings(new Set())
+    setListen(false)
+    if (!room || typeof BroadcastChannel === 'undefined') return
+    let channel: BroadcastChannel
+    try {
+      channel = new BroadcastChannel('stage-demo-' + room.name)
+    } catch {
+      // Private contexts can block cross-tab messaging. Keep normal playback.
+      return
+    }
+    const sid = room.localParticipant.sid
+    const remove = (peer: { sid: string }) => {
+      setSiblings(previous => {
+        if (!previous.has(peer.sid)) return previous
+        const next = new Set(previous)
+        next.delete(peer.sid)
+        return next
+      })
+    }
+    channel.onmessage = ({ data }) => {
+      if (typeof data?.sid !== 'string' || data.sid === sid) return
+      if (data.type === 'leave') return remove(data)
+      if (data.type !== 'join' && data.type !== 'present') return
+      setSiblings(previous => previous.has(data.sid) ? previous : new Set(previous).add(data.sid))
+      if (data.type === 'join') channel.postMessage({ type: 'present', sid })
+    }
+    room.on(RoomEvent.ParticipantDisconnected, remove)
+    channel.postMessage({ type: 'join', sid })
+    return () => {
+      room.off(RoomEvent.ParticipantDisconnected, remove)
+      channel.postMessage({ type: 'leave', sid })
+      channel.close()
+    }
+  }, [room])
+  return { siblings, listen, setListen }
+}
+
 // Device capture is separate from connecting. Never persist a ticket.
 export function useStageMedia(
   ticket: MediaTicket | null | undefined,
@@ -22,6 +67,7 @@ export function useStageMedia(
   onConnected: Notify,
   onLost?: Notify,
   devices?: Devices,
+  demo = false,
 ) {
   const [room, setRoom] = useState<Room | null>(null)
   const [status, setStatus] = useState<Status>('off')
@@ -51,7 +97,15 @@ export function useStageMedia(
     const instance = new Room({
       dynacast: true,
       adaptiveStream: true,
-      audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audioCaptureDefaults: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        voiceIsolation: false,
+      },
+      // Keep quiet syllables in the stream, with Opus redundancy for loss.
+      publishDefaults: { audioPreset: AudioPresets.speech, dtx: false, red: true },
       ...(selected.current.speakerId
         ? { audioOutput: { deviceId: selected.current.speakerId } }
         : {}),
@@ -121,6 +175,7 @@ export function useStageMedia(
   }, [active, url, token, generation])
 
   const current = active && ticket && status === 'connected' ? room : null
+  const playback = useDemoPlayback(demo ? current : null)
   const opening = (source: Track.Source) => {
     const entry = pending.current.get(source)
     return !!current && entry?.owner === current && !entry.cancelled
@@ -215,6 +270,7 @@ export function useStageMedia(
   return {
     quality: current?.localParticipant.connectionQuality,
     room: current,
+    playback,
     status,
     error,
     audioBlocked,
@@ -341,12 +397,16 @@ function Speaker({ track }: { track: RemoteAudioTrack | LocalAudioTrack }) {
   return <audio ref={ref} autoPlay hidden />
 }
 
-export function RoomAudio({ room }: { room: Room | null }) {
+export function RoomAudio({ room, playback }: {
+  room: Room | null
+  playback: ReturnType<typeof useDemoPlayback>
+}) {
   useTrackEvents(room)
   if (!room) return null
   return (
     <>
       {Array.from(room.remoteParticipants.values(), (participant) => {
+        if (!playback.listen && playback.siblings.has(participant.sid)) return null
         const pub = participant.getTrackPublication(Track.Source.Microphone)
         return pub?.audioTrack && !pub.isMuted ? (
           <Speaker key={pub.trackSid} track={pub.audioTrack} />

@@ -26,15 +26,27 @@ export function childActions(r: Snapshot) {
   const improvising = d.phase === 'warmup' && d.warmup === 'theatre' && (d.turn === id || d.improvPartner === id);
   const pose = play && allowed('warmup') && (body || motion || improvising);
   const size = play && r.exercise && !!me?.stage && allowed('size');
+  const joinStage =
+    play &&
+    d.stageOpen &&
+    d.phase === 'stage' &&
+    !r.workshop?.enabled &&
+    !body &&
+    !shadow &&
+    !d.swapBusy &&
+    d.double?.id !== id &&
+    !d.roleInvites?.some((q) => q.id === id) &&
+    (d.cast.length > 0 || !r.people.some((p) => p.stage)) &&
+    allowed('role') &&
+    allowed('move') &&
+    d.movement !== 'locked';
   const move =
     play &&
     !shadow &&
     allowed('move') &&
     !audience &&
     d.movement !== 'locked' &&
-    (d.movement === 'free' ||
-      (!d.stageOpen && (!d.centerId || d.centerId === id)) ||
-      (!r.exercise && !me?.stage && allowed('role') && r.people.filter((p) => p.stage).length < 2));
+    (d.movement === 'free' || (!d.stageOpen && (!d.centerId || d.centerId === id)));
   const other = d.cast.some((a) => a.id !== id && r.people.some((p) => p.id === a.id && p.online));
   const swap = play && !!actor && !d.swapBusy && !d.swap && other && allowed('swap');
   const double = play && !actor && !d.doubleBusy && !d.double && other && allowed('double');
@@ -53,6 +65,7 @@ export function childActions(r: Snapshot) {
     pose,
     motion: play && motion,
     size,
+    joinStage,
     move,
     swap,
     double,

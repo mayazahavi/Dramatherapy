@@ -75,6 +75,7 @@ class Facts {
 
 export class SessionTools {
   private speech: Speech = 'free'
+  private talkingStick = false
   private previous?: { phase: string; mode: Speech; ids: string[] }
   private speakers: string[] = []
   private hideNames = false
@@ -210,6 +211,13 @@ export class SessionTools {
       this.speech = this.previous.mode
       this.speakers = this.previous.ids
       this.previous = undefined
+      this.talkingStick = false
+    }
+    if (c.op === 'director' && c.action === 'phase' && c.value === 'sharing' && c.stick === true && d.phase === 'sharing') {
+      this.previous ??= { phase: activity(r), mode: this.speech, ids: this.speakers }
+      this.talkingStick = true
+      this.speech = 'turn'
+      this.speakers = []
     }
     if (c.op === 'approve' && this.mode !== 'off') {
       // New participants have never agreed to the existing collection.
@@ -232,6 +240,7 @@ export class SessionTools {
       speech: this.speech,
       canSpeak: this.speak(r, p),
       speechScoped: !!this.previous,
+      talkingStick: this.talkingStick,
       speakers: p.isHost ? [...this.speakers] : undefined,
       hideNames: this.hideNames,
       reactions: this.mayReact(p),
@@ -326,12 +335,21 @@ export class SessionTools {
         else return deny()
         this.effects = []
         break
+      case 'releaseStick': {
+        if (!this.talkingStick || this.previous?.phase !== 'sharing') return deny()
+        this.talkingStick = false
+        this.speech = this.previous.mode
+        this.speakers = this.previous.ids
+        this.previous = undefined
+        return
+      }
       case 'speech': {
         if (!speechModes.includes(c.mode as Speech)) return deny()
         const selected = c.mode === 'selected' ? ids() : []
         if (c.activityOnly === true && d.phase !== 'open')
           this.previous ??= { phase: activity(r), mode: this.speech, ids: this.speakers }
         else this.previous = undefined
+        this.talkingStick = false
         this.speech = c.mode as Speech
         this.speakers = selected
         break

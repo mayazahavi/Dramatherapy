@@ -17,8 +17,36 @@ type Vision = {
   FaceLandmarker: { createFromOptions(files: unknown, options: object): Promise<Landmarker> };
 };
 
+// Use the relative nose position rather than absolute image pixels for rotation.
+// A centered face can turn without translating across the whole frame.
+export function headPose(face: Landmark[], videoWidth: number, videoHeight: number) {
+  const nose = face[1],
+    left = face[234],
+    right = face[454],
+    forehead = face[10],
+    chin = face[152];
+  if (![nose, left, right, forehead, chin].every((p) => p && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1))
+    return;
+  const x = (left.x + right.x) / 2,
+    y = (forehead.y + chin.y) / 2;
+  const width = Math.abs(right.x - left.x),
+    height = chin.y - forehead.y;
+  if (width <= 0 || height <= 0) return;
+  return {
+    x: x * videoWidth,
+    y: y * videoHeight,
+    width: width * videoWidth,
+    turn: (nose.x - x) / width,
+    tilt: (nose.y - y) / height,
+  };
+}
+
 export async function loadHeadVision() {
-  if (!import.meta.env.DEV || !['localhost', '127.0.0.1'].includes(location.hostname))
+  if (
+    !import.meta.env.DEV ||
+    import.meta.env.VITE_HEAD_ASSETS === '0' ||
+    !['localhost', '127.0.0.1'].includes(location.hostname)
+  )
     throw Error('Local trials only');
   const base = '/gesture-trial/';
   const path = location.origin + base + 'vision_bundle.mjs';
@@ -41,20 +69,10 @@ export async function loadHeadVision() {
         performance.now(),
       );
       if (faceLandmarks.length !== 1 || facialTransformationMatrixes.length !== 1) return;
-      // Reject extreme rotations. Use head translation, not eye tracking, for targeting.
+      // Reject extreme rotations before comparing the direction to the neutral pose.
       const m = facialTransformationMatrixes[0].data;
       if (!(m[10] > 0.74 && m[5] > 0.7)) return;
-      const face = faceLandmarks[0];
-      const left = face[234],
-        right = face[454],
-        forehead = face[10],
-        chin = face[152];
-      if (![left, right, forehead, chin].every((p) => p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1)) return;
-      return {
-        x: ((left.x + right.x) / 2) * video.videoWidth,
-        y: ((forehead.y + chin.y) / 2) * video.videoHeight,
-        width: Math.abs(right.x - left.x) * video.videoWidth,
-      };
+      return headPose(faceLandmarks[0], video.videoWidth, video.videoHeight);
     },
   };
 }

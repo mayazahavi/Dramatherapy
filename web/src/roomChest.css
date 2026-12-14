@@ -1,0 +1,112 @@
+.room-chest {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  direction: ltr;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+.room-chest > * {
+  direction: rtl;
+  pointer-events: auto;
+  background: #fffcfa;
+  color: #34243f;
+  border: 1px solid #e5d9df;
+  border-radius: 14px;
+  box-shadow: 0 4px 16px #38163622;
+}
+.room-chest button,
+.room-chest summary {
+  min-height: 42px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.room-chest .chest-lid {
+  padding: 2px 6px;
+  width: 58px;
+  background: #fffcfaf5;
+}
+.chest-lid svg {
+  display: block;
+  width: 100%;
+}
+.chest-items {
+  display: flex;
+  padding: 4px;
+  align-items: center;
+}
+.chest-items button {
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  padding: 4px 7px;
+  font-size: 13px;
+  color: inherit;
+  gap: 3px;
+}
+.chest-items button .prop-art {
+  display: block;
+  width: 32px;
+  height: 32px;
+  transform: var(--item-position, none);
+  pointer-events: none;
+}
+.room-chest button:is(:hover, :focus-visible, [aria-pressed='true']),
+.chest-items summary:hover {
+  background: #f0e6f8;
+  color: #532377;
+}
+.prop-shelf {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: min(300px, 100%);
+  max-height: 57dvh;
+  overflow: auto;
+}
+.chest-settings {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(310px, 85vw);
+  max-height: min(58dvh, 490px);
+  overflow: auto;
+  padding: 12px;
+}
+@media (min-width: 820px) {
+  .dt-body .dt-menu.room-ribbon button {
+    flex-direction: row;
+    gap: 8px;
+    font-size: 15px;
+  }
+}
+.dt-body .dt-menu.room-ribbon button[aria-current] {
+  background: #633c81;
+  color: white;
+}
+@media (max-width: 540px) {
+  .room-chest {
+    left: 6px;
+    top: 6px;
+    gap: 4px;
+    max-width: calc(100% - 12px);
+  }
+  .room-chest .chest-lid {
+    width: 46px;
+  }
+  .chest-items button {
+    padding: 4px;
+    font-size: 12px;
+  }
+}

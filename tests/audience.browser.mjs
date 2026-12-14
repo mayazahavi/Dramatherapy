@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
 const port = process.env.STAGE_TEST_WEB || '4310'
-assert.match(port, /^(4310|4312|4410|4420)$/)
+assert.ok(Number.isInteger(Number(port)) && Number(port) >= 1024 && Number(port) < 65535)
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const browser = await chromium.launch({
   executablePath: process.env.STAGE_BROWSER_BIN || (existsSync(chrome) ? chrome : undefined),
@@ -15,6 +15,10 @@ p.on('pageerror', e => errors.push(e.message))
 const side = p.locator('.dt-side')
 const button = (root, name) => root.getByRole('button', { name, exact: true })
 const click = name => button(side, name).click()
+const stageAction = async (name, action) => {
+  await button(p, 'פעולות מהירות עבור ' + name).click()
+  await button(p.locator('.stage-direct'), action).click()
+}
 async function check(n) {
   await p.evaluate(() => document.fonts.ready)
   await p.waitForFunction(count => document.querySelectorAll('.actor.seated').length === count, n)
@@ -42,7 +46,6 @@ try {
   await p.locator('.shared-studio.circle').waitFor()
   assert.equal(await p.locator('.audience-cushion').count(), 0)
   await click('מעבר לבמה')
-  await click('מעבר לבמה')
   await p.locator('.shared-studio.performing').waitFor()
   await check(4)
   for (const [width, height] of [[1080,1920], [390,844], [1366,768]]) {
@@ -50,18 +53,29 @@ try {
     await check(4)
   }
   if (!(await side.isVisible())) await p.locator('.dt-reveal').click()
-  if (!(await button(side, 'אור · העלאה לבמה').isVisible())) await click('מעבר לבמה')
   for (const [i, name] of ['אור','גל'].entries()) {
-    await click(name + ' · העלאה לבמה')
+    await stageAction(name, 'העלאה לבמה')
     await check(3 - i)
   }
   for (const [i, name] of ['גל','אור'].entries()) {
-    await click(name + ' · החזרה לקהל')
+    await stageAction(name, 'חזרה לקהל')
     await check(i + 3)
   }
-  await click('סיום וחזרה למעגל')
+  await click('פתיחה במעגל')
   await p.locator('.shared-studio.circle').waitFor()
   assert.equal(await p.locator('.audience-cushion').count(), 0)
+  // The participant list and direct stage actions must operate on the same cast.
+  for (const [i, name] of ['גל', 'טל', 'אור'].entries()) {
+    await button(p, 'משתתפים במפגש').click()
+    await click('פעולות עבור ' + name)
+    await click('העברה לבמה')
+    await check(3 - i)
+  }
+  await click('חזרה לתפריט')
+  assert.ok((await p.locator('.lead-player').innerText()).includes('גל'))
+  await stageAction('גל', 'חזרה לקהל')
+  await check(2)
+  assert.ok((await p.locator('.lead-player').innerText()).includes('טל'))
   assert.deepEqual(errors, [])
-  console.log('PASS audience 4,3,2,3,4 and circle at ' + port)
+  console.log('PASS audience 4,3,2,3,4, circle and compatible roster actions at ' + port)
 } finally { await browser.close() }

@@ -1,11 +1,12 @@
 import { joinChild } from './join-child.mjs';
+import { openStageTool } from './stage-tools.mjs';
 import { chromium } from 'playwright';
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 const req = createRequire(import.meta.url),
-  base = process.env.STAGE_TEST_WEB === '4312' ? 'http://127.0.0.1:4312' : 'http://127.0.0.1:4310';
+  base = 'http://127.0.0.1:' + (Number(process.env.STAGE_TEST_WEB) || 4310);
 const B =
   process.env.STAGE_BROWSER_BIN ||
   (existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
@@ -71,6 +72,9 @@ try {
   await h.screenshot({ path: dir + family + '-welcome.png' });
   await scan(h, 'welcome');
   await btn(h, 'פתיחת הדגמה').click();
+  const quiet = btn(h, 'הדגמה שקטה');
+  await quiet.or(h.locator('.actor.facilitator')).first().waitFor();
+  if (await quiet.isVisible()) await quiet.click();
   await h.locator('.dt-menu').waitFor();
   await btn(h, 'הזמנה למפגש').click();
   const link = await h.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href');
@@ -85,7 +89,9 @@ try {
   await child.waitForFunction(() => document.querySelectorAll('.actor').length === 5);
   const side = h.locator('.dt-side');
   await btn(side, 'חזרה לתפריט').click();
-  await btn(side, 'משחקי תפקידים').click();
+  await btn(side, 'מעבר לבמה').click();
+  await h.locator('.theater.performing').waitFor();
+  await openStageTool(h, 'הכנת תפקידים מראש');
   await h.getByLabel('תפקיד בסצנה 1').fill('מורה');
   await h.getByLabel('תפקיד בסצנה 2').fill('תלמיד');
   await btn(side, 'התחלת משחק ופתיחת במה').click();
@@ -97,8 +103,8 @@ try {
       (x) => x.textContent.includes('אור') && x.textContent.includes('תלמיד'),
     ),
   );
-  await btn(side, 'חזרה לתפריט').click();
-  await btn(side, 'שינוי גודל הגוף').click();
+  await btn(side, 'חזרה למשחק').click();
+  await btn(side, 'גודל הגוף').click();
   const hostTimes = [],
     peerTimes = [];
   for (let i = 0; i < 24; i++) {

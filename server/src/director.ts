@@ -173,6 +173,16 @@ function revokeDirection(d: Director) {
   d.roleInvites = []
   d.artConsent = []
 }
+// Blank role names mean the scene is being improvised. The story owner stays
+// the same during an exchange, even when the two actors trade places.
+function roleLabel(d: Director, entry: Role) {
+  return entry.role || (entry.id === d.lead ? 'בעל הסיפור' : 'אגו מסייע')
+}
+function changeLead(d: Director, id: string) {
+  revokeDirection(d)
+  d.swap = null
+  d.lead = id
+}
 function releaseActor(d: Director, id: string) {
   d.sceneReady = false
   if (d.chair.actor === id) {
@@ -187,6 +197,19 @@ function releaseActor(d: Director, id: string) {
   delete d.motionFaces[id]
   delete d.positions[id]
   removeDecor(d, id)
+}
+function seatActor(r: Room, d: Director, id: string) {
+  const person = r.members.get(id)
+  if (person) {
+    person.stage = false
+    person.role = ''
+    person.size = 1
+  }
+  d.cast = d.cast.filter((a) => a.id !== id)
+  d.originalCast = d.originalCast.filter((a) => a.id !== id)
+  releaseActor(d, id)
+  d.swap = null
+  if (d.double?.target === id) clearDouble(d)
 }
 function directing(d: Director, id: string) {
   return d.leadDirecting && d.lead === id && d.stageOpen && !d.activityPaused && permitted(d, id, 'role')
@@ -307,6 +330,8 @@ export class Direction {
     if (v && now - v.at >= 30_000) this.prompts.delete(p.id)
     return {
       ...d,
+      cast: d.cast.map((actor) => ({ ...actor, role: roleLabel(d, actor) })),
+      originalCast: d.originalCast.map((actor) => ({ ...actor, role: roleLabel(d, actor) })),
       artOffers: p.isHost ? d.artOffers : d.artOffers.filter((q) => q.author === p.id),
       swapBusy: !!d.swap,
       doubleBusy: !!d.double,
@@ -450,7 +475,10 @@ export class Direction {
       if (key === 'draw') {
         if (c.action === 'removeStroke') check(d.stageOpen)
         check(!d.activityPaused, 'הפעילות מושהית')
-        if (p.isHost && typeof c.artist === 'string') check(permitted(d, c.artist, 'draw'))
+        if (p.isHost && typeof c.artist === 'string') {
+          if (c.artist === p.id) check(d.stageOpen && !d.creationPaused)
+          else check(permitted(d, c.artist, 'draw'))
+        }
       }
       if (!p.isHost && key === 'move') check(!d.warmupPaused && d.movement !== 'locked')
       if (!p.isHost && key === 'warmup') check(!d.warmupPaused)
@@ -671,6 +699,7 @@ export class Direction {
         d.question = ''
         d.centerId = ''
       }
+      if (phase === 'warmup' && d.phase !== phase) d.warmup = 'choose'
       d.phase = phase
       if (first) changeTurn(d, first)
       if (question !== undefined) {
@@ -810,6 +839,13 @@ export class Direction {
       Object.assign(d, { pass, includeHosts, catchEnabled, catchUntil: 0, turnSeq: d.turnSeq + 1 })
       return
     }
+    if (action === 'putAway') {
+      host(p)
+      check(d.phase === 'warmup')
+      resetWarmup(d)
+      d.warmup = 'choose'
+      return
+    }
     if (action === 'resetWarmup') {
       host(p)
       resetWarmup(d)
@@ -874,6 +910,7 @@ export class Direction {
       return
     }
     if (action === 'turn') {
+      check(d.phase !== 'warmup' || d.warmup !== 'choose')
       check(['checkin', 'warmup', 'sharing'].includes(d.phase) && !d.warmupPaused, 'אין כרגע סבב פעיל')
       if (!p.isHost) {
         privilege('warmup')
@@ -1029,9 +1066,67 @@ export class Direction {
     const sync = () => {
       for (const entry of d.cast) {
         const q = child(r, entry.id, true)
-        q.role = entry.role
+        q.role = roleLabel(d, entry)
         q.stage = true
       }
+    }
+    if (action === 'stageLead') {
+      host(p)
+      check(d.stageOpen && !d.activityPaused)
+      const id = child(r, assigned(c.id).id).id
+      check(permitted(d, id, 'role'))
+      if (d.lead !== id) {
+        changeLead(d, id)
+        sync()
+      }
+      return
+    }
+    if (action === 'stageActor') {
+      const entering = bool(c.value)
+      check(d.stageOpen && d.phase === 'stage' && (p.isHost || p.id === c.id))
+      if (entering) {
+        const actor = child(r, c.id)
+        const id = actor.id
+        if (!p.isHost) {
+          requirePermission(d, p, 'move')
+          check(d.movement !== 'locked')
+        }
+        check(permitted(d, id, 'role'), 'נדרשת הרשאת השתתפות בתפקידים')
+        check(!d.activityPaused && !d.swap && !actor.stage && !body(d, id) && d.double?.id !== id)
+        check(!d.roleInvites.some((offer) => offer.id === id), 'יש להשיב להצעת התפקיד תחילה')
+        if (!d.cast.length) {
+          check(![...r.members.values()].some((q) => q.stage), 'יש לסיים את התרגיל הקודם')
+          changeLead(d, id)
+          r.exercise = true
+        }
+        d.sceneReady = false
+        d.cast.push({ id, role: '' })
+        d.originalCast.push({ id, role: '' })
+        delete d.positions[id]
+        delete d.poses[id]
+        sync()
+        return
+      }
+      // A participant may always return to the audience, even after permission
+      // to move was revoked. A change of lead must invalidate delegated access.
+      const id = assigned(c.id).id
+      if (id === d.lead) {
+        const next = d.cast.find((a) => {
+          const member = r.members.get(a.id)
+          return a.id !== id && member?.online && member.membership === 'admitted' && permitted(d, a.id, 'role')
+        })
+        if (!next) {
+          clearActivity(r)
+          d.positions = {}
+          d.poses = {}
+          return
+        }
+        changeLead(d, next.id)
+        const actor = child(r, next.id)
+        actor.role = roleLabel(d, next)
+      }
+      seatActor(r, d, id)
+      return
     }
     if (action === 'launch') {
       host(p)
@@ -1260,7 +1355,6 @@ export class Direction {
         old.role = ''
         old.size = 1
       }
-      next.role = slot.role
       next.stage = true
       next.size = 1
       transferRoleArt(d, new Map([[previous, next.id]]))
@@ -1271,6 +1365,7 @@ export class Direction {
         revokeDirection(d)
         d.lead = next.id
       }
+      next.role = roleLabel(d, slot)
       d.swap = null
       clearDouble(d)
       releaseActor(d, previous)
@@ -1291,17 +1386,7 @@ export class Direction {
       }
       const q = assigned(action === 'removeActor' ? c.id : p.id)
       check(q.id !== d.lead, 'להחלפת מספר הסיפור יש לסיים את הפעילות')
-      const m = r.members.get(q.id)
-      if (m) {
-        m.stage = false
-        m.role = ''
-        m.size = 1
-      }
-      d.cast = d.cast.filter((a) => a.id !== q.id)
-      d.originalCast = d.originalCast.filter((a) => a.id !== q.id)
-      releaseActor(d, q.id)
-      d.swap = null
-      if (d.double?.target === q.id) clearDouble(d)
+      seatActor(r, d, q.id)
       return
     }
     if (['approveSwap', 'acceptSwap', 'cancelSwap'].includes(String(action)))

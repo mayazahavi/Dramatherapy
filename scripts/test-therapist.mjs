@@ -103,6 +103,7 @@ try {
       'child-states',
       'account-workshop',
       'direct-stage',
+      'cast-drag',
       'creative-live',
       'session-tools',
       'therapist',

@@ -24,7 +24,7 @@ import { HeadControl, allowAdultTrial } from './HeadControl';
 import { PropTools } from './CreativeProps';
 import { useStageRemoval } from './StageRemoval';
 type Media = Parameters<typeof useMediaActivity>[0];
-type Move = (pos: Point) => void;
+type Move = (pos: Point, pointer?: Point) => void;
 type StageProps = {
   room?: Snapshot;
   send?: ReturnType<typeof useRoom>['command'];
@@ -79,7 +79,10 @@ function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, s
           if (!from || from.id !== e.pointerId) return;
           e.stopPropagation();
           if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > 3)
-            from.startMove?.([adjust(0, e.clientX - from.x), adjust(1, e.clientY - from.y)]);
+            from.startMove?.(
+              [adjust(0, e.clientX - from.x), adjust(1, e.clientY - from.y)],
+              [e.clientX, e.clientY],
+            );
           else select?.();
           cancel();
         },
@@ -224,6 +227,37 @@ function StickBody({ pose, cloth }: { pose: string; cloth?: string }) {
   );
 }
 const bodyInk = ['#6c2787', '#254d91', '#19716a', '#9a4567', '#854826'];
+function useChestReturn(enabled:boolean, putAway:()=>void) {
+  const from=useRef<{id:number;x:number;y:number}|null>(null);
+  const moved=useRef(false);
+  const handlers={
+    onPointerDown(e:PointerEvent<HTMLElement>){
+      if(!enabled||e.button!==0||!e.isPrimary)return;
+      e.stopPropagation();
+      moved.current=false;
+      from.current={id:e.pointerId,x:e.clientX,y:e.clientY};
+      e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    onPointerMove(e:PointerEvent<HTMLElement>){
+      const a=from.current;
+      if(!a||a.id!==e.pointerId)return;
+      const x=e.clientX-a.x,y=e.clientY-a.y;
+      if(Math.hypot(x,y)>6)moved.current=true;
+      if(moved.current)e.currentTarget.style.translate=x+'px '+y+'px';
+    },
+    onLostPointerCapture(e:PointerEvent<HTMLElement>){
+      from.current=null;
+      e.currentTarget.style.translate='';
+    },
+    onPointerUp(e:PointerEvent<HTMLElement>){
+      if(!enabled||from.current?.id!==e.pointerId||!moved.current)return;
+      const lid=e.currentTarget.closest('.dt-scene')?.querySelector('.chest-lid');
+      if(lid && document.elementsFromPoint(e.clientX,e.clientY).includes(lid))putAway();
+    },
+  };
+  return {handlers,moved};
+}
+
 function Avatar({
   person: p,
   slot: box,
@@ -264,6 +298,7 @@ function Avatar({
   children: ReactNode;
 }) {
   const d = stage.room?.director;
+  const stick=useChestReturn(!!stage.room?.isHost,()=>void stage.send?.({op:'session',action:'releaseStick'}));
   const [W, H] = size,
     center: Point = [box.x, box.y];
   const select = choose ?? (!p.isHost && stage.movement?.select ? () => stage.movement?.select?.(p.id) : undefined);
@@ -360,7 +395,7 @@ function Avatar({
         <div className="audience-cushion" aria-hidden="true" style={{ width: box.cushionWidth }} />
       )}
       <div className="figure" style={{ '--body-scale': p.size } as CSSProperties}>
-        {box.stage && activity.speaking && w >= 56 && (
+        {activity.speaking && w >= 56 && (
           <svg className="actor-voice" viewBox="0 0 36 48" aria-hidden="true">
             <path
               d="M5 23 24 17M5 12 14 3M6 34 23 39"
@@ -409,6 +444,8 @@ function Avatar({
             style={{ backgroundColor: expression }}
           />
         )}
+        {turn && d?.phase==='sharing' && stage.room?.tools?.talkingStick &&
+          <span {...stick.handlers} role="img" aria-label="מקל הדיבור" className="talk-stick" data-return={stage.room.isHost||undefined} onClick={e=>e.stopPropagation()}><PropArt kind="stick" color="#d79132"/></span>}
         {motionFace && <span className="studio-motion-face" role="img" aria-label={motionFace.label}>{motionFace.icon}</span>}
         {d?.hands?.includes(p.id) && (
           <i className="raised-hand" role="img" aria-label="יד מורמת">
@@ -461,8 +498,8 @@ function Avatar({
               ))}
           </div>
         )}
-        {picked && box.stage && box.body && p.stage && stage.send && stage.room?.exercise &&
-          (stage.room.isHost ? p.simulated : self && d && can(d, p.id, 'size')) &&
+        {box.stage && box.body && p.stage && stage.send && stage.room?.exercise &&
+          self && d && !d.activityPaused && !stage.drawing && can(d, p.id, 'size') &&
           <BodyHandle person={p} send={stage.send} />}
         {items
           .filter((q) => ['crown', 'hat'].includes(q.kind))
@@ -512,7 +549,42 @@ function CenterPrompt({
   );
 }
 
+function RoundQuestion({room,subtitle,send}:{room:Snapshot;subtitle?:string;send:NonNullable<StageProps['send']>}) {
+  const d=room.director;
+  const [value,edit]=useState<string|null>(null);
+  const act=async (action:string,fields:Record<string,unknown>)=>{
+    if(await send(direct(action,fields))) edit(null);
+  };
+  const prompts=d.phase==='sharing'
+    ? ['מה אני לוקח מהמפגש?', 'מה נגע בי בסיפור?', 'איך אני מרגיש עכשיו?']
+    : ['איך הגעתי היום למפגש?', 'איזו תחושה הבאתי איתי?', 'אם הייתי צבע, איזה צבע הייתי היום?'];
+  if(value===null) return d.questionHidden ?
+    <button className="round-restore" onClick={()=>act('questionHidden',{value:false})}>החזרת השאלה</button> :
+    <button className="round-question" aria-label="עריכת שאלת הסבב" onClick={()=>edit(d.question)}>
+      <CenterPrompt title={d.question||'הוספת שאלה'} subtitle={subtitle}/>
+      <small>עריכה</small>
+    </button>;
+  return (
+    <form className="round-edit" onSubmit={e=>{
+      e.preventDefault();
+      if(value.trim())void act('question',{value:value.trim()});
+    }} onKeyDown={e=>{if(e.key==='Escape')edit(null)}}>
+      <input aria-label="שאלת הסבב" autoFocus onFocus={e=>e.target.select()} maxLength={240}
+        list="round-presets" value={value} onChange={e=>edit(e.target.value)}/>
+      <datalist id="round-presets">{prompts.map(p=><option key={p}>{p}</option>)}</datalist>
+      <button disabled={!value.trim()}>הצגת השאלה לכולם</button>
+      <button type="button" onClick={()=>edit(null)}>ביטול</button>
+      <div>
+        <button type="button" onClick={()=>act('questionHidden',{value:true})}>הסתרת השאלה</button>
+        {room.tools?.speech!=='turn' && d.turn &&
+          <button type="button" onClick={()=>act('turn',{id:''})}>שיתוף חופשי</button>}
+      </div>
+    </form>
+  );
+}
+
 export function Stage(props: StageProps) {
+
   const { people, room, send, scene, video, workshop, movement, drawing, preview, center, mediaRoom } =
     props;
   const d = room?.director;
@@ -591,6 +663,9 @@ export function Stage(props: StageProps) {
   }, [movement?.layout, slots, W, H]);
   const cast = slots.filter((p) => p.stage);
   const count = slots.length - cast.length;
+  // Derive the drop zone from the first audience row, including portrait layouts.
+  // Use the pointer at release: an actor's tall body cannot follow it down to a seat.
+  const audienceTop = Math.min(H * 0.78, ...slots.filter(p => !p.stage).map(p => p.y - p.h / 2));
   const selected = slots.find((q) => q.id === d?.turn);
   const label = online.find((q) => q.id === d?.turn)?.name;
   const isWarm = d?.phase === 'warmup',
@@ -606,6 +681,7 @@ export function Stage(props: StageProps) {
   const available = !!room && !!send && room.status === 'active' && !pressure;
   const removal = useStageRemoval(available && d?.stageOpen ? room : undefined, send);
   const actionable = available && !drawing && !removal.active;
+  const itemReturn=useChestReturn(!!room?.isHost&&actionable,()=>void send!(direct('putAway')));
   const edit = (item: Prop): Move | undefined =>
     actionable &&
     d &&
@@ -614,7 +690,14 @@ export function Stage(props: StageProps) {
         (item.target === room!.selfId ||
           (item.owner === room!.selfId &&
             (!item.target || directs(d, room!.selfId, item.target, 'props'))))))
-      ? ([x, y]) => void send!(direct('editProp', { id: item.id, rev:item.rev, x, y }))
+      ? ([x, y], pointer) => {
+          const ref = { id: item.id, rev: item.rev };
+          const lid = pointer && room!.isHost && theater.current?.closest('.dt-scene')?.querySelector('.chest-lid');
+          if (pointer && lid && document.elementsFromPoint(...pointer).includes(lid)) {
+            close();
+            void send!(direct('removeProp', ref));
+          } else void send!(direct('editProp', { ...ref, x, y }));
+        }
       : undefined;
   const look = d?.warmup === 'object' ? d.objectLook : undefined;
   const [objectId, setObjectId] = useState('');
@@ -652,7 +735,7 @@ export function Stage(props: StageProps) {
   const itemAction = canCatch ? () => void send!(direct('catch'))
     : canStyle ? () => { close(); openTool('object'); }
     : d?.warmup === 'ball' && actionable && passTo ? () => void send!(direct('turn', {id:passTo})) : undefined;
-  const trial = actionable && !open && !tool && !focusedItem && d && ((room!.seeded && room!.isHost) || allowAdultTrial);
+  const trial = import.meta.env.DEV && actionable && !open && !tool && !focusedItem && d && (room!.seeded || allowAdultTrial);
   const targets = trial ? slots.filter(s => handoff
     ? (room!.isHost || child?.pass) && d.passTargets.includes(s.id)
     : room!.isHost && ['checkin','sharing'].includes(d.phase) && s.id !== d.turn && !online.some(p => p.id === s.id && p.isHost)
@@ -690,8 +773,8 @@ export function Stage(props: StageProps) {
     >
       {removal.controls}
       {trial && d && (canCatch || targets.length > 0) &&
-        <HeadControl key={JSON.stringify([room!.roomId,d.phase,d.turnSeq,canCatch,W,H,targets])}
-          local={() => theater.current?.querySelector<HTMLVideoElement>('.studio-person[data-local] .face video') ?? null}
+        <HeadControl key={JSON.stringify([room!.roomId,room!.selfId,d.phase,d.turnSeq,canCatch,W,H,targets])}
+          local={() => theater.current?.querySelector<HTMLVideoElement>('.studio-person[data-local] .face video, .studio-person .face video.demo-camera') ?? null}
           targets={targets} catching={canCatch}
           commit={id => void send!(canCatch ? direct('catch') : direct('turn',{id}))} />}
       {focusedItem && room && send && <PropTools item={focusedItem} room={room} send={send} done={close}/>}
@@ -749,23 +832,30 @@ export function Stage(props: StageProps) {
             {center}
           </div>
         )}
-        {question && !drawing && (
+        {(question || (actionable && room?.isHost && (d?.phase==='checkin'||d?.phase==='sharing'))) && !drawing && (
           <div
             className={'circle-mid ' + (open || middle ? 'above-actors' : '')}
             style={{ top: open || middle ? H * 0.075 : handoff ? H * 0.37 : H * 0.5 }}
           >
-            <CenterPrompt
-              title={question}
-              small={!!(open || middle || handoff)}
-              subtitle={!pressure && q && label ? turnText : undefined}
-            />
+            {actionable && room?.isHost && d && ['checkin','sharing'].includes(d.phase) ?
+              <RoundQuestion key={d.phase+d.question} room={room} subtitle={label ? turnText : undefined} send={send!}/> :
+              <CenterPrompt title={question} small={!!(open || middle || handoff)}
+                subtitle={!pressure && q && label ? turnText : undefined}/>}
           </div>
         )}
         {slots.map((slot) => {
           const p = online.find((q) => q.id === slot.id)!;
-          const active =
+          const inCast = !!d?.cast.some(a => a.id === p.id);
+          const directStage = actionable && d?.stageOpen && !s && !p.isHost && !slot.pairedWith;
+          const canEnter = directStage && !slot.stage && (room!.isHost
+            ? can(d, p.id, 'role') && !d.swapBusy && !d.roleInvites.some(i => i.id === p.id) &&
+              d.double?.id !== p.id && (d.cast.length > 0 || !cast.length)
+            : p.id === room!.selfId && child?.joinStage);
+          const canReturn = directStage && inCast && (room!.isHost || p.id === room!.selfId);
+          const canPosition =
             actionable &&
             d &&
+            (!directStage || slot.stage) &&
             (room!.isHost ||
               directs(d, room!.selfId, p.id, 'move') ||
               (p.id === room!.selfId &&
@@ -775,8 +865,33 @@ export function Stage(props: StageProps) {
           const drag: Move | undefined =
             !drawing && s?.free && movement && (movement.host || movement.selfId === p.id)
               ? (xy) => movement.commit(p.id, xy)
-              : active
-                ? ([x, y]) => void send!(direct('position', { id: p.id, x, y }))
+              : canPosition || canEnter || canReturn
+                ? ([x, y], pointer) => {
+                    const bounds = theater.current?.getBoundingClientRect();
+                    if (pointer && bounds) {
+                      const px = pointer[0] - bounds.left, py = pointer[1] - bounds.top - offset;
+                      if (px < 0 || px > W || py < 0 || py > H) return;
+                      if (directStage && !slot.stage) {
+                        if (canEnter && py < audienceTop) {
+                          close();
+                          void send!(direct('stageActor', { id: p.id, value: true }));
+                        }
+                        return;
+                      }
+                      if (canReturn && py >= audienceTop) {
+                        close();
+                        void send!(direct('stageActor', { id: p.id, value: false }));
+                        return;
+                      }
+                      if (!open && !s && !handoff && room!.isHost &&
+                          Math.hypot(px - W / 2, py - H / 2) < Math.min(W, H) * 0.13) {
+                        close();
+                        void send!(direct('center', { id: p.id }));
+                        return;
+                      }
+                    }
+                    if (canPosition) void send!(direct('position', { id: p.id, x, y }));
+                  }
                 : undefined;
           const marker =
             s?.turn === p.id
@@ -799,7 +914,7 @@ export function Stage(props: StageProps) {
           const takeTurn = actionable && room!.isHost && d && !multi &&
             (handoff ? d.passTargets.includes(p.id) :
             !p.isHost && (d.phase === 'checkin' || d.phase === 'sharing' ||
-              d.phase === 'warmup' && can(d, p.id, 'warmup')));
+              d.phase === 'warmup' && d.warmup !== 'choose' && can(d, p.id, 'warmup')));
           const choose = takeTurn ? () => void send!(direct('turn', {id:p.id}))
             : quick;
           return (
@@ -848,7 +963,8 @@ export function Stage(props: StageProps) {
           <div
             role={itemAction ? 'button' : 'img'}
             tabIndex={itemAction ? 0 : undefined}
-            onClick={itemAction}
+            {...itemReturn.handlers}
+            onClick={e=>{if(!e.detail||!itemReturn.moved.current)itemAction?.()}}
             onKeyDown={e => {
               if (itemAction && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();

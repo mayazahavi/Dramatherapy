@@ -1,4 +1,5 @@
 import { joinChild } from './join-child.mjs';
+import { openStageTool } from './stage-tools.mjs';
 // Public demo flow only. All participants are synthetic.
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
@@ -9,7 +10,7 @@ const browser = await chromium.launch({
 });
 const btn = (page, name) => page.getByRole('button', { name, exact: true });
 const click = (page, name) => btn(page, name).click();
-const base = 'http://127.0.0.1:' + (process.env.STAGE_TEST_WEB === '4312' ? 4312 : 4310) + '/';
+const base = 'http://127.0.0.1:' + (Number(process.env.STAGE_TEST_WEB) || 4310) + '/';
 try {
   const h = await browser.newPage({ locale: 'he-IL' });
   h.setDefaultTimeout(6800);
@@ -29,6 +30,9 @@ try {
   assert.equal(await guide.locator('video').count(), 0);
   await click(h, 'סגירה');
   await click(h, 'פתיחת הדגמה');
+  const quiet = btn(h, 'הדגמה שקטה');
+  await quiet.or(h.locator('.actor.facilitator')).first().waitFor();
+  if (await quiet.isVisible()) await quiet.click();
   const character = h.locator('.actor').filter({ hasText: 'גל' }).first();
   await character.locator('.face').click();
   await click(h.locator('.stage-direct'), 'כל הפעולות');
@@ -65,14 +69,14 @@ try {
   await b.getByRole('heading', { name: 'הכניסה למפגש לא אושרה' }).waitFor();
   await click(b, 'סגירה');
   await nav('מעבר לבמה');
-  await click(side, 'מעבר לבמה');
-  await click(side, 'הגדרת משחק תפקידים');
+  await h.locator('.theater.performing').waitFor();
+  await openStageTool(h, 'הכנת תפקידים מראש');
   await side.getByLabel('תפקיד בסצנה 1').fill('מורה');
   await side.getByLabel('תפקיד בסצנה 2').fill('תלמיד');
   await click(side, 'התחלת משחק ופתיחת במה');
-  await nav('מעבר לבמה');
-  await btn(side, 'הכפיל').waitFor();
-  await btn(side, 'הכיסא הריק').waitFor();
+  await nav('משחקי תפקידים');
+  await btn(side, 'הוספת כפיל').waitFor();
+  await btn(side, 'כיסא ריק').waitFor();
   await click(side, 'חילופי תפקידים');
   await click(side, 'בקשת החלפה');
   await click(side, 'דחיית החלפה');
@@ -81,13 +85,12 @@ try {
   assert.equal(await side.getByLabel('תפקיד של אור').inputValue(), 'מורה');
   await click(side, 'סיום והשארת הבמה פתוחה');
   await h.locator('.theater.performing').waitFor();
-  await nav('מעבר לבמה');
-  await side.getByText('בחירת שחקנים בהובלת משתתף', { exact: true }).click();
+  await openStageTool(h, 'התנדבות לסיפור וכלי תרגול');
   await click(side, 'פתיחת כלי המפגש');
   await click(side, 'סגירת הכלים');
   await btn(side, 'סגירת הכלים').waitFor({ state: 'detached' });
   assert.equal(await side.locator('details[open]').count(), 0);
-  await click(side, 'סיום וחזרה למעגל');
+  await nav('פתיחה במעגל');
   await h.locator('.theater.circle').waitFor();
   await click(h, 'סיום המפגש');
   await click(h, 'חזרה למפגש');
