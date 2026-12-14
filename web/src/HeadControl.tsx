@@ -11,8 +11,8 @@ type Props = {
   commit: (id?: string) => void;
 };
 
-// Non-demo trials must be deliberately enabled on a local development server.
-export const allowAdultTrial = import.meta.env.DEV && import.meta.env.VITE_STAGE_GESTURES === '1';
+// Explicit deployment opt-in; each participant must still consent locally.
+export const allowAdultTrial = import.meta.env.VITE_STAGE_GESTURES === '1';
 const fallback = 'אפשר להמשיך בלחיצה או במקלדת.';
 const unavailable = 'הניסוי לא זמין בדפדפן הזה. ' + fallback;
 const missing = 'מודל התנועה המקומי לא נטען. במחשב שמריץ את ההדגמה, הריצו בתיקיית הפרויקט';
@@ -22,7 +22,7 @@ const missing = 'מודל התנועה המקומי לא נטען. במחשב ש
 export function HeadControl({ local, targets, catching, commit }: Props) {
   const [state, set] = useState<'idle' | 'intro' | 'active' | 'stopped' | 'missing'>('idle');
   const [hint, show] = useState('');
-  const available = import.meta.env.DEV && ['localhost', '127.0.0.1'].includes(location.hostname);
+  const available = window.isSecureContext && (allowAdultTrial || import.meta.env.DEV);
   useLayoutEffect(() => {
     if (state !== 'active') return;
     let timer = 0,
@@ -121,13 +121,13 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
             } else set('intro');
           }}
         >
-          ניסוי תנועת ראש
+          מסירה בתנועת ראש
         </button>
       ) : (
         <>
           {state === 'intro' ? (
             <>
-              <strong>ניסוי למבוגרים מתנדבים בלבד</strong>
+              <strong>מסירה באמצעות תנועת ראש – בהסכמה</strong>
               {!local() ? (
                 <span>נדרשת מצלמה פעילה. {fallback}</span>
               ) : (
@@ -154,7 +154,7 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
           ) : (
             <span role="status">{hint}</span>
           )}
-          <button onClick={() => set('idle')}>{state === 'active' ? 'ביטול הניסוי' : 'חזרה ללחיצה'}</button>
+          <button onClick={() => set('idle')}>{state === 'active' ? 'עצירת מעקב הראש' : 'חזרה ללחיצה'}</button>
         </>
       )}
     </div>
