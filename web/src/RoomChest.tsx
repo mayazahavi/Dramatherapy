@@ -14,7 +14,7 @@ export function RoomChest({ r, send, go }: Panels) {
     warm = d.phase === 'warmup',
     sharing = d.phase === 'sharing';
   const stick = sharing && r.tools?.talkingStick;
-  const [open, show] = useState(warm);
+  const [open, show] = useState(warm && d.warmup === 'choose');
   const [options, configure] = useState(false);
   useEffect(() => {
     if (warm && d.warmup === 'choose') {
@@ -32,12 +32,12 @@ export function RoomChest({ r, send, go }: Panels) {
       show(false);
     },
   );
-  if ((!warm && !stage && !sharing) || r.workshop?.enabled) return null;
+  if (r.workshop?.enabled) return null;
   const eligible = (kind: Item) => active(r).filter((p) => kind === 'stick' || can(d, p.id, 'warmup'));
   const start = (kind: Item, id?: string) => {
     const people = eligible(kind);
     const first = id ?? (people.find((p) => !p.simulated) ?? people[0])?.id;
-    if (!first) return;
+    if (!first || !people.some((p) => p.id === first)) return;
     configure(false);
     if (kind === 'stick') {
       void send(
@@ -91,7 +91,7 @@ export function RoomChest({ r, send, go }: Panels) {
       </button>
       {open && (
         <div className={'chest-items' + (stage ? ' prop-shelf' : '')}>
-          {stage ? (
+          {stage && (
             <>
               {(Object.keys(catalog) as Kind[]).map((k) => (
                 <button key={k} {...drop.bind(k, () => {})} aria-pressed={drop.placing === k}>
@@ -110,13 +110,13 @@ export function RoomChest({ r, send, go }: Panels) {
               </button>
               <button onClick={() => go('props')}>עיצוב אביזר</button>
             </>
-          ) : (
-            (Object.keys(objects) as Item[])
-              .filter((k) => warm || k === 'stick')
+          )}
+          <div className="chest-activity-items">
+            {(Object.keys(objects) as Item[])
               .map((k) => (
                 <button
                   key={k}
-                  disabled={!eligible(k).length}
+                  disabled={!eligible(k).length || (k === 'stick' ? !!stick : playing && d.warmup === k)}
                   aria-label={objects[k]}
                   title={objects[k]}
                   onPointerDown={(e) => {
@@ -154,8 +154,8 @@ export function RoomChest({ r, send, go }: Panels) {
                     const id = under
                       .find((node) => node.matches('.studio-person[data-id]'))
                       ?.getAttribute('data-id');
-                    if (id && !eligible(k).some((p) => p.id === id)) return;
-                    start(k, id || undefined);
+                    if (!id || !eligible(k).some((p) => p.id === id)) return;
+                    start(k, id);
                   }}
                   onClick={(e) => {
                     if (!e.detail || !drag.current) start(k);
@@ -167,25 +167,8 @@ export function RoomChest({ r, send, go }: Panels) {
                   />
                   {k === 'ball' ? 'כדור' : k === 'object' ? 'חפץ דמיוני' : 'מקל דיבור'}
                 </button>
-              ))
-          )}
-          {warm && (
-            <details>
-              <summary>עוד</summary>
-              {(['theatre', 'motion'] as const).map((value) => (
-                <button
-                  key={value}
-                  onClick={() => {
-                    void send(direct('warmup', { value, first: eligible('ball')[0]?.id }));
-                    configure(true);
-                    show(false);
-                  }}
-                >
-                  {value === 'theatre' ? 'אלתור' : 'תנועה והבעות'}
-                </button>
               ))}
-            </details>
-          )}
+          </div>
         </div>
       )}
       {stick && <button onClick={() => send({ op: 'session', action: 'releaseStick' })}>החזרת המקל</button>}
