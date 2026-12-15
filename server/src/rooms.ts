@@ -212,7 +212,13 @@ export class Rooms {
         r.members.set(p.id, p)
       }
     r.direction.configure(r, { hosts: !seeded && staff ? 2 : 1, ...config })
-    if (seeded) r.direction.data.startedAt = this.now()
+    if (seeded) {
+      r.direction.data.startedAt = this.now()
+      // This hook runs only on creation. A real admission clears the demo
+      // summary, and neither reconnecting nor viewing a room can restart it.
+      if (!r.demoMedia)
+        r.tools.apply(r, h, { action: 'summary', synthetic: true }, r.direction.data.startedAt)
+    }
     this.rooms.set(r.id, r)
     return this.bind(s, r, h)
   }
@@ -332,6 +338,11 @@ export class Rooms {
   }
   roomOf(s: string) {
     return this.sockets.get(s)?.room.id
+  }
+  refreshLiveSummary(id: string) {
+    const room = this.rooms.get(id)
+    if (!room || this.status(room) !== 'active' || room.recovering) return
+    return room.tools.refreshLive(this.now())
   }
   expirePrompts(id: string) {
     return this.rooms.get(id)?.direction.expire(this.now()) ?? false
@@ -457,7 +468,7 @@ export class Rooms {
     const ref = this.sockets.get(s)
     if (!ref?.person.isHost || !this.authorized(s)) return fail('הסיכום אינו זמין')
     ref.room.tools.check(ref.person, c, ref.room.id)
-    return ref.room.tools.generate(ref.room, ref.person, c, this.now())
+    return ref.room.tools.generate(ref.room, ref.person, c)
   }
   act(s: string, c: Op) {
     const ref = this.sockets.get(s)

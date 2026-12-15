@@ -38,6 +38,17 @@ async function drop(page, source, target) {
 async function drag(page, who, height) {
   await drop(page, actor(page, who).locator('.face'), await point(page.locator('.studio-field'), height))
 }
+async function dragDouble(page, name) {
+  const face = actor(page, name).locator('.face')
+  const [x, y] = await point(face)
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y - 20, { steps: 4 })
+  const zone = page.locator('.double-drop').first()
+  await zone.waitFor()
+  await page.mouse.move(...await point(zone), { steps: 10 })
+  await page.mouse.up()
+}
 async function waitCast(page, count, lead) {
   await page.waitForFunction(
     ([count, lead]) => {
@@ -100,6 +111,22 @@ try {
   for (const [i, name] of names.entries()) {
     await drag(host, name, 0.39)
     await waitCast(host, i + 1, 'אור')
+    if (i === 0) {
+      await dragDouble(host, 'גל')
+      await host.locator('.double-player').getByText('כפיל', { exact: true }).waitFor()
+      const lead = await host.locator('.lead-player').boundingBox()
+      const twin = await host.locator('.double-player').boundingBox()
+      assert.ok(twin.x >= lead.x + lead.width || lead.x >= twin.x + twin.width)
+      assert.ok(twin.y + twin.height < lead.y + lead.height)
+      await drag(host, 'גל', 0.9)
+      await waitCast(host, 1, 'אור')
+    } else if (i === 1) {
+      const x = () => actor(host, 'אור').evaluate(el => parseFloat(el.style.left))
+      const before = await x()
+      await button(host, 'החלפת תפקידים על הבמה').click()
+      await host.waitForFunction(x =>
+        parseFloat(document.querySelector('.lead-player').style.left) !== x, before, { timeout: 3000 })
+    }
   }
   await button(host, 'פעולות מהירות עבור גל').click()
   await button(host, 'בחירה כבעל הסיפור').click()
@@ -128,6 +155,16 @@ try {
     await panel.waitFor({ state: 'hidden' })
   }
   await enter.waitFor()
+  await dragDouble(participant, 'דנה')
+  await button(host, 'בקשה חדשה בפעילות').click()
+  await button(host, 'אישור כפיל').waitFor()
+  assert.equal(await host.locator('.double-player').count(), 0)
+  await button(host, 'אישור כפיל').click()
+  await participant.locator('.double-player[data-self]').waitFor()
+  if (await button(host, 'חזרה לתפריט').isVisible()) await button(host, 'חזרה לתפריט').click()
+  await drag(participant, 'דנה', 0.9)
+  await waitCast(host, 1, 'טל')
+  await enter.waitFor()
   await toggleMove()
   await enter.waitFor({ state: 'hidden' })
   await toggleMove()
@@ -135,6 +172,7 @@ try {
   for (const page of [host, participant]) await waitCast(page, 2, 'טל')
   await button(host, 'פעולות מהירות עבור דנה').click()
   await button(panel, 'הגדלת הגוף').click()
+  await button(participant, 'התאמת גודל הגוף').click()
   const slider = participant.locator('.actor[data-self] .body-handle input')
   await participant.waitForFunction(
     () => document.querySelector('.actor[data-self] .body-handle input')?.value === '2',
@@ -150,7 +188,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'PASS circle drag, prop return, 3 actors, lead selection and succession, mobile self-entry, size sync and return',
+    'PASS circle drag, prop return, one-click swap, host and mobile double entry, consent, return, 3 actors, lead succession and size sync',
   )
 } finally {
   await browser.close()

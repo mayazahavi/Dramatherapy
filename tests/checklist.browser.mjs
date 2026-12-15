@@ -47,7 +47,7 @@ try {
   await p.locator('#reset').click();
   await p.locator('#origin').selectOption({ label: 'אפיון הילדים' });
   assert.equal(await visible.count(), 31);
-  await p.locator('#query').fill('התפאורה מוכנה');
+  await p.locator('#query').fill('השיתוף אוטומטי בסיום כל קו');
   assert.deepEqual(await visible.evaluateAll(nodes=>nodes.map(n=>n.id)), ['r244']);
   await p.locator('#reset').click();
   await p.locator('#query').fill('בימוי');

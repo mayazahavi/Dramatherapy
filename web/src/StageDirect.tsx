@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Base } from './RoomKit';
 import { names } from './RoomKit';
+import { useDirectArt } from './CreativePanel';
 import { BodySize } from './BodySize';
 import { poses } from './Activities';
 import { can, direct, permissionKeys } from './director';
@@ -184,6 +185,7 @@ type PeopleTools = Tools & {
 };
 export function PersonTools({ r, send, selected, multi, toggleMulti, close, more }: PeopleTools) {
   const d = r.director;
+  const openArt = useDirectArt();
   const [person] = selected;
   const ids = selected.map((p) => p.id);
   const { id, stage, simulated } = person;
@@ -222,6 +224,9 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
               {cast && d.lead !== id && can(d,id,'role') && !d.swapBusy &&
                 <button onClick={() => act('stageLead',{id})}>בחירה כבעל הסיפור</button>}
             </>
+          )}
+          {openArt && stage && (r.isHost || self) && (
+            <button onClick={() => { close(); openArt({ target: id }); }}>ציור על הדמות</button>
           )}
           {stage && r.exercise && r.isHost && can(d,id,'size') && (
             <BodySize person={person} send={send} />

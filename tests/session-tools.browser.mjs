@@ -53,6 +53,7 @@ try {
   const quiet = button(host, 'הדגמה שקטה')
   await quiet.or(host.locator('.actor.facilitator')).first().waitFor()
   if (await quiet.isVisible()) await quiet.click()
+  await button(host, 'סיכום פעיל').waitFor()
   await click(host, 'הזמנה למפגש')
   const href = await host.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href')
   assert.equal(new URL(href).origin, base)
@@ -88,6 +89,9 @@ try {
   await click(consent, 'כן')
   await button(host, 'סיכום פעיל').waitFor()
   assert.equal(await button(side, 'הכנת טיוטה').count(),0)
+  await side.getByText('סיכום חי לצוות').waitFor()
+  await side.locator('.session-history').getByText(/משתתף 4/).waitFor()
+  assert.equal(await guest.locator('.session-history').count(), 0)
   await menu('פעילויות חימום')
   await click(host, 'משחק כדור')
   for (const name of ['אור', 'גל']) {
@@ -95,10 +99,20 @@ try {
     await host.locator('.actor[data-turn]').getByText(name,{exact:true}).waitFor()
   }
   await menu('פתיחה במעגל')
+  await click(host, 'סיכום פעיל')
+  const live = side.locator('.session-live-summary')
+  const expectModel = process.env.STAGE_TEST_LLAMA === 'yes'
+  await live.getByText(expectModel ? /ניסוח חי בעזרת מודל מקומי/ : /נתוני המפגש בתבנית קבועה/).waitFor({ timeout: 25000 })
+  assert.match(await live.innerText(), /מספר המסירות היה 2|נרשמו 2 מסירות/)
+  assert.equal(await guest.locator('.session-live-summary').count(), 0)
+  console.log('PASS live summary source:', expectModel ? 'local model' : 'template')
   await click(host, 'סיום המפגש')
   await click(host,'לעיון בסיכום')
+  const history = side.locator('.session-history')
+  await history.getByText('משחק כדור', {exact: true}).waitFor()
+  assert.doesNotMatch(await history.innerText(), /(?:^|[^א-ת])(?:דנה|אור|גל|טל)(?![א-ת])/)
+  await history.getByText(/קיבלו תור/).first().waitFor()
   await click(side, 'הכנת טיוטה')
-  const expectModel = process.env.STAGE_TEST_LLAMA === 'yes'
   const source = expectModel ? /ניסוח מוגבל בעזרת מודל מקומי/ : /תבנית עובדתית ללא מודל/
   await side.getByText(source).waitFor({ timeout: 25000 })
   await side.getByText(/מספר המסירות היה 2|נרשמו 2 מסירות/).waitFor()
@@ -113,6 +127,7 @@ try {
   assert.equal(await guest.getByText('טקסט זמני לבדיקה').count(), 0)
   await click(guest, 'הפסקת הסיכום')
   await edit.waitFor({ state: 'hidden' })
+  assert.equal(await host.locator('.session-history').count(), 0)
   await button(side, 'בקשת הסכמה מהקבוצה').waitFor()
   assert.deepEqual(errors, [])
   console.log('PASS: speech, alias, reaction, opt-in, editable facilitator draft and withdrawal')

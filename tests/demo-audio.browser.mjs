@@ -46,6 +46,8 @@ async function profile() {
             samples: s.totalSamplesReceived,
             hidden: s.concealedSamples,
             energy: s.totalAudioEnergy,
+            delay: s.jitterBufferDelay,
+            emitted: s.jitterBufferEmittedCount,
             packets: s.packetsReceived,
           });
         }
@@ -59,7 +61,25 @@ async function profile() {
     const getMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async constraints => {
       const stream = await getMedia(constraints);
-      if (constraints.audio) window.micSettings = stream.getAudioTracks()[0].getSettings();
+      if (constraints.audio) {
+        const device = stream.getAudioTracks()[0];
+        window.micSettings = device.getSettings();
+        // Chrome's default intermittent beep may fall between speech samples.
+        // Use a continuous local tone for deterministic active-speaker events.
+        const context = new AudioContext();
+        const tone = context.createOscillator();
+        const out = context.createMediaStreamDestination();
+        tone.frequency.value = 370;
+        tone.connect(out);
+        tone.start();
+        await context.resume();
+        stream.removeTrack(device);
+        device.stop();
+        const track = out.stream.getAudioTracks()[0];
+        stream.addTrack(track);
+        const stop = track.stop.bind(track);
+        track.stop = () => { stop(); void context.close(); };
+      }
       return stream;
     };
   });
@@ -113,7 +133,27 @@ try {
     assert.equal(settings.channelCount, 1);
   }
   assert.deepEqual(await speakers(pages), [1, 1, 2], 'Independent browser profile must hear and be heard');
+  await click(host, 'הגדרות שיחה');
+  await click(host, 'איסוף לסיכום');
+  await host.getByLabel(/המפגש מיועד לבדיקה/).check();
+  await click(host, 'בקשת הסכמה מהקבוצה');
+  for (const peer of [sibling, remote]) await click(peer.locator('.session-notice'), 'כן');
+  await host.getByRole('button', { name: 'סיכום פעיל', exact: true }).waitFor();
   const sample = () => Promise.all(pages.map(page => page.evaluate(() => window.audioStats())));
+  for (const page of pages) {
+    const steady = await page.locator('.studio-person .face').evaluateAll(faces => faces.every(face => {
+      const actor = face.closest('.studio-person');
+      const original = actor.hasAttribute('data-speaking');
+      const box = () => JSON.stringify(face.getBoundingClientRect());
+      const before = box();
+      actor.toggleAttribute('data-speaking');
+      const unchanged = box() === before;
+      actor.toggleAttribute('data-speaking', original);
+      return unchanged;
+    }));
+    assert.ok(steady);
+    assert.equal(await page.locator('.actor-voice').count(), 0);
+  }
   const start = await sample();
   // Compare exactly the same streams over a fixed observation period.
   await delay(6000);
@@ -131,9 +171,19 @@ try {
       assert.ok(stream.packets > before.packets);
       if (stream.audible) assert.ok(stream.energy > before.energy, 'No signal on an audible track');
       assert.ok(lost / received < 0.05, 'Excessive concealed samples on loopback');
-      report.push({ received, lost, packets: stream.packets - before.packets });
+      const emitted = stream.emitted - before.emitted;
+      const jitterMs = emitted ? Math.round(1000 * (stream.delay - before.delay) / emitted) : null;
+      if (stream.audible) assert.ok(jitterMs !== null && jitterMs < 150, 'Excessive loopback jitter buffering');
+      report.push({ received, lost, packets: stream.packets - before.packets, jitterMs: stream.audible ? jitterMs : 'muted' });
     }
   }
+  await host.getByText(/לפי זיהוי קול/).waitFor({ timeout: 5000 }).catch(async err => {
+    console.error('Speaker indicators', await host.locator('[data-speaking]').count(),
+      await host.locator('.dt-side').innerText());
+    throw err;
+  });
+  assert.equal(await remote.getByText(/לפי זיהוי קול/).count(), 0);
+  console.log('PASS speaker estimate from a synthetic microphone visible only to host');
   await click(host, 'השהיה');
   for (const page of pages) await page.waitForFunction(() => !document.querySelector('audio'));
   console.log('PASS two demo tabs, monitor override, independent peer, 6 active inbound tracks and pause', report);

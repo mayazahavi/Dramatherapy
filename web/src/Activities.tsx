@@ -670,12 +670,22 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'swap'
                 )}
               </>
             ) : (
-              <button
-                className="primary"
-                onClick={() => send(direct('swap', { from, to, asRequest: true }))}
-              >
-                בקשת החלפה
-              </button>
+              <>
+                <button
+                  className="primary"
+                  disabled={!can(d, from, 'swap') || !can(d, to, 'swap')}
+                  onClick={() => send(direct('swap', { from, to }))}
+                >
+                  החלפת תפקידים
+                </button>
+                {r.seeded && actors.every(p => p.id !== from && p.id !== to || p.simulated) ? (
+                  <button onClick={() => send(direct('swap', { from, to, asRequest: true }))}>
+                    בקשת החלפה
+                  </button>
+                ) : (
+                  <small>ההחלפה תתבצע אחרי שהמשתתפים יסכימו.</small>
+                )}
+              </>
             )}
           </>
         ) : (

@@ -103,6 +103,7 @@ try {
       'child-states',
       'account-workshop',
       'direct-stage',
+      'direct-art',
       'cast-drag',
       'room-sync',
       'creative-live',

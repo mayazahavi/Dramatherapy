@@ -223,7 +223,7 @@ export function useRoom() {
       setTicket(mediaAllowed && !exiting.current ? value : null);
     const updateMediaProfile = (profile: string, demoMedia: boolean, roomProtocol?: number) => {
       // Vite updates the client even if the previous dev API is still running.
-      setIncompatibleServer(import.meta.env.DEV && roomProtocol !== 2);
+      setIncompatibleServer(import.meta.env.DEV && roomProtocol !== 3);
       setMediaProfile(profile);
       setDemoMediaAvailable(demoMedia === true);
     };

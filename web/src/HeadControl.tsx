@@ -2,12 +2,14 @@
 import { useLayoutEffect, useState } from 'react';
 import { headInput, type Target } from './headInput';
 
+import { pinchInput } from './pinchInput';
 import { loadHeadVision } from './headVision';
 import './headTrial.css';
 type Props = {
   local: () => HTMLVideoElement | null;
   targets: Target[];
   catching: boolean;
+  allowPinch: boolean;
   commit: (id?: string) => void;
 };
 
@@ -19,8 +21,9 @@ const missing = 'מודל התנועה המקומי לא נטען. במחשב ש
 
 // StudioStage remounts this component for any new turn or change of layout,
 // eligible recipients or permissions. All input stays in this effect.
-export function HeadControl({ local, targets, catching, commit }: Props) {
+export function HeadControl({ local, targets, catching, allowPinch, commit }: Props) {
   const [state, set] = useState<'idle' | 'intro' | 'active' | 'stopped' | 'missing'>('idle');
+  const [hand, setHand] = useState(false);
   const [hint, show] = useState('');
   const available = import.meta.env.DEV && ['localhost', '127.0.0.1'].includes(location.hostname);
   useLayoutEffect(() => {
@@ -49,6 +52,7 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
       !video.paused &&
       video.readyState >= 2 &&
       source.getVideoTracks().some((t) => t.enabled && !t.muted && t.readyState === 'live');
+    const pinch = pinchInput(targets);
     const read = headInput(targets, catching);
     const tick = () => {
       if (!live()) return stop();
@@ -60,8 +64,8 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
         lastFrame = video.currentTime;
         const face = detector?.detect(video);
         if (!live()) return stop();
-        if (!face) return stop('נדרשות פנים ברורות של אדם אחד מול המצלמה. ' + fallback);
-        const result = read(face, performance.now());
+        if (!face) return stop((hand ? 'מראים יד אחת בלבד. ' : 'נדרשות פנים ברורות של אדם אחד מול המצלמה. ') + fallback);
+        const result = Array.isArray(face) ? pinch(face, performance.now()) : read(face, performance.now());
         const name = result.target?.name ?? '';
         if (result.phase === 'stop') return stop('המסירה נעצרה. ' + fallback);
         if (result.phase === 'trigger') {
@@ -73,9 +77,10 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
         show(
           {
             calibrate: 'לכיול, נשארים לרגע במרכז התמונה',
-            ready: 'מפנים את הראש או זזים מעט לכיוון הדמות הרצויה',
-            hold: 'נשארים רגע בכיוון של ' + name,
-            locked: (catching ? 'לתפיסה' : 'לבחירה של ' + name) + ', מתקרבים מעט למצלמה',
+            grip: 'מזיזים את היד לכיוון הדמות כשהאצבעות צמודות',
+            ready: hand ? 'מראים כף יד פתוחה ואז מצמידים אגודל ואצבע' : 'מפנים את הראש או זזים מעט לכיוון הדמות הרצויה',
+            hold: hand ? 'למסירה אל ' + name + ' פותחים את האצבעות' : 'נשארים רגע בכיוון של ' + name,
+            locked: 'לתפיסה, מתקרבים מעט למצלמה',
           }[result.phase],
         );
         timer = window.setTimeout(tick, 100);
@@ -89,7 +94,7 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
     document.addEventListener('pointerdown', cancel, true);
     document.addEventListener('keydown', cancel, true);
     window.addEventListener('blur', cancel);
-    void loadHeadVision()
+    void loadHeadVision(hand)
       .then((loaded) => {
         if (closed) return loaded.close();
         clearTimeout(timeout);
@@ -108,13 +113,14 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
       document.removeEventListener('keydown', cancel, true);
       window.removeEventListener('blur', cancel);
     };
-  }, [state]);
+  }, [state, hand]);
   if (!available) return null;
   return (
     <div className="head-trial" data-trial={state}>
       {state === 'idle' ? (
         <button
           onClick={() => {
+            setHand(false);
             if (import.meta.env.VITE_HEAD_ASSETS === '0') {
               show(missing);
               set('missing');
@@ -132,9 +138,16 @@ export function HeadControl({ local, targets, catching, commit }: Props) {
                 <span>נדרשת מצלמה פעילה. {fallback}</span>
               ) : (
                 <>
+                  {allowPinch && !catching && (
+                    <button aria-pressed={hand} onClick={() => setHand(!hand)}>
+                      {hand ? 'חזרה לתנועת ראש' : 'ניסוי צביטה ביד'}
+                    </button>
+                  )}
                   <span>
-                    נזהה תנועת ראש במצלמה הפעילה לפעולה אחת. העיבוד מקומי ונתוני התנועה אינם נשמרים.
-                    {catching ? ' לתפיסה מתקרבים אחרי הכיול.' : ' בודקים את השם לפני שמתקרבים לאישור.'}
+                    {hand ? 'מצמידים אגודל ואצבע, מזיזים את היד לכיוון הדמות ופותחים את האצבעות למסירה.' :
+                      catching ? 'לתפיסה מתקרבים אחרי הכיול.' :
+                        'מפנים את הראש לכיוון הדמות למשך רגע והמסירה מתבצעת אוטומטית.'}
+                    {' '}העיבוד במצלמה הפעילה מקומי לפעולה אחת. נתוני התנועה אינם נשמרים.
                   </span>
                   <button
                     onClick={() => {

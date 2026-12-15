@@ -130,13 +130,7 @@ try {
     await chest.getByRole('button', { name, exact: true }).click()
   }
   if (combined) {
-    await click('הגדרות שיחה')
-    await click('איסוף לסיכום')
-    await page.getByLabel(/המפגש מיועד לבדיקה/).check()
-    await click('הפעלת סיכום להתנסות')
     await button('סיכום פעיל').waitFor()
-    assert.equal(await button('הכנת טיוטה').count(), 0)
-    await click('חזרה לתפריט')
   }
   await startGame('משחק כדור')
   const turn = (name) => page.locator('.actor[data-turn]').getByText(name, { exact: true }).waitFor()
@@ -147,13 +141,62 @@ try {
     () => document.querySelector('.actor:not([data-local]) .demo-camera')?.currentTime > 0,
   )
   assert.ok(!requests.some((url) => url.pathname.startsWith('/gesture-trial/')))
+  await click('ניסוי תנועת ראש')
+  await click('ניסוי צביטה ביד')
+  await click('הסכמה והתחלת כיול')
+  await trial.getByText(/כף יד פתוחה/).waitFor()
+  assert.ok(requests.some(u => u.pathname.endsWith('hand_landmarker.task')))
+  await click('ביטול הניסוי')
+  if (await button('חזרה ללחיצה').isVisible()) await click('חזרה ללחיצה')
+  await turn('אור')
+  console.log('PASS hand model loaded on device, no hand or cancellation cannot pass')
+  if (!combined) {
+    // The real model was loaded above. Feed known landmark positions separately
+    // to exercise the complete gesture -> turn path without a private video.
+    await page.evaluate(async () => {
+      const { HandLandmarker } = await import('/gesture-trial/vision_bundle.mjs')
+      const original = HandLandmarker.createFromOptions
+      HandLandmarker.createFromOptions = async () => {
+        HandLandmarker.createFromOptions = original
+        return {
+          close() {},
+          detectForVideo() {
+            const { center, gap } = window.hand
+            const points = []
+            points[4] = { x: center, y: 0.4 }
+            points[8] = { x: center + gap, y: 0.4 }
+            points[5] = { x: center, y: 0.5 }
+            points[17] = { x: center + 0.12, y: 0.5 }
+            return { landmarks: [points] }
+          },
+        }
+      }
+    })
+    const move = (center, gap) => page.evaluate(p => { window.hand = p }, { center, gap })
+    await move(0.5, 0.1)
+    await click('ניסוי תנועת ראש')
+    await click('ניסוי צביטה ביד')
+    await click('הסכמה והתחלת כיול')
+    await trial.getByText(/כף יד פתוחה/).waitFor()
+    await move(0.5, 0.02)
+    await trial.getByText(/מזיזים את היד/).waitFor()
+    const center = 0.5 + Math.sign(await towardTal()) * 0.2
+    await move(center, 0.02)
+    await trial.getByText(/למסירה אל טל/).waitFor()
+    await page.waitForTimeout(260)
+    await turn('אור')
+    await move(center, 0.1)
+    await turn('טל')
+    console.log('PASS synthetic hand landmarks, release toward Tal changes the turn')
+    await startGame('משחק כדור')
+    await turn('אור')
+  }
   await start()
   try {
     await trial.getByText(/זזים מעט/).waitFor()
     const direction = await towardTal()
     await pose(direction)
-    await trial.getByText(/לבחירה של טל/).waitFor()
-    await pose(direction, 1.22)
+    await trial.getByText(/בכיוון של טל/).waitFor()
     await turn('טל')
   } catch (err) {
     console.error(
@@ -163,7 +206,7 @@ try {
     )
     throw err
   }
-  console.log('PASS MediaPipe WASM: calibrated, locked recipient, advanced and passed on stage')
+  console.log('PASS MediaPipe WASM: calibrated, passed on a sustained head movement without leaning forward on stage')
   await pose(0)
   await start()
   await trial.getByText(/זזים מעט/).waitFor()
@@ -179,8 +222,7 @@ try {
   await trial.getByText(/זזים מעט/).waitFor()
   const target = await towardTal()
   await pose(target)
-  await trial.getByText(/לבחירה של טל/).waitFor()
-  await pose(target, 1.22)
+  await trial.getByText(/בכיוון של טל/).waitFor()
   await turn('טל')
   console.log('PASS object transfer using head motion')
   await pose(0)
@@ -225,8 +267,7 @@ try {
       await trial.getByText(/זזים מעט/).waitFor()
       const direction = await towardTal()
       await pose(direction)
-      await trial.getByText(/לבחירה של טל/).waitFor()
-      await pose(direction, 1.22)
+      await trial.getByText(/בכיוון של טל/).waitFor()
       await turn('טל')
     }
     console.log('PASS facilitator head transfer in check-in and sharing')
@@ -277,10 +318,7 @@ try {
     await guest.evaluate((v) => {
       window.pose = { ...v, scale: 1 }
     }, vector)
-    await guestTrial.getByText(/לבחירה של טל/).waitFor()
-    await guest.evaluate(() => {
-      window.pose.scale = 1.22
-    })
+    await guestTrial.getByText(/בכיוון של טל/).waitFor()
     await turn('טל')
     await guest.locator('.actor[data-turn]').getByText('טל', { exact: true }).waitFor()
     await guestTrial.waitFor({ state: 'hidden' })

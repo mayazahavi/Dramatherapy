@@ -2,7 +2,7 @@ import { BodySize } from './BodySize';
 import { useState } from 'react';
 import { type Snapshot, type useRoom } from './room';
 import { can, direct, faceChoices, type Permission } from './director';
-import { CreativePanel } from './CreativePanel';
+import { ArtShortcuts, CreativePanel } from './CreativePanel';
 import { WorkshopPanel } from './Workshop';
 
 type Props = {
@@ -395,16 +395,22 @@ export function PersonalTools({ r, send }: Pick<Props, 'r' | 'send'>) {
       {d.stageOpen && a.props && !a.draw && (!tool || tool === 'props') && (
         <small>{a.body ? 'כדי לצייר צריך אישור מהמטפלת.' : 'אפשר לצייר כשעולים לבמה ומקבלים אישור מהמטפלת.'}</small>
       )}
+      {a.draw && !tool && (
+        <div className="child-toolgrid child-art">
+          <ArtShortcuts room={r} />
+        </div>
+      )}
       {available.length > 1 && (
         <div className="child-toolgrid">
           {available.map((t) => (
             <button
               key={t.id}
+              aria-label={t.name}
               aria-pressed={tool === t.id}
               onClick={() => select(tool === t.id ? '' : t.id)}
             >
               {t.icon}
-              {t.name}
+              {t.id === 'drawing' ? 'ציור בטיוטה' : t.name}
             </button>
           ))}
         </div>
@@ -451,9 +457,7 @@ export function PersonalTools({ r, send }: Pick<Props, 'r' | 'send'>) {
         </>
       ) : tool ? (
         <CreativePanel key={tool} room={r} send={send} section={tool} />
-      ) : (
-        <p>מה ניצור ביחד? אפשר לבחור כלי ולהמשיך לראות את כולם.</p>
-      )}
+      ) : null}
     </>
   );
 }

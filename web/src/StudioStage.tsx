@@ -14,10 +14,11 @@ import { poses } from './Activities';
 import { Icon, colorNumber, colorSets, sceneNames } from './Art';
 import { Paper, WorkshopScene, type Drawing, type WorkshopState } from './Workshop';
 import { ChairArt, PropArt, catalog, Ink, type Kind } from './CreativeArt';
-import { arrange, chairRegion, chairWidth, handoffPoint, unproject, type Point, type Slot } from './stageLayout';
+import { arrange, chairRegion, chairWidth, doubleTargets, handoffPoint, swapButton, unproject, type Point, type Slot } from './stageLayout';
 import { can, direct, directs, faceChoices, type Prop } from './director';
 import { useBackdrop, type Person, type Snapshot, type Scene, type useRoom } from './room';
 import './studio-stage.css';
+import './cast-actions.css';
 import { StagePopover, PersonTools, ChairTools, ObjectPalette } from './StageDirect';
 import { childActions } from './childActions';
 import { HeadControl, allowAdultTrial } from './HeadControl';
@@ -271,6 +272,7 @@ function Avatar({
   picked,
   isDouble,
   isLead,
+  doubleSource,
   move,
   view,
   activity,
@@ -290,6 +292,7 @@ function Avatar({
   picked: boolean;
   isDouble: boolean;
   isLead: boolean;
+  doubleSource: boolean;
   move?: Move;
   view: boolean;
   activity: ReturnType<ReturnType<typeof useMediaActivity>>;
@@ -357,6 +360,7 @@ function Avatar({
       }}
       data-self={self || undefined}
       data-local={stage.room?.selfId === p.id || undefined}
+      data-double-source={doubleSource || undefined}
       data-pose={pose}
       data-turn={turn || undefined}
       data-speaking={activity.speaking || undefined}
@@ -395,17 +399,6 @@ function Avatar({
         <div className="audience-cushion" aria-hidden="true" style={{ width: box.cushionWidth }} />
       )}
       <div className="figure" style={{ '--body-scale': p.size } as CSSProperties}>
-        {activity.speaking && w >= 56 && (
-          <svg className="actor-voice" viewBox="0 0 36 48" aria-hidden="true">
-            <path
-              d="M5 23 24 17M5 12 14 3M6 34 23 39"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="5.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        )}
         <div className="face">
           {p.simulated ? (
             <Portrait index={index} />
@@ -718,6 +711,12 @@ export function Stage(props: StageProps) {
   const chosen = online.filter(p => ids.includes(p.id));
   const focus = slots.find(s => s.id === chosen[0]?.id);
   const child = room && !room.isHost ? childActions(room) : null;
+  const lead = cast.find(slot => slot.id === d?.lead);
+  const doubleZones = actionable && lead && d?.stageOpen && !s && !d.doubleBusy && !d.swapBusy
+    ? doubleTargets(lead, cast, W, audienceTop, chair) : [];
+  const swapPair = actionable && room?.isHost && d?.stageOpen && !s && !d.swapBusy &&
+    d.cast.length === 2 && cast.length === 2 && cast.every(slot => can(d, slot.id, 'swap'));
+  const swapControl = swapPair ? swapButton(cast, W, audienceTop, chair) : undefined;
   const canChair = actionable && d?.chair.visible && (room!.isHost ||
     d.chair.actor === room!.selfId && d.movement !== 'locked' && can(d, room!.selfId, 'move'));
   const canCatch = !!(actionable && d?.catchUntil && d.turn === room!.selfId);
@@ -728,7 +727,7 @@ export function Stage(props: StageProps) {
     if (p.isHost || !actionable) return false;
     if (room?.isHost) return true;
     if (!child?.play) return false;
-    if (p.id === room?.selfId) return child.size || child.pose;
+    if (p.id === room?.selfId) return child.size || child.pose || (child.draw && child.body);
     return child.directing || !!d?.cast.some(a => a.id === p.id) && (child.swap || child.double);
   }
   const editableSelection = chosen.length === ids.length && chosen.length > 0 && chosen.every(hasTools);
@@ -775,7 +774,7 @@ export function Stage(props: StageProps) {
       {trial && d && (canCatch || targets.length > 0) &&
         <HeadControl key={JSON.stringify([room!.roomId,room!.selfId,d.phase,d.turnSeq,canCatch,W,H,targets])}
           local={() => theater.current?.querySelector<HTMLVideoElement>('.studio-person[data-local] .face video, .studio-person .face video.demo-camera') ?? null}
-          targets={targets} catching={canCatch}
+          targets={targets} catching={canCatch} allowPinch={!!handoff && d.warmup === 'ball'}
           commit={id => void send!(canCatch ? direct('catch') : direct('turn',{id}))} />}
       {focusedItem && room && send && <PropTools item={focusedItem} room={room} send={send} done={close}/>}
       <div className="floor">
@@ -843,6 +842,20 @@ export function Stage(props: StageProps) {
                 subtitle={!pressure && q && label ? turnText : undefined}/>}
           </div>
         )}
+        {doubleZones.map(box => (
+          <div key={box.x} className="double-drop" aria-hidden="true"
+            style={{left: box.x, top: box.y, width: box.w, height: box.h}}>כפיל</div>
+        ))}
+        {swapControl && (
+          <button className="cast-swap" type="button" title="החלפת תפקידים" aria-label="החלפת תפקידים על הבמה"
+            style={{left: swapControl.x, top: swapControl.y}}
+            onClick={() => {
+              close();
+              void send!(direct('swap', { from: cast[0].id, to: cast[1].id }));
+            }}>
+            <Icon name="swap" />
+          </button>
+        )}
         {slots.map((slot) => {
           const p = online.find((q) => q.id === slot.id)!;
           const inCast = !!d?.cast.some(a => a.id === p.id);
@@ -851,7 +864,12 @@ export function Stage(props: StageProps) {
             ? can(d, p.id, 'role') && !d.swapBusy && !d.roleInvites.some(i => i.id === p.id) &&
               d.double?.id !== p.id && (d.cast.length > 0 || !cast.length)
             : p.id === room!.selfId && child?.joinStage);
-          const canReturn = directStage && inCast && (room!.isHost || p.id === room!.selfId);
+          const canDouble = !!(directStage && !slot.stage && doubleZones.length &&
+            !d.roleInvites.some(i => i.id === p.id) && (room!.isHost
+              ? can(d, p.id, 'double')
+              : p.id === room!.selfId && child?.double && d.movement !== 'locked' && can(d, p.id, 'move')));
+          const returningDouble = actionable && double?.id === p.id && !s;
+          const canReturn = ((directStage && inCast) || returningDouble) && (room!.isHost || p.id === room!.selfId);
           const canPosition =
             actionable &&
             d &&
@@ -865,14 +883,18 @@ export function Stage(props: StageProps) {
           const drag: Move | undefined =
             !drawing && s?.free && movement && (movement.host || movement.selfId === p.id)
               ? (xy) => movement.commit(p.id, xy)
-              : canPosition || canEnter || canReturn
+              : canPosition || canEnter || canReturn || canDouble
                 ? ([x, y], pointer) => {
                     const bounds = theater.current?.getBoundingClientRect();
                     if (pointer && bounds) {
                       const px = pointer[0] - bounds.left, py = pointer[1] - bounds.top - offset;
                       if (px < 0 || px > W || py < 0 || py > H) return;
                       if (directStage && !slot.stage) {
-                        if (canEnter && py < audienceTop) {
+                        if (canDouble && doubleZones.some(box =>
+                          Math.abs(px - box.x) <= box.w / 2 && Math.abs(py - box.y) <= box.h / 2)) {
+                          close();
+                          void send!(direct('double', {id: p.id, target: d.lead, atLead: true}));
+                        } else if (canEnter && py < audienceTop) {
                           close();
                           void send!(direct('stageActor', { id: p.id, value: true }));
                         }
@@ -880,7 +902,9 @@ export function Stage(props: StageProps) {
                       }
                       if (canReturn && py >= audienceTop) {
                         close();
-                        void send!(direct('stageActor', { id: p.id, value: false }));
+                        void send!(returningDouble
+                          ? direct('stopDouble', { ref: double.ref })
+                          : direct('stageActor', { id: p.id, value: false }));
                         return;
                       }
                       if (!open && !s && !handoff && room!.isHost &&
@@ -931,6 +955,7 @@ export function Stage(props: StageProps) {
               size={[W, H]}
               isDouble={p.id === twin?.id}
               isLead={d?.lead === p.id}
+              doubleSource={canDouble}
               marker={marker}
               move={drag}
               view={open && !slot.stage}

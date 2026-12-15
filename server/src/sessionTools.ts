@@ -17,14 +17,26 @@ const activity = (r: Room) => {
   return d.phase === 'warmup' ? d.warmup : d.phase
 }
 
-// Only aggregates of committed events. No names, room identifiers, drawing,
-// text, media or per-child evaluation belongs in this object.
+// Keep only event labels, relative times and summary-local aliases. Never keep
+// names, participant IDs, media, free text or clinical inferences in the report.
+type Interval = {
+  event: string
+  at: number
+  ms: number
+  present: Set<string>
+  involved: Set<string>
+}
+
 class Facts {
-  private last: number
   private durations: Record<string, number> = {}
-  private running = true
-  private current: string
-  private timeline: { event: string; at: number }[] = []
+  private intervals: Interval[] = []
+  private marks: number[] = []
+  private aliases = new WeakMap<Persona, string>()
+  private hosts = 0
+  private guests = 0
+  private omitted = 0
+  private lastSample = 0
+  private speechMs = new Map<string, number>()
   passes = 0
   turns = 0
   swaps = 0
@@ -33,42 +45,98 @@ class Facts {
     private start: number,
     r: Room,
   ) {
-    this.last = start
-    this.current = activity(r)
-    this.mark(this.current, start)
+    this.update(r, start)
   }
-  mark(event: string, now: number) {
-    if (this.timeline.length >= 60) this.timeline.shift()
-    this.timeline.push({ event, at: Math.max(0, now - this.start) })
+  mark(now: number) {
+    if (this.marks.length >= 60) this.marks.shift()
+    this.marks.push(Math.max(0, now - this.start))
+  }
+  private alias(p: Persona) {
+    let alias = this.aliases.get(p)
+    if (!alias) {
+      alias = p.isHost ? 'מנחה ' + ++this.hosts : 'משתתף ' + ++this.guests
+      this.aliases.set(p, alias)
+    }
+    return alias
   }
   update(r: Room, now: number) {
-    const running =
-      !r.manualPause &&
-      r.lostAt === null &&
-      !r.direction.data.activityPaused &&
-      !r.direction.data.warmupPaused
-    const next = activity(r)
-    if (running === this.running && next === this.current) return
-    if (this.running)
-      this.durations[this.current] = (this.durations[this.current] ?? 0) + Math.max(0, now - this.last)
-    this.running = running
-    this.current = next
-    this.last = now
-    this.mark(running ? next : 'pause', now)
+    const d = r.direction.data
+    const paused = r.manualPause || r.lostAt !== null || d.activityPaused || d.warmupPaused
+    const event = paused ? 'pause' : activity(r)
+    const at = Math.max(0, now - this.start)
+    let current = this.intervals.at(-1)
+    if (current?.event !== event) {
+      if (current) {
+        current.ms = Math.max(0, at - current.at)
+        if (current.event !== 'pause')
+          this.durations[current.event] = (this.durations[current.event] ?? 0) + current.ms
+      }
+      current = { event, at, ms: 0, present: new Set(), involved: new Set() }
+      this.intervals.push(current)
+      if (this.intervals.length > 60) {
+        this.intervals.shift()
+        this.omitted++
+        this.marks = this.marks.filter((ms) => ms >= this.intervals[0].at)
+      }
+    }
+    if (paused) return
+    for (const p of r.members.values()) {
+      if (!p.online || p.membership !== 'admitted') continue
+      const alias = this.alias(p)
+      current.present.add(alias)
+      // A turn or a stage appearance is observable. Neither proves speech.
+      if (p.stage || p.id === d.turn || p.id === d.improvPartner || p.id === d.centerId)
+        current.involved.add(alias)
+    }
+  }
+  voiceSample(r: Room, c: Command, now: number) {
+    if (c.since !== this.start || !Array.isArray(c.ids) || !c.ids.length || c.ids.length > 32)
+      return deny()
+    const speakers = new Set<Persona>()
+    for (const id of c.ids) {
+      const target = typeof id === 'string' ? r.members.get(id) : undefined
+      if (!target || !target.online || target.simulated || target.membership !== 'admitted')
+        return deny()
+      speakers.add(target)
+    }
+    this.update(r, now)
+    const segment = this.intervals.at(-1)!
+    if (segment.event === 'pause') return
+    // One observation per second from the primary facilitator. Never credit
+    // pauses, missed samples, the same interval twice, or a client-supplied time.
+    const ms = Math.min(1000, now - Math.max(this.lastSample, this.start + segment.at))
+    if (ms <= 0) return
+    this.lastSample = now
+    for (const speaker of speakers) {
+      const alias = this.alias(speaker)
+      this.speechMs.set(alias, (this.speechMs.get(alias) ?? 0) + ms)
+    }
+  }
+  counts() {
+    return { passes: this.passes, turns: this.turns, swaps: this.swaps, outages: this.outages }
   }
   snapshot(now: number) {
     const durations = { ...this.durations }
-    if (this.running)
-      durations[this.current] = (durations[this.current] ?? 0) + Math.max(0, now - this.last)
+    const current = this.intervals.at(-1)!
+    const running = current.event === 'pause' ? '' : current.event
+    const elapsed = Math.max(0, now - this.start - current.at)
+    if (running) durations[running] = (durations[running] ?? 0) + elapsed
     return {
       durations,
-      running: this.running ? this.current : '',
+      running,
       since: this.start,
-      timeline: this.timeline.slice(),
-      passes: this.passes,
-      turns: this.turns,
-      swaps: this.swaps,
-      outages: this.outages,
+      observedAt: now,
+      speechMs: Object.fromEntries(this.speechMs),
+      omitted: this.omitted,
+      marks: [...this.marks],
+      timeline: this.intervals.map((item) => ({
+        event: item.event,
+        at: item.at,
+        ms: item === current ? elapsed : item.ms,
+        present: [...item.present],
+        involved: [...item.involved],
+      })),
+      ...this.counts(),
     }
   }
 }
@@ -92,6 +160,11 @@ export class SessionTools {
   private approved = new Set<string>()
   private facts?: Facts
   private pending?: AbortController
+  private live?: { key: string; body: string }
+  private liveJob?: { key: string; controller: AbortController; result: Promise<string | null> }
+  private liveKey = ''
+  private liveAfter = 0
+  private nextInference = 0
   private draft?: { body: string; source: 'local' | 'template' | 'edited'; version: number }
   private seen = new Set<string>()
   revision = 0
@@ -143,6 +216,11 @@ export class SessionTools {
     )
   }
   clear() {
+    this.liveJob?.controller.abort()
+    this.liveJob = undefined
+    this.live = undefined
+    this.liveKey = ''
+    this.liveAfter = this.nextInference = 0
     this.pending?.abort()
     this.pending = undefined
     this.draft = undefined
@@ -159,17 +237,53 @@ export class SessionTools {
     this.mode = 'active'
     this.facts = new Facts(now, r)
   }
-  generate(r: Room, p: Persona, c: Command, now: number) {
+  // The live model receives only four counters. Time, presence and speech
+  // estimates are shown beside the text and never become part of a prompt.
+  refreshLive(now: number) {
+    const facts = this.facts
+    if (!facts || process.env.STAGE_TRIAL_LLAMA !== 'yes' || this.pending || this.liveJob) return
+    const counts = facts.counts()
+    const key = JSON.stringify(counts)
+    if (this.live?.key === key) return
+    if (this.liveKey !== key) {
+      this.liveKey = key
+      this.liveAfter = now + 1000
+      return
+    }
+    if (now < this.liveAfter || now < this.nextInference) return
+    this.nextInference = now + 10000
+    const controller = new AbortController()
+    const result = localDraft(counts, controller.signal)
+    this.liveJob = { key, controller, result }
+    return result.then((body) => {
+      if (controller.signal.aborted || this.facts !== facts) return false
+      this.liveJob = undefined
+      if (!body || JSON.stringify(facts.counts()) !== key) return false
+      this.live = { key, body }
+      return true
+    })
+  }
+  generate(r: Room, p: Persona, c: Command) {
     const facts = this.facts
     if (!p.isHost || !facts || this.pending || c.version !== (this.draft?.version ?? 0)) return deny()
-    return this.renderDraft(p, r, facts, c.version as number, now)
+    return this.renderDraft(p, r, facts, c.version as number)
   }
-  private async renderDraft(p: Persona, r: Room, facts: Facts, version: number, now: number) {
+  private async renderDraft(p: Persona, r: Room, facts: Facts, version: number) {
     const controller = new AbortController()
     this.pending = controller
-    const { passes, turns, swaps, outages } = facts.snapshot(now)
-    const counts = { passes, turns, swaps, outages }
-    const body = await localDraft(counts, controller.signal)
+    const counts = facts.counts()
+    const key = JSON.stringify(counts)
+    // Reuse a matching live result. A stale job must first release the
+    // single local model, otherwise an explicit draft could silently fall back.
+    const job = this.liveJob
+    if (job && job.key !== key) {
+      this.liveJob = undefined
+      job.controller.abort()
+      await job.result
+    }
+    const body = this.live?.key === key ? this.live.body
+      : job?.key === key ? await job.result
+      : await localDraft(counts, controller.signal)
     if (controller.signal.aborted || facts !== this.facts) return
     this.pending = undefined
     if (
@@ -235,6 +349,8 @@ export class SessionTools {
   view(r: Room, p: Persona, now: number) {
     this.facts?.update(r, now)
     const snapshot = p.isHost ? this.facts?.snapshot(now) : undefined
+    const counts = p.isHost ? this.facts?.counts() : undefined
+    const live = counts && this.live?.key === JSON.stringify(counts) ? this.live.body : undefined
     return {
       revision: this.revision,
       speech: this.speech,
@@ -252,6 +368,7 @@ export class SessionTools {
       summary: this.mode,
       consented: this.approved.has(p.id),
       facts: snapshot,
+      liveSummary: counts ? { body: live ?? factualDraft(counts), local: !!live } : undefined,
       draft: p.isHost ? this.draft : undefined,
       summaryAvailable: r.seeded || process.env.STAGE_TRIAL_SUMMARY === 'yes',
     }
@@ -305,6 +422,10 @@ export class SessionTools {
         this.mode = 'asking'
         this.tryStart(r, now)
         break
+      case 'voiceSample':
+        if (r.host !== p.id || !this.facts) return deny()
+        this.facts.voiceSample(r, c, now)
+        break
       case 'editDraft':
         if (
           !this.facts ||
@@ -319,7 +440,7 @@ export class SessionTools {
         break
       case 'mark':
         if (!this.facts) return deny()
-        this.facts.mark('mark', now)
+        this.facts.mark(now)
         break
       case 'names':
         if (typeof c.hidden !== 'boolean') return deny()

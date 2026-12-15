@@ -218,7 +218,11 @@ function assistant(d: Director, id: string) {
   return id !== d.lead && d.cast.some((q) => q.id === id)
 }
 function clearDouble(d: Director) {
-  if (d.double) removeDecor(d, d.double.id)
+  if (d.double) {
+    removeDecor(d, d.double.id)
+    delete d.positions[d.double.id]
+    delete d.poses[d.double.id]
+  }
   d.double = null
 }
 // Compute candidate order from the same roster as the shared circle.
@@ -1495,6 +1499,15 @@ export class Direction {
           (p.isHost || p.id === actor.id) &&
           permitted(d, actor.id, 'double'),
       )
+      // The lead or movement permission may change while a pointer is held.
+      if (c.atLead === true) {
+        check(d.stageOpen && d.phase === 'stage' && d.lead === target && !d.swap && !actor.stage)
+        check(!d.roleInvites.some((offer) => offer.id === actor.id))
+        if (!p.isHost) {
+          requirePermission(d, p, 'move')
+          check(d.movement !== 'locked')
+        }
+      }
       const pendingIds = pendingFor([actor.id, target])
       d.double = {
         pendingIds,

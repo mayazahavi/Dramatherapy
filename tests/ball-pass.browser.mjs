@@ -103,7 +103,7 @@ try {
   assert.equal(await button(guest,pass+' לאור').count(),0)
   await check('דנה','אור')
   await click(box,'ארגז אביזרים')
-  await box.getByText('עוד',{exact:true}).click()
+  await box.getByText('תנועה והבעות',{exact:true}).waitFor()
   await click(box,'אלתור')
   await host.locator('.actor').filter({has:host.getByText('אור',{exact:true})}).first().locator('.face').click()
   await box.getByText('הזמנת משתתף נוסף לאלתור').click()

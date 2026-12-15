@@ -391,3 +391,33 @@
     white-space: normal;
   }
 }
+
+.child-room .dt-detail .child-art button {
+  border-color: #664083;
+  background: #664083;
+  color: white;
+}
+.child-room:has(> .direct-art) .child-cue { display: none; }
+.child-room .shared-studio .body-handle {
+  height: fit-content;
+  bottom: auto;
+  pointer-events: none;
+}
+.child-room .shared-studio .body-handle button {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid #fff;
+  background: #56316d;
+  color: #fff;
+  border-radius: 50%;
+  pointer-events: auto;
+  font-size: 20px;
+  cursor: pointer;
+}
+.child-room .shared-studio .body-handle input {
+  height: clamp(55px, calc(var(--body-h) - 30px), 126px);
+  margin: 0;
+  pointer-events: auto;
+}

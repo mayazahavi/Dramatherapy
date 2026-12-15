@@ -3,6 +3,7 @@ import { RoomAudio, VideoFace, useStageMedia } from '@stage/media/react';
 import { Icon, RoomBrand } from './Art';
 import { Glyph } from './Glyph';
 import { palette } from './Workshop';
+import { ArtShortcuts, DirectArtProvider } from './CreativePanel';
 import { usePencil } from './InkTools';
 import { ChildNotice, FeedbackBar, NetworkStatus } from './SessionPanel';
 import { Stage } from './StudioStage';
@@ -379,6 +380,8 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
         }
       }}
     >
+      <DirectArtProvider room={r} send={send} enabled={!frozen && !current && !pen && !leave}
+        onOpen={() => { setPanel(null); setPen(false); }}>
       <header className="dt-top child-header">
         <span className="dt-signal" data-on={!frozen}>
           <i />
@@ -443,8 +446,8 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 >
                   ביטול הקו שלי
                 </button>}
-                <button className="primary" onClick={() => setPen(false)}>
-                  סיום ציור
+                <button aria-label="סיום ציור" title="סגירת העיפרון" onClick={() => setPen(false)}>
+                  ×
                 </button>
               </>
             ) : (
@@ -490,6 +493,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                     {d.skipId === id ? 'ביטול הדילוג' : 'אני רוצה לדלג'}
                   </button>
                 )}
+                {a.draw && !current && <ArtShortcuts room={r} />}
                 {quick && (
                   <button
                     onClick={() => {
@@ -723,6 +727,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
           </div>
         </Modal>
       )}
+      </DirectArtProvider>
     </main>
   );
 }

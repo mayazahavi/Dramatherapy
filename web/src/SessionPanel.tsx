@@ -226,23 +226,26 @@ function Draft({ r, send }: Base) {
 export function TemporarySummary({ r, send, review = false }: Base & {review?: boolean}) {
   const t = r.tools;
   const [trial, setTrial] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
   const facts = t?.facts;
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    setElapsed(0);
-    if (!facts?.running) return;
-    const start = Date.now();
-    const timer = setInterval(() => setElapsed(Date.now() - start), 1000);
+    if (!facts) return;
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [facts]);
+  }, [!!facts]);
+  // Reopening this panel must include the time since the last server snapshot.
+  const elapsed = facts ? Math.max(0, now - facts.observedAt) : 0;
+  const current = facts?.timeline.at(-1);
   if (!t?.summaryAvailable || !r.isHost) return null;
   if (t.summary === 'off')
     return (
       <>
         <p>
-          הסיכום מציג פעילויות, זמנים ומסירות מרגע ההפעלה. הוא גלוי רק לצוות המפגש ונמחק בכיבוי או בסיום.
+          הצוות יראה את סדר הפעילויות, משך כל פעילות, נוכחות ותורות בכינויים ממוספרים. הסיכום יימחק בכיבוי או בסיום המפגש.
         </p>
-        <p>בלי הקלטה, תמלול, שמות או ניתוח רגשות. הסיכום אינו נשמר בחשבון.</p>
+        <p>כשיש שמע, הצוות יראה גם אומדן זמן דיבור. אין הקלטה, תמלול או ניתוח רגשות. הסיכום אינו נשמר בחשבון.</p>
         <label className="dt-check">
           המפגש מיועד לבדיקה עם נתונים בדויים בלבד
           <input type="checkbox" checked={trial} onChange={(e) => setTrial(e.target.checked)} />
@@ -268,8 +271,60 @@ export function TemporarySummary({ r, send, review = false }: Base & {review?: b
       )}
       {facts && (
         <>
-          <h3>סיכום עובדתי מרגע ההפעלה</h3>
-          <small>לפי אירועי המפגש, ללא מודל שפה. זמני הפעילות אינם כוללים הפסקות.</small>
+          <h3>סיכום חי לצוות</h3>
+          {current && (
+            <p className="session-current">
+              <strong>{events[current.event]}</strong>
+              <time dir="ltr">{clock(current.ms + elapsed)}</time>
+            </p>
+          )}
+          <small>{r.seeded && !r.demoMedia && r.people.every(p => p.simulated || p.id === r.selfId) ? 'מתעדכן אוטומטית בהדגמה שקטה.' : 'מתעדכן אוטומטית מרגע ההסכמה.'} תור אינו מעיד על דיבור. אין הקלטה או תמלול.</small>
+          {review ? <Draft r={r} send={send} /> : t.liveSummary && (
+            <div className="session-live-summary">
+              <small>{t.liveSummary.local ? 'ניסוח חי בעזרת מודל מקומי' : 'נתוני המפגש בתבנית קבועה'}</small>
+              <p>{t.liveSummary.body}</p>
+            </div>
+          )}
+          <h3>זמן דיבור משוער</h3>
+          {Object.keys(facts.speechMs).length ? (
+            <>
+              <dl className="session-facts">
+                {Object.entries(facts.speechMs).map(([alias, ms]) => (
+                  <div key={alias}>
+                    <dt>{alias}</dt>
+                    <dd>{ms < 1000 ? '< 0:01' : clock(ms)}</dd>
+                  </div>
+                ))}
+              </dl>
+              <small>לפי זיהוי קול בערך פעם בשנייה. ייתכנו רעשי רקע, דיבור חופף או החמצת משפטים קצרים.</small>
+            </>
+          ) : (
+            <small>עדיין אין נתוני קול. זמן דיבור אינו מחושב לפי התורות.</small>
+          )}
+          <details open>
+            <summary>סדר הפעילויות ומשך כל מקטע</summary>
+            {facts.omitted > 0 && <small>מוצגים 60 המקטעים האחרונים. הסכומים כוללים את כל המקטעים.</small>}
+            <ol className="session-history">
+              {facts.timeline.map((item, i) => (
+                <li key={facts.omitted + i}>
+                  <div>
+                    <time dir="ltr">{clock(item.at)}</time>
+                    <strong>{events[item.event]}</strong>
+                    <span>משך <bdi dir="ltr">{clock(item.ms + (item === current ? elapsed : 0))}</bdi></span>
+                  </div>
+                  {item.present.length > 0 && <small>נכחו במקטע · {item.present.join(', ')}</small>}
+                  {item.involved.length > 0 && (
+                    <small>קיבלו תור, היו במרכז או על הבמה · {item.involved.join(', ')}</small>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </details>
+          <button onClick={() => send(session('mark'))}>סימון רגע בציר הזמן</button>
+          {facts.marks.length > 0 && (
+            <p>סימוני הצוות · <bdi dir="ltr">{facts.marks.map(clock).join(', ')}</bdi></p>
+          )}
+          <h3>סך הפעילות ללא הפסקות</h3>
           <dl className="session-facts">
             {Object.entries(facts.durations).map(([k, ms]) => (
               <div key={k}>
@@ -294,19 +349,7 @@ export function TemporarySummary({ r, send, review = false }: Base & {review?: b
               <dd>{facts.outages}</dd>
             </div>
           </dl>
-          {!review && <p>כדי להכין טיוטה בחרי ״סיום המפגש״ ואז ״לעיון בסיכום״ לפני הסגירה.</p>}
-          {review && <Draft r={r} send={send} />}
-          <button onClick={() => send(session('mark'))}>סימון רגע בציר הזמן</button>
-          <details open>
-            <summary>ציר זמן מההפעלה</summary>
-            <ol className="session-history">
-              {facts.timeline.map(({ event, at }, i) => (
-                <li key={i}>
-                  <time dir="ltr">{clock(at)}</time> {events[event]}
-                </li>
-              ))}
-            </ol>
-          </details>
+          {!review && <p>בסיום המפגש אפשר לעיין בטיוטה ולערוך אותה לפני הסגירה.</p>}
         </>
       )}
       <button className="dt-danger" onClick={() => send(session('stopSummary'))}>
@@ -331,8 +374,8 @@ export function ChildNotice({ r, send }: Base) {
           {t.summary === 'asking' && !t.consented ? (
             <>
               <span>
-                בהדגמה הזו נוכל לספור מסירות וזמני משחק לצוות בלבד. בלי הקלטה. הכול יימחק בסוף. זה בסדר
-                מבחינתך?
+                הצוות יראה מי היה בכל משחק ומי קיבל תור, לפי מספרים במקום שמות. נספור גם מסירות
+                וזמני משחק, ונעריך כמה זמן כל אחד דיבר. בלי הקלטה. אפשר לעצור בכל רגע והכול יימחק בסוף. זה בסדר מבחינתך?
               </span>
               <button onClick={() => send(session('consent', { value: true }))}>כן</button>
               <button onClick={() => send(session('stopSummary'))}>לא תודה</button>

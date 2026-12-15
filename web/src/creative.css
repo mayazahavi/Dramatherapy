@@ -530,3 +530,46 @@
   touch-action: none;
   cursor: nwse-resize;
 }
+
+/* A shared brush takes one row and never covers the scene it edits. */
+.dt-workspace:not(.child-room):has(> .direct-art) {
+  grid-template-rows: var(--room-header-height) auto minmax(0, 1fr);
+}
+.dt-workspace > .direct-art {
+  grid-area: 2 / 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  max-height: 30dvh;
+  overflow: auto;
+  gap: 8px 14px;
+  padding: 8px;
+  background: #fffaf6;
+  box-shadow: 0 3px 9px #38204416;
+  z-index: 2;
+}
+.direct-art .creation-tools { display: flex; }
+.direct-art .creation-tools button {
+  flex-direction: row;
+  height: 36px;
+  padding: 4px 10px;
+  font-size: 15px;
+}
+.direct-art > button { font-size: 21px; width: 36px; height: 36px; }
+.direct-art strong { max-width: 11ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.direct-art .ink-options { max-width: 115px; }
+.direct-art .ink-options label { gap: 1px; font-size: 12px; }
+.direct-art .creation-swatches { gap: 7px; }
+.direct-art .creation-swatches :is(button.creation-color, input[type='color']) {
+  width: clamp(28px, 8vw, 32px);
+  height: clamp(28px, 8vw, 32px);
+}
+.dt-workspace:has(> .direct-art) :is(.body-handle, .stage-removal) { display: none; }
+@media (max-width: 760px) {
+  .dt-workspace > .direct-art { gap: 6px; }
+  .direct-art .creation-swatches { order: 1; }
+  .direct-art .creation-tools button { padding: 3px 7px; }
+  .direct-art .ink-options { width: 82px; }
+  .direct-art .creation-tools svg { display: none; }
+}

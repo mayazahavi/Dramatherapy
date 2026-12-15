@@ -1,6 +1,8 @@
 import {
   useEffect,
   useLayoutEffect,
+  createContext,
+  useContext,
   useState,
   useRef,
   type PointerEvent,
@@ -50,6 +52,17 @@ const choices = (room: Snapshot, key: 'props' | 'draw' = 'props') =>
           room.director.double.accepted &&
           room.director.double.body)),
   );
+export function ArtShortcuts({ room }: { room: Snapshot }) {
+  const open = useDirectArt();
+  if (!open) return null;
+  const body = choices(room, 'draw').some(actor => actor.id === room.selfId);
+  return (
+    <>
+      <button onClick={() => open({ target: '' })}>ציור על הרקע</button>
+      {body && <button onClick={() => open({ target: room.selfId })}>ציור על הגוף</button>}
+    </>
+  );
+}
 function Palette({ color, onColor }: { color: string; onColor: (value: string) => void }) {
   return (
     <div className="creation-swatches" role="group" aria-label="בחירת צבע">
@@ -453,12 +466,59 @@ function DrawingSurface({
   if (!roomId) return children;
   return surface ? createPortal(children, surface) : null;
 }
+type ArtTarget = { target: string; background?: boolean };
+const DirectArt = createContext<((choice: ArtTarget) => void) | null>(null);
+export function useDirectArt() {
+  return useContext(DirectArt);
+}
+
+export function DirectArtProvider({ room, send, children, enabled, onOpen }: Panel & {
+  children: ReactNode;
+  enabled: boolean;
+  onOpen: () => void;
+}) {
+  const [choice, choose] = useState<ArtTarget | null>(null);
+  const d = room.director;
+  const actors = choices(room, 'draw');
+  const allowed = room.status === 'active' && d.stageOpen && !d.activityPaused &&
+    (room.isHost || (!d.creationPaused && can(d, room.selfId, 'draw')));
+  // Never fall back to the shared stage if the intended actor leaves or revokes access.
+  const active = enabled && allowed && choice &&
+    (!choice.background || room.isHost || can(d, room.selfId, 'background')) &&
+    (!choice.target || actors.some(p => p.id === choice.target)) ? choice : null;
+  useEffect(() => {
+    if (!active) {
+      choose(null);
+      return;
+    }
+    const dismiss = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) choose(null);
+    };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [active, choice]);
+  return (
+    <DirectArt.Provider value={allowed ? choice => { onOpen(); choose(choice); } : null}>
+      {children}
+      {active && (
+        <section className="creative-panel direct-art" aria-label="ציור משותף">
+          <button aria-label="סגירת כלי הציור" onClick={() => choose(null)}>×</button>
+          <strong>{active.target ? actors.find(p => p.id === active.target)?.name : 'רקע משותף'}</strong>
+          <Sketch key={active.target} live compact target={active.target} room={room} send={send}
+            saved={d.drawings.find(q => q.target === active.target)?.strokes ?? []} />
+        </section>
+      )}
+    </DirectArt.Provider>
+  );
+}
+
 function Sketch({
   room,
   send,
   target,
   saved,
   live = false,
+  compact = false,
   suspended = false,
   close,
 }: {
@@ -467,6 +527,7 @@ function Sketch({
   target: string;
   saved: DrawStroke[];
   live?: boolean;
+  compact?: boolean;
   suspended?: boolean;
   close?: () => void;
 }) {
@@ -485,7 +546,7 @@ function Sketch({
     group: currentGroup(),
     tool,
     color,
-    width,
+    width: compact && tool === 'eraser' ? Math.max(width, target ? 12 : 4) : width,
     points: [point],
     ...(roleTarget && followRole ? { followsRole: true } : {}),
   });
@@ -630,6 +691,7 @@ function Sketch({
       ArrowDown: [0, 1],
     };
     const step = directions[e.key];
+    if (compact && e.key === 'Escape' && !pen.current) return;
     if (!step && !['Escape', ' ', 'Enter'].includes(e.key)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -671,7 +733,7 @@ function Sketch({
   if (suspended) return null;
   return (
     <>
-      {roleTarget && (
+      {!compact && roleTarget && (
         <label className="creation-access">
           <input
             type="checkbox"
@@ -685,7 +747,7 @@ function Sketch({
         </label>
       )}
       <div className="creation-toolbar creation-tools" role="group" aria-label="כלי ציור">
-        {(Object.keys(tools) as DrawStroke['tool'][]).map((k) => (
+        {(Object.keys(tools) as DrawStroke['tool'][]).filter(k => !compact || k === 'brush' || k === 'eraser').map((k) => (
           <button key={k} aria-pressed={k === tool} onClick={() => setTool(k)}>
             <svg
               aria-hidden="true"
@@ -698,11 +760,14 @@ function Sketch({
             >
               <path d={toolPaths[k]} />
             </svg>
-            {tools[k]}
+            {compact && k === 'brush' ? 'טוש' : tools[k]}
           </button>
         ))}
       </div>
-      <Palette color={color} onColor={setColor} />
+      <Palette color={color} onColor={v => {
+        setColor(v);
+        if (compact) setTool('brush');
+      }} />
       <div className="ink-options">
         <label>
           עובי מברשת · {width}
@@ -715,7 +780,7 @@ function Sketch({
             onChange={(e) => setWidth(+e.target.value)}
           />
         </label>
-        {(live ? own.length > 0 : strokes.length > 0) && (
+        {!compact && (live ? own.length > 0 : strokes.length > 0) && (
           <details className="ink-adjust">
             <summary>גודל וסיבוב</summary>
             <InkTools
@@ -799,8 +864,14 @@ function Sketch({
         </div>
         {close && <DraftRemoval lines={strokes} room={room} change={put} />}
       </DrawingSurface>
-      <small className="ink-hint">הזזה בחצים, רווח להתחלה ולסיום, Escape לביטול.</small>
-      {live ? (
+      {!compact && <small className="ink-hint">הזזה בחצים, רווח להתחלה ולסיום, Escape לביטול.</small>}
+      {compact ? (
+        <>
+          <button aria-label="החזרת הקו האחרון שלי" disabled={!!draft || pending || !own.length}
+            onClick={undoLive}>↶</button>
+          {full && <small role="status">אין מקום לקו נוסף</small>}
+        </>
+      ) : live ? (
         <>
           <small role="status">
             {full
@@ -1025,6 +1096,7 @@ function Background({
   const [upload, setUpload] = useState({ busy: false, error: '' });
   const generation = useRef(0);
   const base = useRef(room.director.backdropRev);
+  const openArt = useDirectArt();
   const locked = !room.isHost && room.director.backdropLocked;
   const mayUpload =
     room.isHost ||
@@ -1190,7 +1262,8 @@ function Background({
           className="creation-paint"
           onClick={() => {
             chooseScene();
-            setPaint(true);
+            if (openArt) openArt({ target: '', background: true });
+            else setPaint(true);
           }}
         >
           יצירת רקע

@@ -9,7 +9,10 @@ import { tmpdir } from 'node:os'
 const target = fileURLToPath(new URL('../web/public/gesture-trial/', import.meta.url))
 const model =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
+const handModel =
+  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
 const hashes = {
+  'hand_landmarker.task': 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1',
   'face_landmarker.task': '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff',
   'vision_bundle.mjs': 'de83c48ff329717a27aeb528d5ef5f47f077c628a5302dc483aca5b513e7464b',
   'wasm/vision_wasm_internal.js': '6f6b86509cf9e163ea1cfec7edc8cf53732699c04781e4c21c557c1ba402310e',
@@ -21,11 +24,12 @@ function verify(name, data) {
   if (createHash('sha256').update(data).digest('hex') !== hashes[name])
     throw Error('Unexpected local asset or download: ' + name)
 }
-export async function installHeadAssets({ offline = false } = {}) {
+export async function installHeadAssets({ offline = false, handOnly = false } = {}) {
   const cache = await mkdtemp(join(tmpdir(), 'head-vision-'))
   try {
     let unpacked = false
     for (const name of Object.keys(hashes)) {
+      if ((name === 'hand_landmarker.task') !== handOnly) continue
       const file = join(target, name)
       try {
         verify(name, await readFile(file))
@@ -35,8 +39,8 @@ export async function installHeadAssets({ offline = false } = {}) {
       }
       if (offline) throw Error('Missing local asset: ' + name)
       let data
-      if (name === 'face_landmarker.task') {
-        const response = await fetch(model, { redirect: 'error', signal: AbortSignal.timeout(15000) })
+      if (name.endsWith('.task')) {
+        const response = await fetch(handOnly ? handModel : model, { redirect: 'error', signal: AbortSignal.timeout(15000) })
         if (!response.ok) throw Error('Face landmark model unavailable')
         data = Buffer.from(await response.arrayBuffer())
       } else {
@@ -75,6 +79,11 @@ export async function installHeadAssets({ offline = false } = {}) {
 export async function prepareHeadAssets(options) {
   try {
     await installHeadAssets(options)
+    try {
+      await installHeadAssets({ ...options, handOnly: true })
+    } catch {
+      console.warn('Pinch trial unavailable. Other controls remain available.')
+    }
     return true
   } catch {
     console.warn(

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { RoomAudio, VideoFace, useStageMedia } from '@stage/media/react';
 import { DemoFace, useDemoCamera } from './DemoCamera';
 import { Icon, Mark, RoomBrand } from './Art';
+import { DirectArtProvider } from './CreativePanel';
+import { send as report } from './room';
 import { FeedbackBar } from './SessionPanel';
 import { Stage } from './StudioStage';
 import { Glyph } from './Glyph';
@@ -48,6 +50,24 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     readDeviceChoice(),
     r.demoMedia,
   );
+  const since = r.tools?.summary === 'active' ? r.tools.facts?.since : undefined;
+  const people = useRef(r.people);
+  useEffect(() => { people.current = r.people; }, [r.people]);
+  useEffect(() => {
+    const room = media.room;
+    if (!room || since == null || frozen || away || d.primaryId !== r.selfId) return;
+    const interval = window.setInterval(() => {
+      const ids = people.current.filter(p => {
+        if (!p.online || p.simulated) return false;
+        const peer = p.id === r.selfId ? room.localParticipant : room.remoteParticipants.get(p.id);
+        return peer?.isSpeaking && peer.isMicrophoneEnabled;
+      }).map(p => p.id);
+      if (ids.length) void report({
+        op: 'session', action: 'voiceSample', roomId: r.roomId, actionId: crypto.randomUUID(), ids, since,
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [media.room, since, frozen, away, d.primaryId, r.selfId, r.roomId]);
   const preview = useDemoCamera(sim && r.started && !frozen && !away);
   const faces = r.people.filter((p) => p.online && (p.id === r.selfId || p.simulated)),
     faceId = faces.some((p) => p.id === face) ? face : r.selfId;
@@ -161,6 +181,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   const end = () => ask('end');
   return (
     <main className="dt-workspace" data-still={still} data-large={large} dir="rtl">
+      <DirectArtProvider room={r} send={send} enabled={!frozen && !pen} onOpen={() => go('menu')}>
       <header className="dt-top">
         <button
           className="dt-account"
@@ -541,6 +562,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
           </div>
         </Modal>
       )}
+      </DirectArtProvider>
     </main>
   );
 }

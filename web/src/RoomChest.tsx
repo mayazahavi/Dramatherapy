@@ -170,11 +170,11 @@ export function RoomChest({ r, send, go }: Panels) {
               ))
           )}
           {warm && (
-            <details>
-              <summary>עוד</summary>
+            <>
               {(['theatre', 'motion'] as const).map((value) => (
                 <button
                   key={value}
+                  className="warm-exercise"
                   onClick={() => {
                     void send(direct('warmup', { value, first: eligible('ball')[0]?.id }));
                     configure(true);
@@ -184,7 +184,7 @@ export function RoomChest({ r, send, go }: Panels) {
                   {value === 'theatre' ? 'אלתור' : 'תנועה והבעות'}
                 </button>
               ))}
-            </details>
+            </>
           )}
         </div>
       )}

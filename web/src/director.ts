@@ -62,7 +62,7 @@ export const faceChoices: Record<string, { icon: string; label: string }> = {
  preapproveRoles {lead,value:boolean}, moveConsent {lead,value:boolean}
  roleBreak {value:boolean}, declineRole {}, artConsent {value:boolean}
  swap {from,to,asRequest?}, approveSwap {ref}, acceptSwap {ref}, cancelSwap {ref}, restoreRoles {}
- double {id,target,body:boolean,asRequest?}, approveDouble {ref}, acceptDouble {ref}, stopDouble {ref}, doubleBody {ref,value:boolean}
+ double {id,target,body:boolean,asRequest?,atLead?}, approveDouble {ref}, acceptDouble {ref}, stopDouble {ref}, doubleBody {ref,value:boolean}
  chair {visible?,name?,x?,y?}, prop {kind,target?,x?,y?,color?,label?,scale?,rotation?}, editProp {id,target?,x?,y?,color?,label?,scale?,rotation?}, removeProp {id}, clearProps {}
  drawing {target,strokes:DrawStroke[]}, object {value:string}, alias {value:string}
  Existing op:'size' and op:'scene'; drawing and cloth via op:'workshop' unchanged. x/y 0-100, size multipliers.

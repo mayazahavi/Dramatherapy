@@ -232,8 +232,11 @@ export function arrange(
             const adjacent = [side, -side]
               .map((s) => {
                 const x = candidate.x + s * gap
-                const y = candidate.y - (twin.body ? 0 : a.bodyHeight / 2)
-                return bounded({ ...twin, x, y }, W, H)
+                // A small step upstage keeps the double behind the actor. Fall
+                // back to a level pair when the row above is already occupied.
+                const y = candidate.y - (twin.body ? twin.face * 0.16 : a.bodyHeight / 2)
+                const raised = bounded({ ...twin, x, y }, W, H)
+                return !twin.body || valid(raised) ? raised : bounded({ ...twin, x, y: candidate.y }, W, H)
               })
               .find((q) => !collides(q, candidate) && valid(q))
             if (!adjacent) continue
@@ -249,6 +252,46 @@ export function arrange(
       }
     }
   }
+}
+
+// The two side targets leave the centre of the stage free for ordinary entry.
+// Use exactly these rectangles for both rendering and pointer hit testing.
+export function doubleTargets(lead: Slot, cast: Slot[], width: number, audienceTop: number, chair?: Region) {
+  const h = Math.min(lead.h * 0.62, audienceTop - 8)
+  const w = clamp(lead.face * 0.95, 54, 114)
+  const y = clamp(lead.y - lead.face * 0.12, h / 2 + 4, audienceTop - h / 2 - 4)
+  const sides = [-1, 1].map(side => {
+    const x = lead.x + side * (lead.face / 2 + 6 + w / 2)
+    return { x, y, w, h }
+  }).filter(box =>
+    box.x - w / 2 >= 2 && box.x + w / 2 <= width - 2 &&
+    !cast.some(actor => actor !== lead && collides(box, actor)) &&
+    (!chair || !collides(box, chair))
+  )
+  if (sides.length) return sides
+  // In portrait there may be no gap between neighbours. Mark the space
+  // directly above the lead, or the lead's name if the top row is full.
+  const above = { x: lead.x, y: Math.max(26, lead.y - lead.h / 2 - 28), w: Math.min(w, 80), h: 44 }
+  if (cast.some(actor => actor !== lead && collides(above, actor)) || (chair && collides(above, chair)))
+    above.y = lead.y - lead.h / 2 + 22
+  return [above]
+}
+
+export function swapButton(cast: Slot[], W: number, audienceTop: number, chair?: Region) {
+  const x = (cast[0].x + cast[1].x) / 2
+  const upper = Math.min(...cast.map(s => s.y - s.h / 2))
+  const options = [
+    { x, y: upper + Math.min(cast[0].h, cast[1].h) / 6 },
+    { x, y: upper - 26 },
+    { x: W / 2, y: 24 },
+    { x: W - 26, y: 24 },
+    { x: 26, y: 24 },
+  ]
+  return options.find(point => {
+    const box = { ...point, w: 40, h: 40 }
+    return point.y >= 22 && point.y + 22 < audienceTop &&
+      !cast.some(actor => collides(box, actor)) && (!chair || !collides(box, chair))
+  })
 }
 
 // Place the passing item towards the inside of the ring. Test its label as well as

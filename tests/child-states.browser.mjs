@@ -372,7 +372,7 @@ try {
     await p.mouse.up();
   }
   await shot(25);
-  await click('התפאורה מוכנה');
+  assert.equal(await b('התפאורה מוכנה').count(), 0);
   await until(() => state.director.drawings.some((q) => !q.target));
   await act('phase', { value: 'sharing' });
   await act('question', { value: 'מה אני לוקחת איתי מהסיפור?' });

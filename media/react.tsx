@@ -102,10 +102,10 @@ export function useStageMedia(
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,
-        voiceIsolation: false,
+        voiceIsolation: { ideal: true },
       },
       // Keep quiet syllables in the stream, with Opus redundancy for loss.
-      publishDefaults: { audioPreset: AudioPresets.speech, dtx: false, red: true },
+      publishDefaults: { audioPreset: AudioPresets.music, dtx: false, red: true },
       ...(selected.current.speakerId
         ? { audioOutput: { deviceId: selected.current.speakerId } }
         : {}),

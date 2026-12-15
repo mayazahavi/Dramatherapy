@@ -519,7 +519,7 @@ io.on('connection', (socket) => {
     'media:profile',
     !endpoint ? 'off' : new URL(endpoint).hostname.endsWith('.livekit.cloud') ? 'cloud' : 'self-hosted',
     demoMediaAvailable,
-    2, // Room protocol with direct casting, chest returns and the talking stick.
+    3, // Live timeline, speaker samples and direct double placement.
   )
   const times: number[] = []
   let busy = false
@@ -598,6 +598,9 @@ setInterval(() => {
   rooms.sweep()
   for (const [id, last] of current) {
     if (rooms.roomStatus(id) !== last || rooms.expirePrompts(id)) publish(id)
+    rooms.refreshLiveSummary(id)?.then((updated) => {
+      if (updated) publish(id)
+    })
     if (rooms.roomStatus(id) === 'ended' && !rooms.roomSockets(id).length) current.delete(id)
   }
 }, 1000).unref()

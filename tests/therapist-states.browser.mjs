@@ -165,7 +165,7 @@ try {
   await c('העברת החפץ');
   await save(6);
   await c('ארגז אביזרים');
-  await chest.getByText('עוד', {exact:true}).click();
+  await chest.getByText('אלתור', {exact:true}).waitFor();
   await c('תנועה והבעות');
   await chest.getByLabel('הנחיה לתרגיל').fill('נעשה תנועה וכולם יחזרו אחרינו');
   await c('הצגת הנחיה');
@@ -276,8 +276,7 @@ try {
   await panel('משחקי תפקידים');
   await c('ציור');
   await side.getByLabel('אזור הציור').selectOption({ index: 1 });
-  async function sketch() {
-    const pad = h.getByLabel('משטח יצירה');
+  async function sketch(pad = h.getByLabel('משטח יצירה')) {
     await pad.scrollIntoViewIfNeeded();
     const box = await pad.boundingBox();
     const point = (x, y) => h.mouse.move(box.x + x * box.width, box.y + y * box.height, { steps: 5 });
@@ -315,9 +314,9 @@ try {
   await g.locator('.backdrop[style*="data:image/jpeg"]').waitFor();
   await save(19);
   await c('יצירת רקע');
-  await sketch();
+  await sketch(h.locator('.scene-inset .live-pad'));
   await save(20);
-  await c('התפאורה מוכנה');
+  await c('סגירת כלי הציור');
   await g.locator('.scene-inset .applied-drawing').first().waitFor();
   await c('הגדרות שיחה');
   await c('הרשאות');

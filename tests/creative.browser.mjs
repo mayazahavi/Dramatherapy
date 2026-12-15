@@ -56,6 +56,7 @@ try {
         poses: {},
         stageOpen: false,
         cast: [],
+        roleInvites: [],
         leadDirecting: false,
         artConsent: [],
         moveConsent: ['2'],

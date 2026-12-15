@@ -32,6 +32,7 @@ export function BodySize({ person, send, label }: { person: Person; send: Send; 
 
 // Local drag preview. Only the released discrete value is sent to the room.
 export function BodyHandle({ person, send }: { person: Person; send: Send }) {
+  const [open, toggle] = useState(false);
   const [draft, setDraft] = useState<number | null>(null);
   const index = sizes.indexOf(person.size);
   function commit(next: number) {
@@ -39,8 +40,14 @@ export function BodyHandle({ person, send }: { person: Person; send: Send }) {
     if (next !== index && sizes[next]) void send({ op: 'size', id: person.id, value: sizes[next] });
   }
   return (
-    <label className="body-handle">
-      <input
+    <div className="body-handle" onPointerDown={e => e.stopPropagation()}
+      onKeyDown={e => {
+        if (e.key === 'Escape') { toggle(false); setDraft(null); }
+        e.stopPropagation();
+      }}>
+      <button type="button" aria-expanded={open} aria-label={open ? 'סגירת שינוי הגודל' : 'התאמת גודל הגוף'}
+        onClick={() => { toggle(!open); setDraft(null); }}>{open ? '×' : '↕'}</button>
+      {open && <input
         type="range" min={0} max={sizes.length - 1} step={1} value={draft ?? index}
         aria-label={'שינוי גודל גוף של ' + person.name}
         aria-orientation="vertical" aria-valuetext={descriptions[draft ?? index]}
@@ -52,10 +59,9 @@ export function BodyHandle({ person, send }: { person: Person; send: Send }) {
         onPointerUp={e => commit(e.currentTarget.valueAsNumber)}
         onPointerCancel={() => setDraft(null)}
         onBlur={() => setDraft(null)}
-        onKeyDown={e => e.stopPropagation()}
         onChange={e => draft === null ? commit(e.target.valueAsNumber) : setDraft(e.target.valueAsNumber)}
-      />
+      />}
       {draft !== null && <output>{descriptions[draft]}</output>}
-    </label>
+    </div>
   );
 }

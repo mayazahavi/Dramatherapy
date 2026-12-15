@@ -282,9 +282,13 @@
     0 0 22px 6px #ffffcf;
 }
 .shared-studio .studio-person[data-speaking] .face {
-  outline: 5px solid #08795b;
-  outline-offset: 4px;
-  border-color: #adffdc;
+  border-color: #08795b;
+  outline: 2px solid #aff4da;
+  outline-offset: -4px;
+}
+.shared-studio .studio-person[data-speaking] .av-glyphs i.online:first-child {
+  background: #006849;
+  color: white;
 }
 .shared-studio .figure .pass-target {
   position: absolute;
@@ -791,15 +795,6 @@
   pointer-events: none;
   inset: -6% -39% -8%;
   background: radial-gradient(ellipse, #ffe0a92b 10%, #fff5cf42 37%, transparent 69%);
-}
-.shared-studio .onstage .actor-voice {
-  pointer-events: none;
-  width: 28%;
-  position: absolute;
-  inset-inline-start: -31%;
-  top: calc(var(--diam) * 0.3);
-  color: #fff9ee;
-  filter: drop-shadow(0 1px 3px #9f5d46a8);
 }
 .shared-studio .onstage .floor-shadow {
   fill: #823d34;

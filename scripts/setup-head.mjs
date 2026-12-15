@@ -2,4 +2,5 @@
 import { installHeadAssets } from './head-assets.mjs'
 
 await installHeadAssets()
-console.log('Verified six local MediaPipe Face Landmarker assets for Vite development.')
+await installHeadAssets({ handOnly: true })
+console.log('Verified local MediaPipe face and hand trials for Vite development.')

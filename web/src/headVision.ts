@@ -12,7 +12,12 @@ type Landmarker = {
   };
   close(): void;
 };
+type HandTracker = {
+  detectForVideo(video: HTMLVideoElement, time: number): { landmarks: Landmark[][] };
+  close(): void;
+};
 type Vision = {
+  HandLandmarker: { createFromOptions(files: unknown, options: object): Promise<HandTracker> };
   FilesetResolver: { forVisionTasks(path: string): Promise<unknown> };
   FaceLandmarker: { createFromOptions(files: unknown, options: object): Promise<Landmarker> };
 };
@@ -41,7 +46,7 @@ export function headPose(face: Landmark[], videoWidth: number, videoHeight: numb
   };
 }
 
-export async function loadHeadVision() {
+export async function loadHeadVision(hand = false) {
   if (
     !import.meta.env.DEV ||
     import.meta.env.VITE_HEAD_ASSETS === '0' ||
@@ -50,8 +55,25 @@ export async function loadHeadVision() {
     throw Error('Local trials only');
   const base = '/gesture-trial/';
   const path = location.origin + base + 'vision_bundle.mjs';
-  const { FilesetResolver, FaceLandmarker } = (await import(/* @vite-ignore */ path)) as Vision;
+  const { FilesetResolver, FaceLandmarker, HandLandmarker } = (await import(/* @vite-ignore */ path)) as Vision;
   const files = await FilesetResolver.forVisionTasks(base + 'wasm');
+  if (hand) {
+    const tracker = await HandLandmarker.createFromOptions(files, {
+      baseOptions: { modelAssetPath: base + 'hand_landmarker.task', delegate: 'CPU' },
+      runningMode: 'VIDEO',
+      numHands: 2,
+      minHandDetectionConfidence: 0.65,
+      minTrackingConfidence: 0.6,
+    });
+    return {
+      close: () => tracker.close(),
+      detect(video: HTMLVideoElement) {
+        const { landmarks } = tracker.detectForVideo(video, performance.now());
+        if (landmarks.length > 1) return;
+        return (landmarks[0] ?? []).map(p => ({ x: p.x * video.videoWidth, y: p.y * video.videoHeight }));
+      },
+    };
+  }
   const detector = await FaceLandmarker.createFromOptions(files, {
     baseOptions: { modelAssetPath: base + 'face_landmarker.task', delegate: 'CPU' },
     runningMode: 'VIDEO',

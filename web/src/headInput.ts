@@ -92,8 +92,7 @@ export function headInput(targets: Target[], catching: boolean) {
       since = now;
     }
     if (now - since < 600) return { phase: 'hold', target: candidate };
-    baseline = face;
-    since = now;
-    return { phase: 'locked', target: candidate };
+    stopped = true;
+    return { phase: 'trigger', target: candidate };
   };
 }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { arrange, unproject, project, handoffPoint, chairRegion } from '../web/src/stageLayout.ts'
+import { arrange, unproject, project, handoffPoint, chairRegion, doubleTargets, swapButton } from '../web/src/stageLayout.ts'
 import { nextBallRecipient } from '../web/src/ballPass.ts'
 
 test('ball follows clockwise seats, skipping facilitators, absences and blocked children', () => {
@@ -195,6 +195,30 @@ test('a role exchange moves two entire actors between slots without reordering t
     }
   }
 })
+test('drag targets remain reachable and the swap button clears both actors on narrow stages', () => {
+  for (const [W, H] of [[1366, 632], [390, 584], [360, 535], [320, 490], [768, 1031]]) {
+    for (const n of [1, 2, 3]) {
+      const roster = ids(5).map((id, i) => ({ id, size: 1, stage: i < n, body: true }))
+      const slots = arrange(W, H, roster, true, '', {})
+      const cast = slots.filter(a => a.stage)
+      const top = Math.min(H * 0.78, ...slots.filter(a => !a.stage).map(a => a.y - a.h / 2))
+      for (const lead of cast) {
+        const zones = doubleTargets(lead, cast, W, top)
+        assert.ok(zones.length > 0)
+        for (const zone of zones) {
+          assert.ok(zone.x >= zone.w / 2 && zone.x + zone.w / 2 <= W)
+          assert.ok(zone.y >= zone.h / 2 && zone.y + zone.h / 2 <= top)
+        }
+      }
+      if (n === 2) {
+        const point = swapButton(cast, W, top)
+        assert.ok(point)
+        for (const a of cast)
+          assert.ok(Math.abs(a.x - point.x) > a.w / 2 + 20 || Math.abs(a.y - point.y) > a.h / 2 + 20)
+      }
+    }
+  }
+})
 test('the double follows the selected actor through swaps and vacates a requested drop', () => {
   for (const [w, h] of [
     [1030, 615],
@@ -241,7 +265,7 @@ test('a double sits next to its own partner, even at row boundaries and after a 
         const a = slots.find((q) => q.id === 'person-' + target)
         const b = slots.find((q) => q.id === 'person-' + (target + 1))
         assert.ok(
-          Math.abs(a.y - b.y) < 1,
+          b.y <= a.y && a.y - b.y <= b.face * 0.16 + 1,
           'Pair split across rows ' + JSON.stringify([width, count, target]),
         )
         assert.ok(Math.abs(a.x - b.x) < width * 0.48, 'Pair too far apart')

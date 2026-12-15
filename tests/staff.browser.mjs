@@ -1,3 +1,4 @@
+import { openStageTool } from './stage-tools.mjs';
 import { joinChild } from './join-child.mjs';
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -103,8 +104,8 @@ try {
   const side = staff.locator(".dt-side");
   if (await button(side, "חזרה לתפריט").isVisible()) await pressEnabled(side, "חזרה לתפריט");
   await pressEnabled(side, "מעבר לבמה");
-  await pressEnabled(side, "מעבר לבמה");
-  await pressEnabled(side, "הגדרת משחק תפקידים");
+  await staff.locator('.shared-studio.performing').waitFor();
+  await openStageTool(staff, 'הכנת תפקידים מראש');
   await side.getByLabel("פרוטגוניסט · בעל הסיפור").selectOption({ label: "דמות א" });
   await side.getByLabel("אגו מסייע 1").selectOption({ label: "דמות ב" });
   await side.getByLabel("תפקיד בסצנה 1").fill("נהג");
@@ -116,14 +117,12 @@ try {
   const x = (person) => person.evaluate((el) => parseFloat(el.style.left));
   const video = await track();
   const before = (await x(first)) - (await x(second));
-  await pressEnabled(side, "חילופי תפקידים");
-  await side.getByLabel("שחקן ראשון").selectOption({ label: "דמות א" });
-  await pressEnabled(side, "בקשת החלפה");
-  await pressEnabled(side, "אישור החלפה");
-  await pressEnabled(actor, "בקשה שממתינה לאישור שלך");
+  await pressEnabled(staff, "החלפת תפקידים על הבמה");
+  assert.equal(await button(side, "אישור החלפה").count(), 0);
+  if (!(await button(actor, "כן, להחליף").isVisible())) await pressEnabled(actor, "בקשה שממתינה לאישור שלך");
   await pressEnabled(actor, "כן, להחליף");
   assert.equal(await first.getByText("נוסע", { exact: true }).count(), 0);
-  await pressEnabled(denied, "בקשה שממתינה לאישור שלך");
+  if (!(await button(denied, "כן, להחליף").isVisible())) await pressEnabled(denied, "בקשה שממתינה לאישור שלך");
   await pressEnabled(denied, "כן, להחליף");
   await first.getByText("נוסע", { exact: true }).waitFor();
   assert.ok(before * ((await x(first)) - (await x(second))) < 0);
