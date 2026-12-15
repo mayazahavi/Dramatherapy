@@ -302,6 +302,22 @@ async function singleHost(trial) {
         s.streams.filter((t) => t.kind === 'audio' && t.bytes > 0).length === 1,
       10000,
     )
+    // A pass must move publication rights as well as the visual turn.
+    await ok(host, { op: 'director', action: 'warmup', value: 'ball', first: joins[0].selfId })
+    await ok(host, { op: 'session', action: 'speech', mode: 'turn' })
+    await ok(host, { op: 'director', action: 'turn', id: joins[1].selfId })
+    await guests[0].waitForFunction(() => !window.snapshot.tools.canSpeak &&
+      window.room.localParticipant.permissions.canPublishSources.length === 1)
+    await guests[1].waitForFunction(() => window.snapshot.tools.canSpeak &&
+      window.room.localParticipant.permissions.canPublishSources.length === 2)
+    await until([host], s => s.streams.length === 3 &&
+      s.streams.every(t => t.kind === 'video' && t.frames > 0), 10000)
+    await guests[1].evaluate(() =>
+      window.room.localParticipant.setMicrophoneEnabled(true).then(() => true),
+    )
+    await until([host], s => s.streams.length === 4 &&
+      s.streams.filter(t => t.kind === 'audio' && t.bytes > 0).length === 1, 10000)
+    log('PASS ball pass moves microphone permission without automatic unmute')
     await ok(host, { op: 'session', action: 'speech', mode: 'free' })
     log('PASS selective SFU microphone revocation with cameras preserved')
   }
