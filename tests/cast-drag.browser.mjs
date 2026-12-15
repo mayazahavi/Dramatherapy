@@ -94,6 +94,20 @@ try {
 
   await button(host, 'מעבר לבמה').click()
   await waitCast(host, 0)
+  const facilitator = host.locator('.actor.facilitator')
+  const dragHost = async (y) => {
+    await facilitator.locator('.face').hover()
+    await drop(host, facilitator.locator('.face'), await point(host.locator('.studio-field'), y))
+  }
+  await dragHost(0.36)
+  await waitCast(host, 1)
+  await facilitator.locator('.actor-body svg.body').waitFor()
+  assert.equal(await facilitator.locator('.audience-cushion').count(), 0)
+  assert.equal(await host.locator('.actor.lead-player').count(), 0)
+  await dragHost(0.90)
+  await waitCast(host, 0)
+  await facilitator.locator('.audience-cushion').waitFor()
+  assert.equal(await facilitator.locator('.actor-body').count(), 0)
   await button(host, 'הכיסא הריק').click()
   await host.locator('.physical-chair').waitFor()
   await button(host, 'הסרת הכיסא הריק').click()
@@ -138,8 +152,12 @@ try {
       await actor(host, 'גל').getByText('בעל הסיפור', {exact:true}).waitFor()
       assert.equal(await x(), before)
       assert.equal(await host.locator('.dt-detail').count(), 0)
+      await facilitator.press('Enter')
+      await waitCast(host, 3, 'אור')
       await button(host, 'החלפת תפקידים על הבמה').click()
       await actor(host, 'אור').getByText('בעל הסיפור', {exact:true}).waitFor()
+      await facilitator.press('Enter')
+      await waitCast(host, 2, 'אור')
       assert.equal(await x(), before)
     }
   }
@@ -167,6 +185,12 @@ try {
   await button(host, 'אישור כניסה').click()
   await waitCast(participant, 1, 'טל')
   if (await button(host, 'חזרה לתפריט').isVisible()) await button(host, 'חזרה לתפריט').click()
+  await dragHost(0.36)
+  await waitCast(participant, 2, 'טל')
+  await participant.locator('.actor.facilitator .actor-body svg.body').waitFor()
+  await dragHost(0.90)
+  await waitCast(participant, 1, 'טל')
+  console.log('PASS demo facilitator drag, body, seat, keyboard, swap isolation and mobile observer')
   const enter = button(participant, 'עלייה לבמה')
   const panel = host.locator('.stage-direct')
   const toggleMove = async () => {

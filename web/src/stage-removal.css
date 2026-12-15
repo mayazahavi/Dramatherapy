@@ -32,9 +32,9 @@
   font: inherit;
 }
 .shared-studio .stage-removal button:hover { background: #ffffff26; }
-.shared-studio .stage-removal button.confirm-removal { background: #a82a48; }
+.shared-studio .stage-removal button[aria-pressed=true] { background: #a82a48; }
 .shared-studio .stage-removal svg { width: 18px; height: 18px; }
-.shared-studio .removal-hits, .shared-studio .draft-removal {
+.shared-studio .removal-hits {
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -58,7 +58,6 @@
 }
 .shared-studio .removal-hits path:is(:hover,:focus-visible) { stroke: #fff9; }
 .shared-studio .removal-hits path:focus-visible { filter: drop-shadow(0 0 2px #391453); }
-.shared-studio .removal-hits path[aria-pressed=true] { stroke: #94153977; }
 .shared-studio .set-object .pick-object {
   position: absolute;
   inset: 0;
@@ -72,20 +71,17 @@
   pointer-events: auto;
   cursor: pointer;
 }
-.shared-studio .pick-object:is(:hover,[aria-pressed=true]) {
+.shared-studio .pick-object:is(:hover,:focus-visible) {
   border: 3px solid #a82a48;
   background: #ffedef50;
 }
-.shared-studio[data-removing] .studio-field *,
-.shared-studio:has(.draft-removal .removal-hits) .direct-stage-pad {
+.shared-studio[data-removing] .studio-field * {
   pointer-events: none !important;
 }
 .shared-studio:has(.direct-stage-pad) > .stage-removal,
 .shared-studio:has(.direct-stage-pad) .floor > .removal-hits,
 .shared-studio:has(.direct-stage-pad) .scene-inset > .removal-hits,
 .shared-studio:has(.direct-stage-pad) .pick-object { display: none; }
-.shared-studio .draft-removal { z-index: 4; }
-.shared-studio .draft-removal .stage-removal { top: -12px; }
 .dt-stage:has(.dt-pen) .shared-studio > .stage-removal { top: 65%; }
 @container (max-width: 760px) {
   .shared-studio > .stage-removal { top: 68%; }

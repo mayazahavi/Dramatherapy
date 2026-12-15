@@ -41,16 +41,16 @@ export function WarmupPanel({ r, send }: Base) {
   if (!moving && d.includeHosts)
     recipients.push(...r.people.filter(p => p.online && p.isHost && d.passTargets.includes(p.id)));
   const selected = recipients.find(p => p.id === pick)?.id;
-  const id = selected ?? (!moving
-    ? (d.includeHosts ? d.passTargets[0] ?? '' : nextBallRecipient(r.people, d.turn, id => can(d, id, 'warmup')))
-    : (people.find(p => p.id !== d.turn) ?? people[0])?.id ?? '');
+  const id = selected ?? (moving ? '' : d.includeHosts
+    ? d.passTargets[0] ?? ''
+    : nextBallRecipient(r.people, d.turn, id => can(d, id, 'warmup')));
   // A child or the second facilitator may have advanced the turn.
   useEffect(() => {
-    if (!moving && pick && !selected) setPick('');
-  }, [moving, pick, selected]);
+    if (pick && !selected) setPick('');
+  }, [pick, selected]);
   useEffect(() => {
-    if (!moving) setPick('');
-  }, [moving, d.turn]);
+    setPick('');
+  }, [d.turn]);
   return (
     <>
       {d.phase === 'warmup' && (
@@ -72,7 +72,7 @@ export function WarmupPanel({ r, send }: Base) {
           )}
           {prompts && (
             <>
-              <p>{motion ? 'מדגימים תנועה או הבעה והקבוצה מחקה יחד.' : 'בוחרים שחקן להצגת סצנה קצרה באלתור. שאר הקבוצה צופה.'}</p>
+              <p>{motion ? 'אפשר לפעול יחד או ללחוץ על דמות כדי לבחור מי ידגים.' : 'בוחרים שחקן בלחיצה על דמות במעגל או מהרשימה.'}</p>
               <label className="dt-label">
                 בחירת תרגיל
                 <select
@@ -98,8 +98,8 @@ export function WarmupPanel({ r, send }: Base) {
           )}
           {theatre && people.length > 0 && (
             <>
-              <Pick title="מי מציג את הסצנה?" people={people} value={id} change={setPick} />
-              <button className="primary" disabled={d.warmupPaused} onClick={() => send(direct('turn', { id }))}>
+              <Pick title="מי מציג את הסצנה?" people={people} value={id} change={setPick} empty="בחירת שחקן" />
+              <button className="primary" disabled={d.warmupPaused || !id || id === d.turn} onClick={() => send(direct('turn', { id }))}>
                 {d.turn ? 'העברת תור לשחקן' : 'התחלת האלתור'}
               </button>
               {d.turn && <strong>עכשיו מאלתרים: {getName(r, d.turn)}{d.improvPartner && ' יחד עם ' + getName(r,d.improvPartner)}</strong>}
@@ -442,7 +442,7 @@ export function Roles({ r, send, go, chosen }: Panels) {
         {d.leadDirecting && (
           <>
             <small>
-              אפשר להציע תפקידים. תנועה, אביזרים וציור תלויים בהרשאות. יצירה על דמות של שחקן אחר דורשת גם
+              אפשר להציע תפקידים ולהזמין כפיל באישור המטפלת ובהסכמת המוזמן. תנועה, אביזרים וציור תלויים בהרשאות. יצירה על דמות של שחקן אחר דורשת גם
               את הסכמתו.
             </small>
             <label className="dt-check">אישור מראש להצעות תפקיד בסצנה הזו

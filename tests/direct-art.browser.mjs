@@ -82,7 +82,47 @@ try {
   await until(() => state.people.find(x => x.id === id).size === 1.5)
   await click(self, 'סגירת שינוי הגודל')
   assert.equal(await slider.count(), 0)
-  await click(p, 'ציור על הגוף')
+  const strip = p.getByRole('group', {name:'כלי הבמה שלי'})
+  await strip.waitFor()
+  assert.equal(await strip.getByRole('button', {name:'תפאורה'}).count(), 0)
+  await act('permission', {key:'props', id, value:true})
+  await click(strip, 'ארגז אביזרים')
+  for (const [width,height] of [[320,568],[390,844],[844,390],[1366,768]]) {
+    await p.setViewportSize({width,height})
+    await p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+    await strip.getByText('כוכב',{exact:true}).waitFor()
+    assert.ok(await strip.evaluate(el => {
+      const tray = el.querySelector('.child-tray')
+      const stage = document.querySelector('.child-space').getBoundingClientRect()
+      const dock = el.getBoundingClientRect()
+      return tray.scrollWidth <= tray.clientWidth+1 && el.scrollWidth <= el.clientWidth+1 &&
+        stage.bottom <= dock.top+1 && stage.height > 100 && dock.bottom <= innerHeight &&
+        tray.getBoundingClientRect().top >= stage.bottom-1
+    }), 'Participant shelf must fit at '+width)
+    if (process.env.STAGE_SCREENSHOTS === 'yes')
+      await p.screenshot({path:'test-results/shelf-'+width+'.jpg',animations:'disabled'})
+  }
+  await click(strip, 'כוכב')
+  await click(strip, 'הוספת כוכב למרכז הבמה')
+  await until(() => state.director.props.length === 1)
+  await peer.locator('.scene-inset .stage-prop').waitFor()
+  await click(p, 'מחק פריטים')
+  await p.locator('.stage-prop .pick-object').click()
+  await peer.locator('.scene-inset .stage-prop').waitFor({state:'detached'})
+  await click(strip, 'ארגז אביזרים')
+  await act('permission', {key:'props', id, value:false})
+  await strip.locator('.child-tray').waitFor({state:'detached'})
+  assert.equal(await strip.getByText('ארגז אביזרים').count(),0)
+  await act('permission', {key:'background', id, value:true})
+  await act('backdropPolicy', {key:'backdropLocked', value:false})
+  await click(strip,'תפאורה')
+  await click(strip,'כיתה')
+  await peer.locator('.backdrop.classroom').waitFor()
+  await click(strip,'תפאורה')
+  await act('backdropPolicy', {key:'backdropLocked', value:true})
+  await strip.locator('.child-tray').waitFor({state:'detached'})
+  assert.equal(await strip.getByText('תפאורה').count(),0)
+  await click(strip, 'ציור על הגוף')
   await p.locator('.actor-body .live-pad').waitFor()
   assert.equal(await p.locator('#child-panel').count(), 0)
   await click(p, 'כתום')
@@ -100,7 +140,7 @@ try {
   assert.equal(marks(id)[1].tool, 'eraser')
   await pixel(0.5, 0)
   await pixel(0.3, 255)
-  await click(p, 'סגירת כלי הציור')
+  await click(p, 'סיימתי')
   assert.equal(await p.locator('.direct-art, .live-pad, .removal-hits').count(), 0)
   await click(self, 'פעולות מהירות עבור אביב')
   await click(p, 'ציור על הדמות')
@@ -114,7 +154,13 @@ try {
     await click(page, 'ציור על הרקע')
     await page.locator('.scene-inset .live-pad').waitFor()
     assert.equal(await page.locator('.creation-actions').count(), 0)
-    assert.ok(await page.locator('.direct-art').evaluate(el => el.scrollWidth <= el.clientWidth))
+    assert.ok(await page.locator('.direct-art').evaluate(el => {
+      const box = el.getBoundingClientRect()
+      return el.scrollWidth <= el.clientWidth &&
+        box.top >= document.querySelector('.child-space').getBoundingClientRect().bottom - 1 &&
+        box.bottom <= document.querySelector('.child-footer').getBoundingClientRect().top + 1
+    }))
+    assert.equal(await page.getByRole('button', {name:'סיימתי',exact:true}).count(), 1)
     await trace(page, [[11, 25], [18, 29]])
   }
   await until(() => marks().length === 2)

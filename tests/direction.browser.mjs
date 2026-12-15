@@ -59,9 +59,28 @@ try {
   assert.equal(await grant.isChecked(), false);
   await grant.click();
   await side.locator('.dt-direction input:checked').waitFor();
+  const inviteFace = btn(lead, 'פעולות מהירות עבור נחל');
+  await inviteFace.click();
+  await click(lead, 'הזמנה ככפיל');
+  await btn(side, 'אישור כפיל').waitFor();
+  assert.equal(await btn(audience, 'בקשה שממתינה לאישור שלך').count(), 0);
+  await click(side, 'ביטול בקשת הכפיל');
+  await btn(side, 'אישור כפיל').waitFor({ state: 'detached' });
   await click(lead, 'הסצנה שלי');
   await click(helper, 'התפקיד שלי');
   const directing = lead.getByRole('region', { name: 'בימוי הסצנה' });
+  await directing.getByLabel('למי להציע?').selectOption({ label: 'נחל' });
+  await click(directing, 'הזמנה ככפיל');
+  await click(side, 'אישור כפיל');
+  await click(audience, 'בקשה שממתינה לאישור שלך');
+  assert.equal(await h.locator('.double-player').count(), 0);
+  await click(audience, 'כן, להצטרף ככפיל');
+  for (const p of [h, lead, helper, audience])
+    await p.locator('.double-player').filter({ hasText: 'נחל' }).waitFor();
+  await click(audience, 'סיום הכפיל');
+  await h.locator('.double-player').waitFor({ state: 'detached' });
+  await click(audience, 'סגירת החלונית');
+  console.log('PASS double invitation from audience face and director panel, host veto, two approvals, return');
   await openStageTool(h, 'יצירה על דמות או רקע');
   const grantDraw = side.getByLabel('לאפשר ציור למשתתפים');
   if (!(await grantDraw.isChecked())) await grantDraw.click();

@@ -59,6 +59,7 @@ export type Director = {
   overrides: Record<string, Partial<Permissions>>
   phase: Phase
   stageOpen: boolean
+  demoHostOnStage: boolean
   centerId: string
   movement: Movement
   question: string
@@ -105,6 +106,7 @@ export type Director = {
   doubleBusy?: boolean
   swap: { pendingIds: string[]; ref: string; from: string; to: string; approved: boolean; accepted: boolean } | null
   double: {
+    invitedByLead?: boolean
     pendingIds: string[]
     ref: string
     id: string

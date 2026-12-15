@@ -3,7 +3,8 @@ import { RoomAudio, VideoFace, useStageMedia } from '@stage/media/react';
 import { Icon, RoomBrand } from './Art';
 import { Glyph } from './Glyph';
 import { palette } from './Workshop';
-import { ArtShortcuts, DirectArtProvider } from './CreativePanel';
+import { DirectArtProvider } from './CreativePanel';
+import { ChildStageTools } from './ChildStageTools';
 import { usePencil } from './InkTools';
 import { ChildNotice, FeedbackBar, NetworkStatus } from './SessionPanel';
 import { Stage } from './StudioStage';
@@ -422,7 +423,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
         </section>
       ) : (
         <>
-          <section className="child-cue" aria-label="הנחיה לפעילות">
+          <section className="child-cue" data-pencil={drawing || undefined} aria-label="הנחיה לפעילות">
             {drawing ? (
               <>
                 {!pencil.adjusting && <strong className={full ? 'pad-full' : ''} role="status">
@@ -446,8 +447,8 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 >
                   ביטול הקו שלי
                 </button>}
-                <button aria-label="סיום ציור" title="סגירת העיפרון" onClick={() => setPen(false)}>
-                  ×
+                <button className="primary" onClick={() => setPen(false)}>
+                  סיימתי
                 </button>
               </>
             ) : (
@@ -491,17 +492,6 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 {(a.round || (d.phase === 'warmup' && !a.passing)) && a.play && d.turn === id && (
                   <button onClick={() => send(direct('skip', { value: d.skipId !== id }))}>
                     {d.skipId === id ? 'ביטול הדילוג' : 'אני רוצה לדלג'}
-                  </button>
-                )}
-                {a.draw && !current && <ArtShortcuts room={r} />}
-                {quick && (
-                  <button
-                    onClick={() => {
-                      setPanel(null);
-                      setPen(true);
-                    }}
-                  >
-                    עיפרון משותף
                   </button>
                 )}
                 {available.color && <button onClick={() => setPanel('color')}>בחירת צבע</button>}
@@ -664,6 +654,9 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             )}
           </div>
           <footer className="child-footer">
+            {!current && !drawing && a.play && d.stageOpen && !d.creationPaused && (
+              <ChildStageTools key={[a.props, a.background, d.backdropLocked, me?.stage].join(':')} r={r} send={send} pencil={quick ? () => setPen(true) : undefined} />
+            )}
             <ChildNotice r={r} send={send} />
             {deviceNote && <div role="status">{deviceNote}</div>}
             {quiet && preview.error && <div role="alert">{preview.error}</div>}

@@ -247,6 +247,9 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
               </select>
             </label>
           )}
+          {a.canInviteDouble(id) && (
+            <button onClick={() => act('double', { id, target: r.selfId })}>הזמנה ככפיל</button>
+          )}
           {canOffer && !r.isHost && (
             <form
               onSubmit={(e) => {

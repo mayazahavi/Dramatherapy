@@ -287,7 +287,7 @@ try {
   await until(() => state.workshop.strokes.some((s) => s.author === id && s.color === '#b96b54'));
   await click('ביטול הקו שלי');
   await until(() => !state.workshop.strokes.length);
-  await click('סיום ציור');
+  await click('סיימתי');
   await sheet.waitFor({ state: 'hidden' });
   await act('permission', { key: 'background', id, value: true });
   await click('הכלים שלי');

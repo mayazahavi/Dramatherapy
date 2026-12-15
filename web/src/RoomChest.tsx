@@ -176,7 +176,7 @@ export function RoomChest({ r, send, go }: Panels) {
                   key={value}
                   className="warm-exercise"
                   onClick={() => {
-                    void send(direct('warmup', { value, first: eligible('ball')[0]?.id }));
+                    void send(direct('warmup', { value }));
                     configure(true);
                     show(false);
                   }}

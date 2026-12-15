@@ -398,6 +398,76 @@
   color: white;
 }
 .child-room:has(> .direct-art) .child-cue { display: none; }
+.dt-workspace.child-room:has(> .direct-art, .child-cue[data-pencil]) {
+  grid-template-rows: var(--room-header-height) minmax(0, 1fr) auto auto;
+}
+.child-room > .child-cue[data-pencil],
+.dt-workspace.child-room > .direct-art { grid-area: 3 / 1; }
+.child-stage-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  position: relative;
+  padding-bottom: 4px;
+}
+.child-stage-tools button {
+  background: #fff;
+  color: #502b66;
+  border: 1px solid #cebadb;
+  border-radius: 12px;
+  padding: 5px 10px;
+  min-height: 38px;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.child-stage-tools button:is(:hover, [aria-pressed=true], [aria-expanded=true]) {
+  background: #efe4f6;
+  border-color: #75428f;
+}
+.child-stage-tools .icon { width: 18px; height: 18px; }
+.child-tray {
+  width: min(calc(100% - 46px), 1080px);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+}
+.child-props:not([hidden]) {
+  display: flex;
+  overflow-x: auto;
+  gap: 4px;
+  padding: 4px;
+  scrollbar-width: thin;
+}
+.child-props button {
+  flex: none;
+  min-width: 56px;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.child-tray .child-props button, .child-tray button:has(.scene-sample) {
+  flex-direction: column;
+  font-size: 13px;
+  padding: 3px 6px;
+}
+.child-props .prop-art { pointer-events: none; width: 29px; height: 29px; }
+.child-stage-tools .shelf-arrow, .child-stage-tools .shelf-close {
+  width: 36px;
+  flex-shrink: 0;
+  padding: 0;
+  font-size: 20px;
+}
+.child-tray .scene-sample { display: block; width: 36px; height: 24px; border-radius: 5px; background-size: cover; }
+@media (max-width: 690px), (max-height: 500px) {
+  .child-stage-tools > button:not(.shelf-close) { min-height: 34px; font-size: 13px; padding: 3px 7px; }
+  .child-stage-tools > button:not(.shelf-close) .icon { display: none; }
+}
 .child-room .shared-studio .body-handle {
   height: fit-content;
   bottom: auto;

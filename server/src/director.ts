@@ -66,6 +66,7 @@ const defaults = (primaryId: string): Director => ({
   overrides: {},
   phase: 'open',
   stageOpen: false,
+  demoHostOnStage: false,
   centerId: '',
   movement: 'guided',
   question: '',
@@ -166,6 +167,7 @@ function transferRoleArt(d: Director, targets: Map<string, string>) {
   d.drawings = Array.from(layers, ([target, strokes]) => ({ target, strokes }))
 }
 function revokeDirection(d: Director) {
+  if (d.double?.invitedByLead && !(d.double.approved && d.double.accepted)) clearDouble(d)
   d.leadDirecting = false
   d.preapproveRoles = false
   d.moveConsent = []
@@ -311,6 +313,7 @@ export function clearActivity(r: Room, close = false) {
     r.scene = 'studio'
     delete r.backdrop
     d.stageOpen = false
+    d.demoHostOnStage = false
     d.centerId = ''
     d.positions = {}
     d.props = []
@@ -427,6 +430,10 @@ export class Direction {
   }
   lost(p: Persona) {
     const d = this.data
+    if (p.isHost && d.demoHostOnStage) {
+      d.demoHostOnStage = false
+      delete d.positions[p.id]
+    }
     this.prompts.delete(p.id)
     this.stops.delete(p.id)
     d.artOffers = d.artOffers.filter((q) => q.author !== p.id)
@@ -620,7 +627,8 @@ export class Direction {
       r.movement = d.permissions.move && d.movement !== 'locked'
       if (d.swap && (!permitted(d, d.swap.from, 'swap') || !permitted(d, d.swap.to, 'swap')))
         d.swap = null
-      if (d.double && !permitted(d, d.double.id, 'double')) clearDouble(d)
+      if (d.double && (!permitted(d, d.double.id, 'double') ||
+          (d.double.invitedByLead && !permitted(d, d.double.target, 'double')))) clearDouble(d)
       if (d.phase === 'warmup') {
         if (d.turn && !r.members.get(d.turn)?.isHost && !permitted(d, d.turn, 'warmup'))
           changeTurn(d, '')
@@ -1101,6 +1109,15 @@ export class Direction {
     if (action === 'stageActor') {
       const entering = bool(c.value)
       check(d.stageOpen && d.phase === 'stage' && (p.isHost || p.id === c.id))
+      // The single demo facilitator can demonstrate on stage without taking
+      // a child's role, becoming the lead or affecting supervision.
+      if (r.seeded && p.isHost && c.id === p.id) {
+        check(!d.activityPaused)
+        d.demoHostOnStage = entering
+        delete d.positions[p.id]
+        delete d.poses[p.id]
+        return
+      }
       if (entering) {
         const actor = child(r, c.id)
         const id = actor.id
@@ -1488,10 +1505,18 @@ export class Direction {
     } else if (action === 'double') {
       const actor = child(r, c.id)
       const target = assigned(c.target).id
+      const invitedByLead = !p.isHost && p.id !== actor.id
+      if (invitedByLead) {
+        // A delegated lead may invite someone to their own side only. The
+        // invitation does not grant control over the other person's avatar.
+        check(directing(d, p.id) && target === p.id && permitted(d, p.id, 'double'))
+        check(d.phase === 'stage' && !d.swap && !actor.stage &&
+          !d.roleInvites.some((q) => q.id === actor.id) && permitted(d, actor.id, 'double'),
+          'כרגע אי אפשר להזמין את המשתתף הזה ככפיל')
+      }
       check(
         !d.double &&
           !body(d, actor.id) &&
-          (p.isHost || p.id === actor.id) &&
           permitted(d, actor.id, 'double'),
       )
       // The lead or movement permission may change while a pointer is held.
@@ -1505,13 +1530,14 @@ export class Direction {
       }
       const pendingIds = pendingFor([actor.id, target])
       d.double = {
+        ...(invitedByLead && { invitedByLead: true }),
         pendingIds,
         ref: randomUUID(),
         id: actor.id,
         target,
         approved: p.isHost && c.asRequest !== true,
         accepted: !pendingIds.length,
-        body: bool(c.body ?? true),
+        body: invitedByLead || bool(c.body ?? true),
       }
       d.roleInvites = d.roleInvites.filter((q) => q.id !== actor.id)
       return
@@ -1521,6 +1547,7 @@ export class Direction {
       d.double.approved = true
       return
     } else if (action === 'acceptDouble') {
+      check(!d.double?.invitedByLead || d.double.approved)
       accept(d.double)
       return
     } else if (action === 'doubleBody') {

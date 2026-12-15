@@ -273,7 +273,7 @@ export function doubleTargets(lead: Slot, cast: Slot[], width: number, audienceT
   return [above]
 }
 
-export function swapButton(cast: Slot[], W: number, audienceTop: number, chair?: Region) {
+export function swapButton(cast: Slot[], W: number, audienceTop: number, chair?: Region, occupied = cast) {
   const x = (cast[0].x + cast[1].x) / 2
   const upper = Math.min(...cast.map(s => s.y - s.h / 2))
   const options = [
@@ -286,7 +286,7 @@ export function swapButton(cast: Slot[], W: number, audienceTop: number, chair?:
   return options.find(point => {
     const box = { ...point, w: 40, h: 40 }
     return point.y >= 22 && point.y + 22 < audienceTop &&
-      !cast.some(actor => collides(box, actor)) && (!chair || !collides(box, chair))
+      !occupied.some(actor => collides(box, actor)) && (!chair || !collides(box, chair))
   })
 }
 

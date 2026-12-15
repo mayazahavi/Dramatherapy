@@ -154,6 +154,23 @@ test('one facilitator has no staff link, switching back rotates and a second mem
   single.create('single', 'מנחה', false, 'group', 'identity', { hosts: 1 })
   assert.equal(single.view('single')!.hostInvite, undefined)
 })
+test('check-in, theatre, motion and sharing leave the first turn to the facilitator', () => {
+  const { host, doIt, d, a, b } = setup()
+  host('warmup', { value: 'ball', first: a })
+  assert.equal(d().turn, a)
+  for (const [action, value] of [['phase', 'checkin'], ['warmup', 'theatre'], ['warmup', 'motion'], ['phase', 'sharing']]) {
+    const stale = d().turnSeq
+    host(action, { value })
+    assert.equal(d().turn, '')
+    assert.equal(d('bob').turn, '')
+    assert.throws(() => doIt('alice', 'turn', { id: a }))
+    assert.throws(() => host('turn', { id: a, turnSeq: stale }))
+    host('turn', { id: b })
+    assert.equal(d('alice').turn, b)
+  }
+  host('phase', { value: 'checkin', first: a })
+  assert.equal(d().turn, a)
+})
 test('flexible phases, opening the stage, center, pass permissions, free movement and reset', () => {
   const { host, doIt, d, a, b } = setup()
   host('phase', { value: 'checkin' })
@@ -273,6 +290,62 @@ test('improvised roles stay consistent when an actor returns to the audience aft
   assert.deepEqual(remaining.map(actor => actor.role), ['בעל הסיפור', 'אגו מסייע'])
   assert.deepEqual(remaining.map(actor => actor.slot), [0, 1])
   for (const actor of remaining) assert.equal(view().people.find(p => p.id === actor.id)?.role, actor.role)
+})
+test('only a delegated lead can invite a double for themself, subject to host and invitee approval', () => {
+  const { host, doIt, d, a, b, c, launch } = setup()
+  launch()
+  const invite = () => doIt('alice', 'double', { id: c, target: a })
+  assert.throws(invite)
+  host('leadDirecting', { id: a, value: true })
+  host('preapproveRoles', { lead: a, value: true })
+  assert.throws(() => doIt('bob', 'double', { id: c, target: b }))
+  assert.throws(() => doIt('alice', 'double', { id: c, target: b }))
+  assert.throws(() => doIt('alice', 'double', { id: b, target: a }))
+  for (const id of [a, c]) {
+    host('permission', { id, key: 'double', value: false })
+    assert.throws(invite)
+    host('permission', { id, key: 'double', value: true })
+  }
+  invite()
+  assert.equal(d().double!.approved, false)
+  assert.equal(d().double!.invitedByLead, true)
+  assert.deepEqual(d().double!.pendingIds, [c])
+  assert.equal(d('bob').double, null)
+  const ref = d().double!.ref
+  assert.throws(() => doIt('alice', 'approveDouble', { ref }))
+  assert.throws(() => doIt('carol', 'acceptDouble', { ref }))
+  host('approveDouble', { ref })
+  assert.equal(d().double!.accepted, false)
+  doIt('carol', 'stopDouble', { ref })
+  assert.equal(d().double, null)
+  invite()
+  const next = d().double!.ref
+  host('approveDouble', { ref: next })
+  assert.throws(() => doIt('alice', 'acceptDouble', { ref: next }))
+  doIt('carol', 'acceptDouble', { ref: next })
+  assert.equal(d('bob').double!.accepted, true)
+  doIt('alice', 'stopDouble', { ref: next })
+  assert.equal(d().double, null)
+})
+test('withdrawing authority cancels a pending double invitation and invalidates late replies', () => {
+  const { host, doIt, d, a, b, c, launch } = setup()
+  launch()
+  for (const revoke of [
+    () => host('leadDirecting', { id: a, value: false }),
+    () => host('permission', { id: a, key: 'double', value: false }),
+    () => host('permission', { id: c, key: 'double', value: false }),
+    () => host('permission', { id: a, key: 'role', value: false }),
+    () => host('stageLead', { id: b }),
+  ]) {
+    host('restore')
+    host('leadDirecting', { id: a, value: true })
+    doIt('alice', 'double', { id: c, target: a })
+    const ref = d().double!.ref
+    host('approveDouble', { ref })
+    revoke()
+    assert.equal(d().double, null)
+    assert.throws(() => doIt('carol', 'acceptDouble', { ref }))
+  }
 })
 test('dragging a double checks the current lead, permissions, both consents and return to audience', () => {
   const { host, doIt, d, a, b, c, launch } = setup()
@@ -435,6 +508,39 @@ test('a simulated request waits for facilitator approval and no real child conse
   assert.equal(d().double?.approved, false)
   send('approveDouble', { ref: d().double!.ref })
   assert.equal(d().double?.accepted, true)
+})
+test('demo facilitator stands on stage independently of the cast and keeps supervising', () => {
+  const r = new Rooms()
+  const h = r.create('host', 'מנחה', true)
+  const guest = r.join('guest', h.roomId, 'דנה')
+  r.act('host', { op: 'approve', id: guest.selfId })
+  const host = (action: string, payload: Record<string, unknown> = {}) =>
+    r.act('host', { op: 'director', action, ...payload })
+  const d = () => r.view('guest')!.director!
+  const enter = { id: h.selfId, value: true }
+  assert.throws(() => host('stageActor', enter))
+  host('stageOpen', { value: true })
+  assert.throws(() => r.act('guest', { op: 'director', action: 'stageActor', ...enter }))
+  host('stageActor', enter)
+  assert.ok(d().demoHostOnStage)
+  assert.equal(d().cast.length, 0)
+  assert.equal(d().lead, '')
+  assert.equal(r.view('host')!.exercise, false)
+  const staff = r.view('guest')!.people.find(p => p.id === h.selfId)!
+  assert.ok(staff.isHost && staff.supervising && !staff.stage)
+  host('stageActor', { id: guest.selfId, value: true })
+  assert.equal(d().lead, guest.selfId)
+  host('position', {id: h.selfId, x: 20, y: 40})
+  host('stageActor', { id: h.selfId, value: false })
+  assert.equal(d().demoHostOnStage, false)
+  assert.equal(d().positions[h.selfId], undefined)
+  assert.equal(d().lead, guest.selfId)
+  host('stageActor', enter)
+  host('circle')
+  assert.equal(d().demoHostOnStage, false)
+  const live = setup()
+  live.host('stageOpen', { value: true })
+  assert.throws(() => live.host('stageActor', { id: live.h.selfId, value: true }))
 })
 test('warmup cannot bleed into a scene; actor size reset is exclusive to hosts and keeps roles', () => {
   const { host, doIt, r, d, a, launch, view } = setup()

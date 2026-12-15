@@ -380,7 +380,9 @@ function Avatar({
         w < 58 ? 'tiny-avatar' : '',
       ].join(' ')}
       aria-label={
-        active
+        active && p.isHost && stage.room?.seeded && d?.stageOpen && choose
+          ? p.name + ' · ' + (box.stage ? 'חזרה לקהל' : 'עלייה לבמה') + ' בגרירה או בלחיצה על Enter'
+          : active
           ? 'הזזת ' + p.name + ' בגרירה או במקשי החצים' + (select ? ' · Enter לפעולות' : '')
           : undefined
       }
@@ -562,7 +564,7 @@ function RoundQuestion({room,subtitle,send}:{room:Snapshot;subtitle?:string;send
     );
     return (
       <div className="round-question">
-        <CenterPrompt title={d.question} subtitle={subtitle}/>
+        <CenterPrompt title={d.question} subtitle={subtitle ?? (room.tools?.speech === 'free' ? 'שיתוף חופשי' : undefined)}/>
         <button type="button" aria-label="עריכת שאלת הסבב" onClick={() => edit(d.question)}>
           <Icon name="pencil" />עריכה
         </button>
@@ -596,8 +598,9 @@ export function Stage(props: StageProps) {
   const d = room?.director;
   const backdrop = useBackdrop(room?.backdropId);
   const theater = useRef<HTMLDivElement>(null);
+  const demoHostOnStage = !!(d?.stageOpen && d.demoHostOnStage && !workshop?.enabled);
   const ensemble =
-    (d?.cast.length ?? 0) + Number((d?.double?.approved && d?.double?.accepted) || false) >= 3 ||
+    (d?.cast.length ?? 0) + Number((d?.double?.approved && d?.double?.accepted) || false) + Number(demoHostOnStage) >= 3 ||
     people.filter((q) => q.stage).length >= 3 ||
     !!(workshop?.enabled && workshop.mode === 'scene');
   const [[W, H, offset], setSize] = useState([1000, 630, 0]);
@@ -646,7 +649,8 @@ export function Stage(props: StageProps) {
     size: p.size,
     stage: !!(
       open &&
-      (p.stage || d?.cast.some((q) => q.id === p.id) || legacyCast.includes(p.id) || p.id === twin?.id)
+      (p.stage || (p.isHost && demoHostOnStage) || d?.cast.some((q) => q.id === p.id) ||
+        legacyCast.includes(p.id) || p.id === twin?.id)
     ),
     body: p.id !== twin?.id || !!twin.body,
     pairedWith: p.id === twin?.id ? twin.target : undefined,
@@ -667,8 +671,9 @@ export function Stage(props: StageProps) {
         slots.map((q) => [q.id, unproject([q.x, q.y], q, W, H)]),
       );
   }, [movement?.layout, slots, W, H]);
-  const cast = slots.filter((p) => p.stage);
-  const count = slots.length - cast.length;
+  const onStage = slots.filter((p) => p.stage);
+  const cast = onStage.filter((p) => !demoHostOnStage || p.id !== d?.primaryId);
+  const count = slots.length - onStage.length;
   // Derive the drop zone from the first audience row, including portrait layouts.
   // Use the pointer at release: an actor's tall body cannot follow it down to a seat.
   const audienceTop = Math.min(H * 0.78, ...slots.filter(p => !p.stage).map(p => p.y - p.h / 2));
@@ -727,10 +732,10 @@ export function Stage(props: StageProps) {
   const child = room && !room.isHost ? childActions(room) : null;
   const lead = cast.find(slot => slot.id === d?.lead);
   const doubleZones = props.placingDouble && actionable && lead && d?.stageOpen && !s && !d.doubleBusy && !d.swapBusy
-    ? doubleTargets(lead, cast, W, audienceTop, chair) : [];
+    ? doubleTargets(lead, onStage, W, audienceTop, chair) : [];
   const swapPair = actionable && room?.isHost && d?.stageOpen && !s && !d.swapBusy &&
     d.cast.length === 2 && cast.length === 2 && cast.every(slot => can(d, slot.id, 'swap'));
-  const swapControl = swapPair ? swapButton(cast, W, audienceTop, chair) : undefined;
+  const swapControl = swapPair ? swapButton(cast, W, audienceTop, chair, onStage) : undefined;
   const canChair = actionable && d?.chair.visible && (room!.isHost ||
     d.chair.actor === room!.selfId && d.movement !== 'locked' && can(d, room!.selfId, 'move'));
   const canCatch = !!(actionable && d?.catchUntil && d.turn === room!.selfId);
@@ -873,7 +878,9 @@ export function Stage(props: StageProps) {
         {slots.map((slot) => {
           const p = online.find((q) => q.id === slot.id)!;
           const inCast = !!d?.cast.some(a => a.id === p.id);
+          const demoSelf = p.isHost && room?.seeded && room.selfId === p.id;
           const directStage = actionable && d?.stageOpen && !s && !p.isHost && !slot.pairedWith;
+          const hostStage = actionable && d?.stageOpen && !s && demoSelf;
           const canEnter = directStage && !props.placingDouble && !slot.stage && (room!.isHost
             ? can(d, p.id, 'role') && !d.swapBusy && !d.roleInvites.some(i => i.id === p.id) &&
               d.double?.id !== p.id && (d.cast.length > 0 || !cast.length)
@@ -883,11 +890,12 @@ export function Stage(props: StageProps) {
               ? can(d, p.id, 'double')
               : p.id === room!.selfId && child?.double && d.movement !== 'locked' && can(d, p.id, 'move')));
           const returningDouble = actionable && double?.id === p.id && !s;
-          const canReturn = ((directStage && inCast) || returningDouble) && (room!.isHost || p.id === room!.selfId);
+          const canReturn = (hostStage && slot.stage) ||
+            (((directStage && inCast) || returningDouble) && (room!.isHost || p.id === room!.selfId));
           const canPosition =
             actionable &&
             d &&
-            (!directStage || slot.stage) &&
+            (!(directStage || hostStage) || slot.stage) &&
             (room!.isHost ||
               directs(d, room!.selfId, p.id, 'move') ||
               (p.id === room!.selfId &&
@@ -897,18 +905,18 @@ export function Stage(props: StageProps) {
           const drag: Move | undefined =
             !drawing && s?.free && movement && (movement.host || movement.selfId === p.id)
               ? (xy) => movement.commit(p.id, xy)
-              : canPosition || canEnter || canReturn || canDouble
+              : canPosition || canEnter || canReturn || canDouble || hostStage
                 ? ([x, y], pointer) => {
                     const bounds = theater.current?.getBoundingClientRect();
                     if (pointer && bounds) {
                       const px = pointer[0] - bounds.left, py = pointer[1] - bounds.top - offset;
                       if (px < 0 || px > W || py < 0 || py > H) return;
-                      if (directStage && !slot.stage) {
+                      if ((directStage || hostStage) && !slot.stage) {
                         if (canDouble && doubleZones.some(box =>
                           Math.abs(px - box.x) <= box.w / 2 && Math.abs(py - box.y) <= box.h / 2)) {
                           close();
                           void send!(direct('double', {id: p.id, target: d.lead, atLead: true}));
-                        } else if (canEnter && py < audienceTop) {
+                        } else if ((canEnter || hostStage) && py < audienceTop) {
                           close();
                           void send!(direct('stageActor', { id: p.id, value: true }));
                         }
@@ -954,6 +962,7 @@ export function Stage(props: StageProps) {
             !p.isHost && (d.phase === 'checkin' || d.phase === 'sharing' ||
               d.phase === 'warmup' && d.warmup !== 'choose' && can(d, p.id, 'warmup')));
           const choose = takeTurn ? () => void send!(direct('turn', {id:p.id}))
+            : hostStage ? () => void send!(direct('stageActor', {id:p.id, value:!slot.stage}))
             : quick;
           return (
             <Avatar
@@ -964,7 +973,7 @@ export function Stage(props: StageProps) {
               person={p}
               slot={slot}
               stage={props}
-              order={cast.indexOf(slot)}
+              order={p.isHost ? cast.length : cast.indexOf(slot)}
               index={colorNumber(p.id, people)}
               size={[W, H]}
               isDouble={p.id === twin?.id}

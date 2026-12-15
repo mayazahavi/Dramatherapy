@@ -78,6 +78,7 @@ function ChooseAssistants({ r, send }: Pick<Props, 'r' | 'send'>) {
       !d.roleInvites.some((q) => q.id === p.id),
   );
   const chosen = choices.find((p) => p.id === target);
+  const { canInviteDouble } = childActions(r);
   const locked = d.activityPaused || !!d.swapBusy || !!d.swap;
   return (
     <section className="dt-block" aria-label="בימוי הסצנה">
@@ -114,6 +115,14 @@ function ChooseAssistants({ r, send }: Pick<Props, 'r' | 'send'>) {
               ))}
             </select>
           </label>
+          {chosen && canInviteDouble(chosen.id) && (
+            <button type="button" onClick={async () => {
+              if (await send(direct('double', { id: chosen.id, target: r.selfId }))) {
+                setTarget('');
+                setRole('');
+              }
+            }}>הזמנה ככפיל</button>
+          )}
           <label className="dt-label">
             התפקיד המוצע
             <input maxLength={48} value={role} onChange={(e) => setRole(e.target.value)} />
@@ -208,7 +217,7 @@ export function RoleTools(props: Props) {
       )}
       {involved && (
         <section key={double.ref} className="dt-block" aria-live="polite">
-          <strong>{activeDouble ? 'כפיל פעיל' : 'בקשה להצטרף ככפיל'}</strong>
+          <strong>{activeDouble ? 'כפיל פעיל' : double.invitedByLead ? 'הזמנה ככפיל' : 'בקשה להצטרף ככפיל'}</strong>
           <p>
             <bdi>{name(double.id)}</bdi> לצד <bdi>{name(double.target)}</bdi>
           </p>

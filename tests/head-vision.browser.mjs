@@ -279,7 +279,8 @@ try {
     for (const phase of ['סבב דופק', 'שיתוף וסגירה']) {
       await pose(0)
       await click(phase)
-      await turn('אור')
+      await page.locator('.round-question').getByText('שיתוף חופשי').waitFor()
+      assert.equal(await page.locator('.actor[data-turn]').count(), 0)
       await start()
       await trial.getByText(/זזים מעט/).waitFor()
       const direction = await towardTal()

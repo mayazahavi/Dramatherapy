@@ -301,7 +301,9 @@ export function Requests({ r, send }: Base) {
       {b && !(b.accepted && b.approved) && (
         <div className="dt-block">
           <strong>
-            {getName(r, b.id)} רוצה להצטרף ככפיל של {getName(r, b.target)}
+            {b.invitedByLead
+              ? <><bdi>{getName(r, b.target)}</bdi> רוצה להזמין את <bdi>{getName(r, b.id)}</bdi> ככפיל</>
+              : <><bdi>{getName(r, b.id)}</bdi> רוצה להצטרף ככפיל של <bdi>{getName(r, b.target)}</bdi></>}
           </strong>
           {b.approved ? (
             <small>ממתינים להסכמה של {b.pendingIds.map(id => getName(r,id)).join(', ')}</small>

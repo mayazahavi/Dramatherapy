@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
-import { can, direct, type DrawStroke } from './director'
+import { can, direct } from './director'
 import { drawingKey, inkMatrices, type Mark } from './inkGeometry'
 import type { Snapshot, useRoom } from './room'
 import { catalog, type Kind } from './CreativeArt'
 import './stage-removal.css'
 
-type Target = { id: string; label: string; remove: () => void; immediate?: boolean }
+type Target = { id: string; label: string; remove: () => void }
 const labels = { rect: 'מלבן', oval: 'אליפסה', line: 'קו', brush: 'קו', eraser: '' }
 
 // Use the same normalized coordinates and group transforms as Ink and StrokeArt.
@@ -22,22 +22,14 @@ function hitPath({ points, tool }: Mark) {
 }
 
 function useRemoval(items: Target[], pencilActive = false) {
-  const [selection, select] = useState<string | null>(null)
-  // A pending erasure belongs to the current tool. Closing the pencil must
-  // restore the stage immediately, without deleting the highlighted stroke.
-  useLayoutEffect(() => { select(null) }, [pencilActive])
-  const active = selection !== null && items.length > 0
-  const selected = items.find(item => item.id === selection)
-  const cancel = () => select(null)
-  const remove = () => {
-    if (!selected) return
-    cancel()
-    selected.remove()
-  }
+  const [erasing, setErasing] = useState(false)
+  const active = erasing && items.length > 0
+  const cancel = () => setErasing(false)
+  useLayoutEffect(cancel, [pencilActive])
   useEffect(() => {
-    if (!active) { select(null); return }
+    if (!active) { cancel(); return }
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') select(null)
+      if (e.key === 'Escape') cancel()
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
@@ -47,10 +39,8 @@ function useRemoval(items: Target[], pencilActive = false) {
     const item = active && items.find(t => t.id === id)
     if (!item) return
     return {
-      'aria-label': 'בחירת ' + item.label + ' להסרה',
-      'aria-pressed': selected === item,
+      'aria-label': 'מחיקת ' + item.label,
       onClick: () => {
-        if (!item.immediate) return select(item.id)
         cancel()
         item.remove()
       },
@@ -85,23 +75,13 @@ function useRemoval(items: Target[], pencilActive = false) {
   }
   const controls = items.length > 0 && (
     <div className="stage-removal" role="group" aria-label="הסרה מהבמה" dir="rtl">
-      {!active ? (
-        <button type="button" onClick={() => select('')}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-            <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" />
-          </svg>
-          מחיקה מהבמה
-        </button>
-      ) : (
-        <>
-          {selected ? (
-            <button type="button" className="confirm-removal" onClick={remove}>
-              הסרת {selected.label}
-            </button>
-          ) : <span role="status">בחרו פריט על הבמה</span>}
-          <button type="button" onClick={cancel}>ביטול מחיקה</button>
-        </>
-      )}
+      <button type="button" aria-pressed={active} onClick={() => setErasing(!active)}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <path d="M3 14 14 3l7 7-11 11H7Zm5-5 7 7m-5 5h11" />
+        </svg>
+        {active ? 'ביטול מחיקה' : 'מחק פריטים'}
+      </button>
+      {active && <span role="status">נוגעים בפריט למחיקה</span>}
     </div>
   )
   return { active, controls, pick, layer }
@@ -109,7 +89,7 @@ function useRemoval(items: Target[], pencilActive = false) {
 
 export function useStageRemoval(room?: Snapshot, send?: ReturnType<typeof useRoom>['command'], pencilActive = false) {
   const items: Target[] = []
-  if (room && send) {
+  if (room && send && (room.isHost || !room.director.creationPaused)) {
     const { director: d, selfId, isHost, workshop } = room
     const allowed = (key: 'draw' | 'background' | 'props') => isHost || can(d, selfId, key)
     const onStage = room.people.some(person => person.id === selfId && person.stage)
@@ -130,18 +110,7 @@ export function useStageRemoval(room?: Snapshot, send?: ReturnType<typeof useRoo
         items.push({ id, label: catalog[kind as Kind], remove: () => void send(direct('removeProp', { id, rev })) })
     }
     if (isHost && d.chair.visible)
-      items.push({ id: 'chair', label: 'כיסא', immediate: true, remove: () => void send(direct('chair', { visible:false, name:'' })) })
+      items.push({ id: 'chair', label: 'כיסא', remove: () => void send(direct('chair', { visible:false, name:'' })) })
   }
   return useRemoval(items, pencilActive)
-}
-
-export function DraftRemoval({ lines, room, change }: {
-  lines: DrawStroke[]; room: Snapshot; change: (next: DrawStroke[]) => void
-}) {
-  const indexed = lines.map((line, i) => ({ ...line, id: String(i) }))
-  const erase = useRemoval(indexed.flatMap(({ id, tool, author }, i) =>
-    tool === 'eraser' || (author && !room.isHost && author !== room.selfId) ? [] : [{
-      id, label: labels[tool], remove: () => change(lines.filter((_, j) => j !== i)),
-    }]))
-  return <div className="draft-removal">{erase.layer(indexed)}{erase.controls}</div>
 }

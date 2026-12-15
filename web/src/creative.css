@@ -166,16 +166,16 @@
   background-size: cover;
   background-position: center;
 }
-.creative-panel .scenery-studio {
+:is(.creative-panel, .child-tray) .scenery-studio {
   background-image: url('./assets/playhouse.webp');
 }
-.creative-panel .scenery-classroom {
+:is(.creative-panel, .child-tray) .scenery-classroom {
   background-image: url('./assets/classroom.webp');
 }
-.creative-panel .scenery-garden {
+:is(.creative-panel, .child-tray) .scenery-garden {
   background-image: url('./assets/garden.webp');
 }
-.creative-panel .scenery-home {
+:is(.creative-panel, .child-tray) .scenery-home {
   background-image: url('./assets/study.webp');
 }
 .creative-panel .creation-pad {
@@ -557,6 +557,14 @@
   font-size: 15px;
 }
 .direct-art > button { font-size: 21px; width: 36px; height: 36px; }
+.direct-art > button.art-done {
+  width: auto;
+  padding: 0 14px;
+  font-size: 15px;
+  font-weight: 600;
+  color: white;
+  background: #603379;
+}
 .direct-art strong { max-width: 11ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .direct-art .ink-options { max-width: 115px; }
 .direct-art .ink-options label { gap: 1px; font-size: 12px; }

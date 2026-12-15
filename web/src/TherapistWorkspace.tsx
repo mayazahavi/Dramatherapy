@@ -10,7 +10,7 @@ import { Glyph } from './Glyph';
 import { MeetingClock } from './MeetingClock';
 import { RoomChest } from './RoomChest';
 import { Detail, Menu } from './MeetingMenu';
-import { Modal, active, labels, swapActors, type Section, type Session, Pick } from './RoomKit';
+import { Modal, labels, swapActors, type Section, type Session, Pick } from './RoomKit';
 
 import { readDeviceChoice } from './devices';
 import { lostMedia, notifyMedia, type Snapshot } from './room';
@@ -111,7 +111,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
       else if (v !== d.phase) {
         const round = v === 'checkin' || v === 'sharing';
         void send(direct('phase', { value:v, ...(round && {
-          first:active(r)[0]?.id, question:v === 'sharing' ? 'מה אני לוקח מהמפגש?' : 'איך הגעתי היום למפגש?'
+          question:v === 'sharing' ? 'מה אני לוקח מהמפגש?' : 'איך הגעתי היום למפגש?'
         }) }));
       }
       return;

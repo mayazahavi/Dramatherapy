@@ -44,7 +44,8 @@ try {
   await page.getByRole('navigation', { name: 'ניהול המפגש' }).waitFor();
   await shot('circle');
   await panel('סבב דופק');
-  await page.locator('.actor[data-turn]').filter({ hasText: 'אור' }).waitFor();
+  await page.locator('.round-question').getByText('שיתוף חופשי').waitFor();
+  assert.equal(await page.locator('.actor[data-turn]').count(), 0);
   await page.locator('.actor').filter({ hasText: 'גל' }).locator('.face').click();
   await page.locator('.actor[data-turn]').filter({ hasText: 'גל' }).waitFor();
   await shot('pulse');
@@ -75,6 +76,8 @@ try {
   await click('הרשאות', side);
   await shot('permissions');
   await panel('שיתוף וסגירה');
+  await page.locator('.round-question').getByText('שיתוף חופשי').waitFor();
+  assert.equal(await page.locator('.actor[data-turn]').count(), 0);
   await page.locator('.onstage').first().waitFor({ state: 'hidden' });
   await click('השהיה');
   await click('המשך המפגש');

@@ -42,6 +42,26 @@ test('audience may offer to double but cannot control actors or backgrounds', ()
   const view = childActions(scene({}, false));
   assert.ok(view.double && !view.body && !view.move && !view.swap && !view.background);
 });
+test('only a lead with direction and double permission can invite an audience member', () => {
+  function invite(changes = {}) {
+    const r = scene({ lead: 'a', leadDirecting: true, ...changes });
+    r.people.push({ id: 'c', online: true, stage: false });
+    return childActions(r).canInviteDouble;
+  }
+  assert.ok(invite()('c'));
+  for (const id of ['a', 'b', 'host', 'unknown']) assert.equal(invite()(id), false);
+  for (const change of [
+    { lead: 'b' },
+    { leadDirecting: false },
+    { overrides: { a: { double: false } } },
+    { overrides: { a: { role: false } } },
+    { roleInvites: [{ id: 'c' }] },
+    { activityPaused: true },
+    { stageOpen: false },
+    { doubleBusy: true },
+    { swapBusy: true },
+  ]) assert.equal(invite(change)('c'), false);
+});
 test('direct stage entry requires permission and an open stage, not an empty cast', () => {
   assert.ok(childActions(scene({}, false)).joinStage);
   assert.ok(!childActions(scene()).joinStage);

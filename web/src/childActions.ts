@@ -50,6 +50,11 @@ export function childActions(r: Snapshot) {
   const other = d.cast.some((a) => a.id !== id && r.people.some((p) => p.id === a.id && p.online));
   const swap = play && !!actor && !d.swapBusy && !d.swap && other && allowed('swap');
   const double = play && !actor && !d.doubleBusy && !d.double && other && allowed('double');
+  const canInviteDouble = (who: string) =>
+    directing && d.phase === 'stage' && d.stageOpen && allowed('double') &&
+    !d.doubleBusy && !d.double && !d.swapBusy && !d.swap &&
+    !d.roleInvites?.some(q => q.id === who) &&
+    r.people.some(p => p.id === who && p.online && !p.stage && !p.isHost && p.id !== id);
   const pass = play && passing && d.turn === id && d.pass !== 'guided' && !d.catchUntil && allowed('warmup');
   return {
     active,
@@ -69,6 +74,7 @@ export function childActions(r: Snapshot) {
     move,
     swap,
     double,
+    canInviteDouble,
     pass,
     shadow,
   };

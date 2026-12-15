@@ -18,12 +18,11 @@ import { InkTools } from './InkTools';
 import './creative.css';
 import { usePropDrop } from './CreativeProps';
 import { CreativeOffer } from './CreativeOffer';
-import { DraftRemoval } from './StageRemoval';
 type Send = ReturnType<typeof useRoom>['command'];
 type Panel = { room: Snapshot; send: Send };
 type Section = 'props' | 'drawing' | 'background' | 'chair';
 const colors = ['#743eb2', '#c33f76', '#ea7748', '#edb43b', '#428669', '#2974b4', '#352a4b'];
-const scenes = { studio: 'חדר ניטרלי', garden: 'פארק', classroom: 'כיתה', home: 'בית' };
+export const scenes = { studio: 'חדר ניטרלי', garden: 'פארק', classroom: 'כיתה', home: 'בית' };
 const labels = {
   props: 'אביזרים ותחפושות',
   drawing: 'ציור חופשי',
@@ -39,7 +38,7 @@ const toolPaths = {
   oval: 'M21 12a9 7 0 1 1-18 0 9 7 0 1 1 18 0',
 };
 const display = (p: Prop) => catalog[p.kind as Kind] || 'אביזר';
-const choices = (room: Snapshot, key: 'props' | 'draw' = 'props') =>
+export const choices = (room: Snapshot, key: 'props' | 'draw' = 'props') =>
   room.people.filter(
     (p) =>
       p.online &&
@@ -506,7 +505,7 @@ export function DirectArtProvider({ room, send, children, enabled, onOpen, penci
       </DrawingMode.Provider>
       {active && (
         <section className="creative-panel direct-art" aria-label="ציור משותף">
-          <button aria-label="סגירת כלי הציור" onClick={() => choose(null)}>×</button>
+          <button className="art-done" onClick={() => choose(null)}>סיימתי</button>
           <strong>{active.target ? actors.find(p => p.id === active.target)?.name : 'רקע משותף'}</strong>
           <Sketch key={active.target} live compact target={active.target} room={room} send={send}
             saved={d.drawings.find(q => q.target === active.target)?.strokes ?? []} />
@@ -866,7 +865,6 @@ function Sketch({
             style={{ left: cursor[0] + '%', top: cursor[1] + '%', background: color }}
           />
         </div>
-        {close && <DraftRemoval lines={strokes} room={room} change={put} />}
       </DrawingSurface>
       {!compact && <small className="ink-hint">הזזה בחצים, רווח להתחלה ולסיום, Escape לביטול.</small>}
       {compact ? (

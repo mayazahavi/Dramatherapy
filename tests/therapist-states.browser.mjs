@@ -318,7 +318,7 @@ try {
   await c('יצירת רקע');
   await sketch(h.locator('.scene-inset .live-pad'));
   await save(20);
-  await c('סגירת כלי הציור');
+  await c('סיימתי');
   await g.locator('.scene-inset .applied-drawing').first().waitFor();
   await c('הגדרות שיחה');
   await c('הרשאות');
