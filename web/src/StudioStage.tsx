@@ -1,4 +1,5 @@
 import {
+  useContext,
   useLayoutEffect,
   useRef,
   useState,
@@ -24,9 +25,11 @@ import { childActions } from './childActions';
 import { HeadControl, allowAdultTrial } from './HeadControl';
 import { PropTools } from './CreativeProps';
 import { useStageRemoval } from './StageRemoval';
+import { DrawingMode } from './CreativePanel';
 type Media = Parameters<typeof useMediaActivity>[0];
 type Move = (pos: Point, pointer?: Point) => void;
 type StageProps = {
+  placingDouble?: boolean;
   room?: Snapshot;
   send?: ReturnType<typeof useRoom>['command'];
   mediaRoom?: Media;
@@ -535,7 +538,6 @@ function CenterPrompt({
 }) {
   return (
     <div role="status" className={'studio-prompt ' + (small ? 'prompt-small' : '')}>
-      {!small && <Icon name="people" />}
       <strong>{title}</strong>
       {subtitle && <span>{subtitle}</span>}
     </div>
@@ -551,12 +553,22 @@ function RoundQuestion({room,subtitle,send}:{room:Snapshot;subtitle?:string;send
   const prompts=d.phase==='sharing'
     ? ['מה אני לוקח מהמפגש?', 'מה נגע בי בסיפור?', 'איך אני מרגיש עכשיו?']
     : ['איך הגעתי היום למפגש?', 'איזו תחושה הבאתי איתי?', 'אם הייתי צבע, איזה צבע הייתי היום?'];
-  if(value===null) return d.questionHidden ?
-    <button className="round-restore" onClick={()=>act('questionHidden',{value:false})}>החזרת השאלה</button> :
-    <button className="round-question" aria-label="עריכת שאלת הסבב" onClick={()=>edit(d.question)}>
-      <CenterPrompt title={d.question||'הוספת שאלה'} subtitle={subtitle}/>
-      <small>עריכה</small>
-    </button>;
+  if (value === null) {
+    if (d.questionHidden || !d.question) return (
+      <button type="button" className="round-add" aria-label="הוספת שאלה" title="הוספת שאלה"
+        onClick={() => edit(d.question)}>
+        <Icon name="plus" />
+      </button>
+    );
+    return (
+      <div className="round-question">
+        <CenterPrompt title={d.question} subtitle={subtitle}/>
+        <button type="button" aria-label="עריכת שאלת הסבב" onClick={() => edit(d.question)}>
+          <Icon name="pencil" />עריכה
+        </button>
+      </div>
+    );
+  }
   return (
     <form className="round-edit" onSubmit={e=>{
       e.preventDefault();
@@ -568,7 +580,8 @@ function RoundQuestion({room,subtitle,send}:{room:Snapshot;subtitle?:string;send
       <button disabled={!value.trim()}>הצגת השאלה לכולם</button>
       <button type="button" onClick={()=>edit(null)}>ביטול</button>
       <div>
-        <button type="button" onClick={()=>act('questionHidden',{value:true})}>הסתרת השאלה</button>
+        {!d.questionHidden && !!d.question &&
+          <button type="button" onClick={()=>act('questionHidden',{value:true})}>הסתרת השאלה</button>}
         {room.tools?.speech!=='turn' && d.turn &&
           <button type="button" onClick={()=>act('turn',{id:''})}>שיתוף חופשי</button>}
       </div>
@@ -672,8 +685,9 @@ export function Stage(props: StageProps) {
   const paper = d?.drawings.find((x) => !x.target);
   const pressure = !!d?.activityPaused || !!d?.warmupPaused;
   const available = !!room && !!send && room.status === 'active' && !pressure;
-  const removal = useStageRemoval(available && d?.stageOpen ? room : undefined, send);
-  const actionable = available && !drawing && !removal.active;
+  const mode = useContext(DrawingMode);
+  const removal = useStageRemoval(available && d?.stageOpen && mode !== 'direct' ? room : undefined, send, mode === 'pencil');
+  const actionable = available && !mode && !drawing && !removal.active;
   const itemReturn=useChestReturn(!!room?.isHost&&actionable,()=>void send!(direct('putAway')));
   const edit = (item: Prop): Move | undefined =>
     actionable &&
@@ -712,7 +726,7 @@ export function Stage(props: StageProps) {
   const focus = slots.find(s => s.id === chosen[0]?.id);
   const child = room && !room.isHost ? childActions(room) : null;
   const lead = cast.find(slot => slot.id === d?.lead);
-  const doubleZones = actionable && lead && d?.stageOpen && !s && !d.doubleBusy && !d.swapBusy
+  const doubleZones = props.placingDouble && actionable && lead && d?.stageOpen && !s && !d.doubleBusy && !d.swapBusy
     ? doubleTargets(lead, cast, W, audienceTop, chair) : [];
   const swapPair = actionable && room?.isHost && d?.stageOpen && !s && !d.swapBusy &&
     d.cast.length === 2 && cast.length === 2 && cast.every(slot => can(d, slot.id, 'swap'));
@@ -860,7 +874,7 @@ export function Stage(props: StageProps) {
           const p = online.find((q) => q.id === slot.id)!;
           const inCast = !!d?.cast.some(a => a.id === p.id);
           const directStage = actionable && d?.stageOpen && !s && !p.isHost && !slot.pairedWith;
-          const canEnter = directStage && !slot.stage && (room!.isHost
+          const canEnter = directStage && !props.placingDouble && !slot.stage && (room!.isHost
             ? can(d, p.id, 'role') && !d.swapBusy && !d.roleInvites.some(i => i.id === p.id) &&
               d.double?.id !== p.id && (d.cast.length > 0 || !cast.length)
             : p.id === room!.selfId && child?.joinStage);

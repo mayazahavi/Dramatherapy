@@ -468,13 +468,15 @@ function DrawingSurface({
 }
 type ArtTarget = { target: string; background?: boolean };
 const DirectArt = createContext<((choice: ArtTarget) => void) | null>(null);
+export const DrawingMode = createContext<'pencil' | 'direct' | null>(null);
 export function useDirectArt() {
   return useContext(DirectArt);
 }
 
-export function DirectArtProvider({ room, send, children, enabled, onOpen }: Panel & {
+export function DirectArtProvider({ room, send, children, enabled, onOpen, pencilActive }: Panel & {
   children: ReactNode;
   enabled: boolean;
+  pencilActive: boolean;
   onOpen: () => void;
 }) {
   const [choice, choose] = useState<ArtTarget | null>(null);
@@ -499,7 +501,9 @@ export function DirectArtProvider({ room, send, children, enabled, onOpen }: Pan
   }, [active, choice]);
   return (
     <DirectArt.Provider value={allowed ? choice => { onOpen(); choose(choice); } : null}>
-      {children}
+      <DrawingMode.Provider value={active ? 'direct' : pencilActive ? 'pencil' : null}>
+        {children}
+      </DrawingMode.Provider>
       {active && (
         <section className="creative-panel direct-art" aria-label="ציור משותף">
           <button aria-label="סגירת כלי הציור" onClick={() => choose(null)}>×</button>
@@ -1090,8 +1094,7 @@ function Background({
   paint,
   setPaint,
 }: Panel & { paint: boolean; setPaint: (v: boolean) => void }) {
-  const [selected, setSelected] = useState<Scene>();
-  const scene = selected ?? room.scene;
+  const scene = room.scene;
   const [draft, setDraft] = useState('');
   const [upload, setUpload] = useState({ busy: false, error: '' });
   const generation = useRef(0);
@@ -1108,15 +1111,19 @@ function Background({
       setUpload({ busy: false, error: '' });
     }
   }, [mayUpload]);
-  function chooseScene(next?: Scene) {
+  function clearUpload() {
     generation.current++;
     base.current = room.director.backdropRev;
     setUpload({ busy: false, error: '' });
     setDraft('');
-    setSelected(next);
+  }
+  function chooseScene(next: Scene) {
+    clearUpload();
+    if (room.backdropId || next !== scene)
+      void send({ op: 'scene', value: next, rev: room.director.backdropRev });
   }
   const current = useBackdrop(room.backdropId);
-  const image = draft || (!selected ? current : undefined);
+  const image = draft || current;
   const mayChoose =
     room.isHost ||
     !room.director.cast.length ||
@@ -1173,7 +1180,7 @@ function Background({
           />
           <div className="creation-toolbar creation-scenes">
             {(Object.keys(scenes) as Scene[]).map((k) => (
-              <button key={k} aria-pressed={!image && scene === k} onClick={() => chooseScene(k)}>
+              <button key={k} aria-pressed={!room.backdropId && scene === k} onClick={() => chooseScene(k)}>
                 <span aria-hidden="true" className={'scene-sample scenery-' + k} />
                 {scenes[k]}
               </button>
@@ -1192,7 +1199,7 @@ function Background({
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = '';
                   if (!file) return;
-                  chooseScene();
+                  clearUpload();
                   const request = generation.current;
                   setUpload({ busy: true, error: '' });
                   try {
@@ -1216,43 +1223,28 @@ function Background({
           )}
           {upload.error && <p role="alert">{upload.error}</p>}
           <small role="status">
-            {!draft && !selected
-              ? 'הרקע הנוכחי הוא ' + (image ? 'רקע אישי' : scenes[scene])
-              : 'תצוגה מקדימה בלבד. הרקע יתחלף לאחר ההחלה.'}
+            {draft
+              ? 'רק אתם רואים את התמונה עד שתשתפו אותה.'
+              : 'הרקע הנוכחי הוא ' + (room.backdropId ? 'רקע אישי' : scenes[scene])}
           </small>
-          <button
-            className="creation-apply"
-            disabled={upload.busy || (!draft && !selected)}
-            onClick={async () => {
-              if (draft) {
-                if (await send({ op: 'uploadBackdrop', image: draft, rev: base.current })) {
-                  setDraft('');
-                  setSelected(undefined);
-                }
-              } else if (!image && (await send({ op: 'scene', value: scene, rev: base.current })))
-                setSelected(undefined);
-            }}
-          >
-            החלת הרקע
-          </button>
-          <div className="creation-row">
-            <button
-              onClick={() => {
-                setPaint(false);
-                chooseScene();
-              }}
-            >
-              ביטול
-            </button>
-            <button
-              onClick={() => {
-                chooseScene();
-                void send({ op: 'scene', value: 'studio', rev: room.director.backdropRev });
-              }}
-            >
-              איפוס רקע
-            </button>
-          </div>
+          {mayUpload && draft && (
+            <div className="creation-row">
+              <button
+                className="creation-apply"
+                onClick={async () => {
+                  const request = generation.current;
+                  if (await send({ op: 'uploadBackdrop', image: draft, rev: base.current }) &&
+                      request === generation.current) clearUpload();
+                }}
+              >
+                שיתוף התמונה עם כולם
+              </button>
+              <button onClick={clearUpload}>ביטול</button>
+            </div>
+          )}
+          {(room.backdropId || scene !== 'studio') && (
+            <button onClick={() => chooseScene('studio')}>איפוס רקע</button>
+          )}
         </>
       ) : (
         <p>בחירת רקע מוכן זמינה לשחקנים שעל הבמה.</p>
@@ -1261,7 +1253,7 @@ function Background({
         <button
           className="creation-paint"
           onClick={() => {
-            chooseScene();
+            clearUpload();
             if (openArt) openArt({ target: '', background: true });
             else setPaint(true);
           }}

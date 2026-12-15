@@ -32,3 +32,21 @@
 .studio-field:has(.drag-active) .cast-swap {
   visibility: hidden;
 }
+.dt-menu.room-ribbon .cast-action {
+  justify-content: center;
+  gap: 8px;
+}
+.dt-menu.room-ribbon .cast-action button {
+  flex: 0 0 auto;
+  background: #f5f0f7;
+  padding-inline: 12px;
+}
+.dt-menu.room-ribbon .cast-action button[aria-pressed="true"] {
+  background: #633c81;
+  color: white;
+}
+.dt-menu.room-ribbon .cast-action span {
+  max-width: 34vw;
+  font-size: 14px;
+  line-height: 1.2;
+}

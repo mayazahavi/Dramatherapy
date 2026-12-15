@@ -3,6 +3,8 @@
 type Sample = { x: number; y: number; width: number; turn?: number; tilt?: number };
 export type Target = { id: string; name: string; x: number; y: number };
 type Result = { phase: 'calibrate' | 'ready' | 'hold' | 'locked' | 'trigger' | 'stop'; target?: Target };
+const turnThreshold = 0.1;
+const holdThreshold = 0.075;
 
 export function headInput(targets: Target[], catching: boolean) {
   let origin: Sample | undefined, baseline: Sample | undefined;
@@ -66,7 +68,10 @@ export function headInput(targets: Target[], catching: boolean) {
     // A deliberate turn can move the cheek midpoint opposite to the nose.
     // Prefer pose beyond its dead zone. Otherwise allow whole-head movement.
     // Both use the mirrored screen coordinates of the local preview.
-    const rotated = rotationFrom(origin) >= 0.1;
+    // A held turn may drift a little. A different target still needs a
+    // full turn and its own uninterrupted hold.
+    const rotation = rotationFrom(origin);
+    const rotated = rotation >= turnThreshold || (!!candidate && rotation >= holdThreshold);
     const dx = rotated ? (origin.turn ?? 0) - (face.turn ?? 0) : origin.x - face.x,
       dy = rotated ? (face.tilt ?? 0) - (origin.tilt ?? 0) : face.y - origin.y;
     const distance = Math.hypot(dx, dy);
@@ -81,6 +86,7 @@ export function headInput(targets: Target[], catching: boolean) {
     if (
       (!rotated && distance < origin.width * 0.17) ||
       !best ||
+      (rotated && rotation < turnThreshold && candidate !== best.target) ||
       best.score < 0.88 ||
       (next && best.score - next.score < 0.035)
     ) {

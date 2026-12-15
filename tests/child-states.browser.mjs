@@ -240,7 +240,7 @@ try {
   await act('approveSwap', { ref: state.director.swap.ref });
   await panel.locator('.child-role strong').getByText('נהגת').waitFor();
   await shot(17);
-  assert.ok(before * ((await left(id)) - (await left(friend.id))) < 0, 'actors trade places');
+  assert.equal((await left(id)) - (await left(friend.id)), before, 'roles change in place');
   assert.equal(await actor(id).locator('.self-suffix').count(), 1);
   assert.equal(await actor(friend.id).locator('.self-suffix').count(), 0);
   await close();
@@ -334,9 +334,8 @@ try {
   await until(() => state.director.drawings.some((q) => q.target === id));
   await click('רקע');
   await click('בית');
-  await shot(24);
-  await click('החלת הרקע');
   await p.locator('.backdrop.home').waitFor();
+  await shot(24);
   await click('יצירת רקע');
   const pad = p.locator('.direct-stage-pad');
   await pad.waitFor();

@@ -173,10 +173,11 @@ function revokeDirection(d: Director) {
   d.roleInvites = []
   d.artConsent = []
 }
-// Blank role names mean the scene is being improvised. The story owner stays
-// the same during an exchange, even when the two actors trade places.
+// Improvised roles still need distinct labels when the actors reverse roles.
+// The crown and directing rights continue to belong to the story owner.
 function roleLabel(d: Director, entry: Role) {
-  return entry.role || (entry.id === d.lead ? 'בעל הסיפור' : 'אגו מסייע')
+  const origin = entry.slot == null ? entry.id : d.originalCast[entry.slot]?.id ?? entry.id
+  return entry.role || (origin === d.lead ? 'בעל הסיפור' : 'אגו מסייע')
 }
 function changeLead(d: Director, id: string) {
   revokeDirection(d)
@@ -205,8 +206,20 @@ function seatActor(r: Room, d: Director, id: string) {
     person.role = ''
     person.size = 1
   }
+  // Close the gap in the role permutation. If the departing actor was
+  // playing someone else's part, hand that slot back to their counterpart.
+  const removed = d.originalCast.findIndex(a => a.id === id)
+  const roleSlot = d.cast.find(a => a.id === id)?.slot
   d.cast = d.cast.filter((a) => a.id !== id)
   d.originalCast = d.originalCast.filter((a) => a.id !== id)
+  for (const actor of d.cast) {
+    if (roleSlot != null && actor.slot != null) {
+      if (actor.slot === removed) actor.slot = roleSlot
+      if (actor.slot > removed) actor.slot--
+    }
+    const member = r.members.get(actor.id)
+    if (member) member.role = roleLabel(d, actor)
+  }
   releaseActor(d, id)
   d.swap = null
   if (d.double?.target === id) clearDouble(d)
@@ -1126,8 +1139,6 @@ export class Direction {
           return
         }
         changeLead(d, next.id)
-        const actor = child(r, next.id)
-        actor.role = roleLabel(d, next)
       }
       seatActor(r, d, id)
       return
@@ -1369,7 +1380,7 @@ export class Direction {
         revokeDirection(d)
         d.lead = next.id
       }
-      next.role = roleLabel(d, slot)
+      sync()
       d.swap = null
       clearDouble(d)
       releaseActor(d, previous)
@@ -1430,31 +1441,15 @@ export class Direction {
       sync()
       return
     }
-    // A slot belongs to the role on stage. Only its manual position moves with
-    // it. Keep the cast array, permissions and all personal state keyed by actor.
-    const stageOrder = () =>
+    // Slots identify role costumes even when two roles have identical names.
+    // Neither the actor's position nor their body changes during a reversal.
+    const roleOrder = () =>
       [...d.cast].sort(
         (a, b) => (a.slot ?? Number.MAX_SAFE_INTEGER) - (b.slot ?? Number.MAX_SAFE_INTEGER),
       )
-    const transferPlaces = (before: Role[], after: Role[]) => {
-      // Snapshot by role slot before assigning any of the new occupants.
-      const bodies = before.map(({ id }) => ({ size: child(r, id, true).size, pose: d.poses[id] }))
-      const saved = before.map((actor) => d.positions[actor.id])
-      transferRoleArt(d, new Map(before.map((actor, i) => [actor.id, after[i]?.id ?? actor.id])))
-      after.forEach((actor, i) => {
-        const body = bodies[i]
-        if (body) {
-          child(r, actor.id, true).size = body.size
-          if (body.pose) d.poses[actor.id] = body.pose
-          else delete d.poses[actor.id]
-        }
-        if (saved[i]) d.positions[actor.id] = saved[i]
-        else delete d.positions[actor.id]
-      })
-    }
     if (action === 'restoreRoles') {
       host(p)
-      transferPlaces(stageOrder(), d.originalCast)
+      transferRoleArt(d, new Map(roleOrder().map((actor, i) => [actor.id, d.originalCast[i]?.id ?? actor.id])))
       d.cast = d.originalCast.map((q) => ({ ...q }))
       d.roleInvites = []
       d.swap = null
@@ -1538,9 +1533,9 @@ export class Direction {
     if (d.swap?.accepted && d.swap.approved) {
       const a = assigned(d.swap.from),
         b = assigned(d.swap.to)
-      const before = stageOrder()
+      const before = roleOrder()
       const after = before.map((actor) => (actor === a ? b : actor === b ? a : actor))
-      transferPlaces(before, after)
+      transferRoleArt(d, new Map([[a.id, b.id], [b.id, a.id]]))
       after.forEach((actor, i) => {
         actor.slot = i
       })

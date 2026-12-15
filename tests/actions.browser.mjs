@@ -78,10 +78,10 @@ try {
   await btn(side, 'הוספת כפיל').waitFor();
   await btn(side, 'כיסא ריק').waitFor();
   await click(side, 'חילופי תפקידים');
-  await click(side, 'בקשת החלפה');
-  await click(side, 'דחיית החלפה');
-  await btn(side, 'בקשת החלפה').waitFor();
-  await click(side, 'חזרה למשחק');
+  await h.locator('.onstage').filter({ hasText: 'אור' }).filter({ hasText: 'תלמיד' }).waitFor();
+  await click(side, 'משחקי תפקידים');
+  await click(side, 'שחזור התפקידים המקוריים');
+  await h.locator('.onstage').filter({ hasText: 'אור' }).filter({ hasText: 'מורה' }).waitFor();
   assert.equal(await side.getByLabel('תפקיד של אור').inputValue(), 'מורה');
   await click(side, 'סיום והשארת הבמה פתוחה');
   await h.locator('.theater.performing').waitFor();
@@ -99,7 +99,7 @@ try {
   await click(h, 'חזרה למסך הבית');
   await btn(h, 'פתיחת הדגמה').waitFor();
   console.log(
-    'PASS guide, invites, admission cancellation, rejection, swap refusal, end to open stage, workshop, close and return home.',
+    'PASS guide, invites, admission cancellation, rejection, in-place role restoration, end to open stage, workshop, close and return home.',
   );
 } finally {
   await browser.close();

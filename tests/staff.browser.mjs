@@ -100,7 +100,7 @@ try {
       el.srcObject?.getAudioTracks().some((t) => t.readyState === "live"),
     ),
   );
-  // A role change moves the participant, including their existing remote track.
+  // A role change must preserve both the actor's seat and their camera track.
   const side = staff.locator(".dt-side");
   if (await button(side, "חזרה לתפריט").isVisible()) await pressEnabled(side, "חזרה לתפריט");
   await pressEnabled(side, "מעבר לבמה");
@@ -125,10 +125,10 @@ try {
   if (!(await button(denied, "כן, להחליף").isVisible())) await pressEnabled(denied, "בקשה שממתינה לאישור שלך");
   await pressEnabled(denied, "כן, להחליף");
   await first.getByText("נוסע", { exact: true }).waitFor();
-  assert.ok(before * ((await x(first)) - (await x(second))) < 0);
+  assert.equal((await x(first)) - (await x(second)), before);
   assert.equal(await track(), video);
   assert.equal(await second.locator(".face video").count(), 0);
-  console.log("PASS approved role swap moved actors and preserved remote camera track.");
+  console.log("PASS approved role swap preserved actor positions and remote camera track.");
   await pressEnabled(actor, "כיבוי מצלמה");
   await staff.waitForFunction(
     () => document.querySelectorAll(".face video").length === 1,

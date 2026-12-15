@@ -40,6 +40,9 @@ async function drag(page, who, height) {
 }
 async function dragDouble(page, name) {
   const face = actor(page, name).locator('.face')
+  // The mobile role panel resizes the stage. Wait for the new layout and
+  // verify the face is an actual pointer target before measuring its center.
+  await face.hover()
   const [x, y] = await point(face)
   await page.mouse.move(x, y)
   await page.mouse.down()
@@ -91,6 +94,10 @@ try {
 
   await button(host, 'מעבר לבמה').click()
   await waitCast(host, 0)
+  await button(host, 'הכיסא הריק').click()
+  await host.locator('.physical-chair').waitFor()
+  await button(host, 'הסרת הכיסא הריק').click()
+  await host.locator('.physical-chair').waitFor({state:'detached'})
   const chest = button(host, 'ארגז אביזרים')
   const shelf = host.locator('.prop-shelf')
   const prop = (name) => host.locator('.stage-prop[title="' + name + '"]')
@@ -112,6 +119,8 @@ try {
     await drag(host, name, 0.39)
     await waitCast(host, i + 1, 'אור')
     if (i === 0) {
+      assert.equal(await host.locator('.double-drop').count(), 0)
+      await button(host, 'הכפיל').click()
       await dragDouble(host, 'גל')
       await host.locator('.double-player').getByText('כפיל', { exact: true }).waitFor()
       const lead = await host.locator('.lead-player').boundingBox()
@@ -120,14 +129,26 @@ try {
       assert.ok(twin.y + twin.height < lead.y + lead.height)
       await drag(host, 'גל', 0.9)
       await waitCast(host, 1, 'אור')
+      assert.equal(await host.locator('.double-drop').count(), 0)
     } else if (i === 1) {
       const x = () => actor(host, 'אור').evaluate(el => parseFloat(el.style.left))
       const before = await x()
+      await button(host, 'חילופי תפקידים').click()
+      await actor(host, 'אור').getByText('אגו מסייע', {exact:true}).waitFor()
+      await actor(host, 'גל').getByText('בעל הסיפור', {exact:true}).waitFor()
+      assert.equal(await x(), before)
+      assert.equal(await host.locator('.dt-detail').count(), 0)
       await button(host, 'החלפת תפקידים על הבמה').click()
-      await host.waitForFunction(x =>
-        parseFloat(document.querySelector('.lead-player').style.left) !== x, before, { timeout: 3000 })
+      await actor(host, 'אור').getByText('בעל הסיפור', {exact:true}).waitFor()
+      assert.equal(await x(), before)
     }
   }
+  await button(host, 'חילופי תפקידים').click()
+  const ribbon = host.locator('.cast-action')
+  await button(ribbon, 'אור').click()
+  await button(ribbon, 'טל').click()
+  await actor(host, 'טל').getByText('בעל הסיפור', {exact:true}).waitFor()
+  await actor(host, 'אור').getByText('אגו מסייע', {exact:true}).waitFor()
   await button(host, 'פעולות מהירות עבור גל').click()
   await button(host, 'בחירה כבעל הסיפור').click()
   await waitCast(host, 3, 'גל')
@@ -155,12 +176,15 @@ try {
     await panel.waitFor({ state: 'hidden' })
   }
   await enter.waitFor()
+  assert.equal(await participant.locator('.double-drop').count(), 0)
+  await button(participant, 'הצטרפות ככפיל').click()
   await dragDouble(participant, 'דנה')
   await button(host, 'בקשה חדשה בפעילות').click()
   await button(host, 'אישור כפיל').waitFor()
   assert.equal(await host.locator('.double-player').count(), 0)
   await button(host, 'אישור כפיל').click()
   await participant.locator('.double-player[data-self]').waitFor()
+  await participant.locator('#child-panel .child-heading button').click()
   if (await button(host, 'חזרה לתפריט').isVisible()) await button(host, 'חזרה לתפריט').click()
   await drag(participant, 'דנה', 0.9)
   await waitCast(host, 1, 'טל')

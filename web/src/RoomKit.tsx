@@ -56,6 +56,8 @@ export const names: Record<Permission, string> = {
   warmup: 'פעילויות חימום',
 };
 export const active = (r: Snapshot) => r.people.filter((p) => !p.isHost && p.online);
+export const swapActors = (r: Snapshot) =>
+  active(r).filter(p => r.director.cast.some(a => a.id === p.id) && can(r.director, p.id, 'swap'));
 export const getName = (r: Snapshot, id: string) =>
   r.people.find((p) => p.id === id)?.name || 'משתתף שיצא';
 export function Pick({

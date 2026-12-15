@@ -1,3 +1,41 @@
+.dt-workspace .dt-top .session-toggle {
+  display: grid;
+  place-content: center;
+  gap: 0;
+  line-height: 1.15;
+  text-align: start;
+  padding: 2px 10px;
+}
+.session-toggle small {font-size: 12px; color: #eadcf4}
+.dt-top .session-toggle[aria-expanded=true] {border-color: #e1c4f4}
+@media (max-width: 1080px) {
+  .session-toggle small {display: none}
+}
+@media (max-width: 530px) {
+  .dt-workspace .dt-top .session-toggle {font-size: 12px; padding-inline: 5px; white-space: normal}
+}
+@media (max-width: 379px) {
+  .dt-workspace .dt-top:has(.session-toggle) .dt-brand {display: none}
+  .dt-workspace .dt-top:has(.session-toggle) .dt-signal {padding-inline: 2px}
+}
+.session-report {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.session-report h3 {
+  margin: 1em 0 0.3em;
+  color: #412451;
+}
+.session-roster {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: .45em;
+  font-size: .93em;
+}
+.session-roster li:not(:last-child)::after {content: ','}
 .session-facts {
   margin: 0;
   font-variant-numeric: tabular-nums;
@@ -35,8 +73,34 @@
   margin: 0;
 }
 .session-history li {
-  padding-block: 0.7em;
-  border-bottom: 1px solid var(--edge);
+  padding: 0.38em 1em 0.55em 0;
+  position: relative;
+  font-size: .9em;
+  border-inline-start: 2px solid #dfd0e9;
+  margin-inline-start: 5px;
+}
+.session-history li::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -5px;
+  top: .85em;
+  width: 8px;
+  height: 8px;
+  background: #8e739e;
+  border-radius: 50%;
+}
+.session-history li[aria-current] {
+  border-color: #7436a1;
+}
+.session-history li[aria-current]::before {
+  background: #7436a1;
+  box-shadow: 0 0 0 3px #eadbf5;
+}
+.session-history time {color:#694b79}
+.session-history li > div > span {white-space:nowrap}
+.session-live-summary {
+  border-block: 1px solid var(--edge);
+  padding-block: .6em;
 }
 .session-history strong {
   flex: 1;

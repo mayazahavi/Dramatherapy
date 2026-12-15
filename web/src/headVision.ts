@@ -34,15 +34,18 @@ export function headPose(face: Landmark[], videoWidth: number, videoHeight: numb
     return;
   const x = (left.x + right.x) / 2,
     y = (forehead.y + chin.y) / 2;
-  const width = Math.abs(right.x - left.x),
-    height = chin.y - forehead.y;
-  if (width <= 0 || height <= 0) return;
+  const width = Math.abs(right.x - left.x) * videoWidth;
+  if (width <= 0 || chin.y <= forehead.y) return;
+  // The forehead and chin follow the nose when nodding. Measure both
+  // directions from the cheek midpoint, using a single pixel scale so
+  // vertical motion is preserved on portrait and landscape cameras.
+  const cheekY = (left.y + right.y) / 2;
   return {
     x: x * videoWidth,
     y: y * videoHeight,
-    width: width * videoWidth,
-    turn: (nose.x - x) / width,
-    tilt: (nose.y - y) / height,
+    width,
+    turn: ((nose.x - x) * videoWidth) / width,
+    tilt: ((nose.y - cheekY) * videoHeight) / width,
   };
 }
 

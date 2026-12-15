@@ -216,8 +216,7 @@ export class Rooms {
       r.direction.data.startedAt = this.now()
       // This hook runs only on creation. A real admission clears the demo
       // summary, and neither reconnecting nor viewing a room can restart it.
-      if (!r.demoMedia)
-        r.tools.apply(r, h, { action: 'summary', synthetic: true }, r.direction.data.startedAt)
+      r.tools.startDemo(r, r.direction.data.startedAt)
     }
     this.rooms.set(r.id, r)
     return this.bind(s, r, h)

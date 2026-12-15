@@ -101,6 +101,7 @@ try {
   await pixel(0.5, 0)
   await pixel(0.3, 255)
   await click(p, 'סגירת כלי הציור')
+  assert.equal(await p.locator('.direct-art, .live-pad, .removal-hits').count(), 0)
   await click(self, 'פעולות מהירות עבור אביב')
   await click(p, 'ציור על הדמות')
   await p.locator('.actor-body .live-pad').waitFor()

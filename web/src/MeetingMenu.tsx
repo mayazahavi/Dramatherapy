@@ -5,7 +5,7 @@ import {
   labels,
   type Panels,
   type Section,
-  active,
+  swapActors,
   Requests,
   Invite,
   Roster,
@@ -64,11 +64,37 @@ const short: Partial<Record<Section, string>> = {
   cohost: 'הנחיה',
   settings: 'הגדרות',
 };
-export function Menu({ r, go, send }: Panels) {
+export function Menu({ r, go, send, chosen }: Panels) {
   const d = r.director;
+  const [source, select] = useState('');
+  const actors = swapActors(r);
+  const first = actors.find(p => p.id === source);
+  useEffect(() => { select(''); }, [chosen]);
+  if (chosen === 'choosePair' || chosen === 'placeDouble') return (
+    <nav aria-label="ניהול המפגש" className="dt-menu room-ribbon">
+      <div role="group" aria-label="כלים על הבמה" className="cast-action">
+        <button onClick={() => go('menu')}>ביטול</button>
+        {chosen === 'choosePair' ? <>
+          <span role="status">{first ? 'עם מי להחליף?' : 'בחירת שני שחקנים לחילוף'}</span>
+          {actors.map(p => <button key={p.id} aria-pressed={p.id === first?.id} onClick={() => {
+            if (!first || first.id === p.id) select(first ? '' : p.id);
+            else {
+              void send(direct('swap', { from: first.id, to: p.id }));
+              go('menu');
+            }
+          }}>{p.name}</button>)}
+        </> : <>
+          <span role="status">גררו כפיל ליד בעל הסיפור</span>
+          <button onClick={() => go('double', 'options')}>בחירה לפי שם</button>
+        </>}
+      </div>
+    </nav>
+  );
   function link(k: Section) {
     const title = k === 'stage' ? 'מעבר לבמה' : labels[k];
     return <button key={k} onClick={() => go(k)} aria-label={title} title={title}
+      disabled={k === 'swap' ? actors.length < 2 || d.swapBusy || d.activityPaused :
+        k === 'double' && (d.activityPaused || d.swapBusy)}
       aria-current={d.phase === k ? 'step' : undefined}>
       {symbols[k]}{short[k]}
     </button>
@@ -79,6 +105,12 @@ export function Menu({ r, go, send }: Panels) {
       <div role="group" aria-label="שלבי המפגש">{phases.map(link)}</div>
       {d.stageOpen && <div role="group" aria-label="כלים על הבמה">
         {link('background')}
+        <button aria-label={d.chair.visible ? 'הסרת הכיסא הריק' : 'הכיסא הריק'}
+          aria-pressed={d.chair.visible} disabled={d.activityPaused}
+          onClick={() => send(direct('chair', d.chair.visible
+            ? { visible: false, name: '' } : { visible: true, x: 50, y: 55 }))}>
+          {symbols.chair}{d.chair.visible ? 'הסרת כיסא' : 'כיסא ריק'}
+        </button>
         {d.cast.length > 1 && link('swap')}
         {d.cast.length > 0 && link('double')}
         {d.cast.length > 0 && link('roles')}
@@ -212,7 +244,6 @@ export function Detail(
       return <Space {...p} />;
     case 'roles':
       return <Roles {...p} />;
-    case 'swap':
     case 'size':
     case 'double':
       return <CastTool {...p} kind={k} />;

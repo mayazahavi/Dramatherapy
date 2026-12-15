@@ -380,7 +380,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
         }
       }}
     >
-      <DirectArtProvider room={r} send={send} enabled={!frozen && !current && !pen && !leave}
+      <DirectArtProvider room={r} send={send} enabled={!frozen && !current && !pen && !leave} pencilActive={!!drawing}
         onOpen={() => { setPanel(null); setPen(false); }}>
       <header className="dt-top child-header">
         <span className="dt-signal" data-on={!frozen}>
@@ -520,6 +520,7 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             <section className="dt-stage" aria-label="מרחב המפגש">
               <FeedbackBar r={r} send={send} />
               <Stage
+                placingDouble={current === 'role' && a.double && !pending}
                 room={r}
                 send={send}
                 mediaRoom={media.room}

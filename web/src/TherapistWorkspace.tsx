@@ -4,13 +4,13 @@ import { DemoFace, useDemoCamera } from './DemoCamera';
 import { Icon, Mark, RoomBrand } from './Art';
 import { DirectArtProvider } from './CreativePanel';
 import { send as report } from './room';
-import { FeedbackBar } from './SessionPanel';
+import { FeedbackBar, SummaryButton } from './SessionPanel';
 import { Stage } from './StudioStage';
 import { Glyph } from './Glyph';
 import { MeetingClock } from './MeetingClock';
 import { RoomChest } from './RoomChest';
 import { Detail, Menu } from './MeetingMenu';
-import { Modal, active, labels, type Section, type Session, Pick } from './RoomKit';
+import { Modal, active, labels, swapActors, type Section, type Session, Pick } from './RoomKit';
 
 import { readDeviceChoice } from './devices';
 import { lostMedia, notifyMedia, type Snapshot } from './room';
@@ -50,7 +50,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     readDeviceChoice(),
     r.demoMedia,
   );
-  const since = r.tools?.summary === 'active' ? r.tools.facts?.since : undefined;
+  const since = r.tools?.summary === 'active' && !r.tools.facts?.demoEventsOnly ? r.tools.facts?.since : undefined;
   const people = useRef(r.people);
   useEffect(() => { people.current = r.people; }, [r.people]);
   useEffect(() => {
@@ -89,8 +89,22 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   const full = (r.workshop?.strokes.length || 0) >= 60;
   const pencil = usePencil(!!drawing, artist?.id ?? '', ink, r.workshop?.strokes ?? [], send);
   function go(v: Section, id = '') {
+    if (v === 'swap') {
+      const actors = swapActors(r);
+      if (actors.length < 2 || d.swapBusy || d.activityPaused) return;
+      if (actors.length === 2) {
+        void send(direct('swap', { from: actors[0].id, to: actors[1].id }));
+        go('menu');
+      } else go('menu', 'choosePair');
+      return;
+    }
+    if (v === 'double' && !id && !d.double) {
+      go('menu', 'placeDouble');
+      return;
+    }
     if (!id && (v==='open'||v==='stage'||v==='checkin'||v==='sharing'||v==='warmup')) {
       draw(false);
+      pick('');
       setSection('menu');
       hide(false);
       if (v === 'open') void send(direct('circle'));
@@ -112,8 +126,14 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   const layout = useRef<Record<string, [number, number]>>({});
   const props = { r, send, go, chosen, layout };
   useEffect(() => {
-    if (host) { setSection('menu'); hide(false); }
+    if (host) { setSection('menu'); pick(''); hide(false); }
   }, [d.phase, host]);
+  useEffect(() => {
+    if (section !== 'menu' || !chosen) return;
+    if (frozen || hidden || d.activityPaused || d.swapBusy || !d.stageOpen ||
+        (chosen === 'placeDouble' && (!d.lead || d.doubleBusy)) ||
+        (chosen === 'choosePair' && swapActors(r).length < 2)) pick('');
+  }, [r, section, chosen, frozen, hidden]);
   useEffect(() => {
     if (frozen && innerWidth < 800) hide(true);
   }, [frozen]);
@@ -181,7 +201,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
   const end = () => ask('end');
   return (
     <main className="dt-workspace" data-still={still} data-large={large} dir="rtl">
-      <DirectArtProvider room={r} send={send} enabled={!frozen && !pen} onOpen={() => go('menu')}>
+      <DirectArtProvider room={r} send={send} enabled={!frozen && !pen} pencilActive={!!drawing} onOpen={() => go('menu')}>
       <header className="dt-top">
         <button
           className="dt-account"
@@ -224,8 +244,9 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             if (section !== 'alerts') mark(true);
           }} />
         )}
-        {r.tools?.summary !== 'off' && r.tools?.summary && !frozen &&
-          <button onClick={() => go('summary')}>{r.tools.summary === 'asking' ? 'ממתינים להסכמה' : 'סיכום פעיל'}</button>}
+        {host && r.tools?.summaryAvailable && !frozen &&
+          <SummaryButton r={r} open={!hidden && section === 'summary'} onClick={() =>
+            go(!hidden && section === 'summary' ? 'menu' : 'summary')} />}
         <div className="dt-title">
           <Icon name="people" />
           <bdi>
@@ -247,7 +268,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
               !event.defaultPrevented &&
               !event.nativeEvent.isComposing
             ) {
-              if (host && section !== 'menu') go('menu');
+              if (host && (section !== 'menu' || chosen)) go('menu');
               else hide(true);
             }
           }}
@@ -268,7 +289,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
           {section === 'menu' ? (
             <Menu {...props} />
           ) : (
-            <div className="dt-stack dt-detail" key={section + chosen}>
+            <div className="dt-stack dt-detail" key={section + chosen} id={section === 'summary' ? 'session-report' : undefined}>
               <button className="dt-back" onClick={() => go('menu')}>
                 <Icon name="left" />
                 חזרה לתפריט
@@ -290,6 +311,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
           <div className="dt-scene" inert={frozen}>
             {!frozen && <FeedbackBar r={r} send={send} />}
             <Stage
+              placingDouble={section === 'menu' && chosen === 'placeDouble' && !hidden}
               room={r}
               send={send}
               mediaRoom={media.room}

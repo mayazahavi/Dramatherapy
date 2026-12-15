@@ -72,12 +72,8 @@ export function arrange(
 ): Slot[] {
   const cast = roster.filter((p) => p.stage),
     seats = roster.filter((p) => !p.stage && p.id !== center)
-  // Exchange places, never identities. Keep the roster and the returned slots in
-  // their original order so video, labels, decorations and sizing stay keyed by id.
-  const ordered = [...roles].sort(
-    (a, b) => (a.slot ?? Number.MAX_SAFE_INTEGER) - (b.slot ?? Number.MAX_SAFE_INTEGER),
-  )
-  const rank = new Map(ordered.map((q, i) => [q.id, i]))
+  // A role exchange changes labels and role artwork, never stage positions.
+  const rank = new Map(roles.map((q, i) => [q.id, i]))
   cast.sort((a, b) => (rank.get(a.id) ?? roles.length) - (rank.get(b.id) ?? roles.length))
   const portrait = (open || W < 620) && H > W * 1.12
   const n = seats.length,

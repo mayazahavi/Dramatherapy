@@ -96,14 +96,13 @@ try {
   await h.getByLabel('תפקיד בסצנה 2').fill('תלמיד');
   await btn(side, 'התחלת משחק ופתיחת במה').click();
   await btn(side, 'חילופי תפקידים').click();
-  await btn(side, 'בקשת החלפה').click();
-  await btn(h, 'אישור החלפה').click();
+  assert.equal(await btn(side, 'בקשת החלפה').count(), 0);
   await child.waitForFunction(() =>
     [...document.querySelectorAll('.onstage')].some(
       (x) => x.textContent.includes('אור') && x.textContent.includes('תלמיד'),
     ),
   );
-  await btn(side, 'חזרה למשחק').click();
+  await btn(side, 'משחקי תפקידים').click();
   await btn(side, 'גודל הגוף').click();
   const hostTimes = [],
     peerTimes = [];
@@ -159,7 +158,7 @@ try {
   await late.getByRole('heading', {name:/המפגש כבר הסתיים|המפגש הסתיים|לא הצלחנו לפתוח/}).waitFor();
   assert.equal(await late.locator('.actor').count(), 0);
   evidence.checks.push(
-    'demo, separate child admission, assignment, approved swap, 24 body updates, pause/resume, close and old invitation',
+    'demo, separate child admission, assignment, direct simulated role swap, 24 body updates, pause/resume, close and old invitation',
   );
   assert.deepEqual(pageErrors, []);
   console.log(JSON.stringify(evidence, null, 2));

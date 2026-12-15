@@ -177,11 +177,6 @@
 .shared-studio .studio-prompt span {
   font-size: clamp(12px, 1.62cqw, 19px);
 }
-.shared-studio .studio-prompt .icon {
-  width: clamp(34px, 4.7cqw, 56px);
-  height: auto;
-  color: #7c3da0;
-}
 .shared-studio .studio-prompt.prompt-small {
   width: fit-content;
   max-width: 100%;
@@ -704,9 +699,6 @@
   .shared-studio .studio-prompt span {
     font-size: 11px;
   }
-  .shared-studio .studio-prompt .icon {
-    width: 26px;
-  }
   .shared-studio .circle-mid {
     width: 39%;
   }
@@ -1092,21 +1084,33 @@
 .shared-studio .round-question {
   display: grid;
   justify-items: center;
-  gap: 0;
-  border: 0;
-  padding: 6px;
-  cursor: text;
+  gap: 8px;
   width: 100%;
   color: #34243f;
-  background: transparent;
 }
 .shared-studio .talk-stick[data-return] {pointer-events:auto; touch-action:none; cursor:grab}
-.round-restore {background:white;color:#583577;border:0;border-radius:10px;padding:8px;cursor:pointer}
-.round-question small {
-  display:inline-block;
-  margin-top: 6px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.shared-studio .round-question button, .shared-studio .round-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #fffbff;
+  color: #583577;
+  border: 1px solid #cdbcd9;
+  border-radius: 24px;
+  min-height: 36px;
+  padding: 5px 14px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.shared-studio .round-add {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.shared-studio .round-add .icon { width: 24px; height: 24px }
+.shared-studio :is(.round-question button, .round-add):hover {
+  background: #f6eafd;
 }
 .shared-studio .circle-mid:has(.round-edit) {z-index:12;width:min(380px,90%)}
 .round-edit {

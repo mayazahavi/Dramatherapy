@@ -117,3 +117,52 @@ test('jitter, an ambiguous turn or turning back towards the camera cannot pass',
   assert.equal(sample(0.16, 0, 138).phase, 'hold')
   assert.equal(turnTrial()(NaN).phase, 'stop')
 })
+
+const host = { id: 'host', name: 'מנחה', x: 0, y: -210 }
+const gal = { id: 'gal', name: 'גל', x: 0, y: 210 }
+
+// Rotate a simple face around the ear-to-ear axis. The forehead and chin
+// move with the nose, so moving only the nose would overstate the signal.
+function tilted(degrees, aspect = 4 / 3) {
+  const angle = degrees * Math.PI / 180
+  const face = []
+  const point = (x, y, depth) => ({
+    x: 0.5 + x / (480 * aspect),
+    y: 0.5 + (y * Math.cos(angle) + depth * Math.sin(angle)) / 480,
+  })
+  face[234] = point(-75, 0, 0)
+  face[454] = point(75, 0, 0)
+  face[1] = point(0, 20, 105)
+  face[10] = point(0, -75, 74)
+  face[152] = point(0, 106, 57)
+  return headPose(face, 480 * aspect, 480)
+}
+
+test('a small sustained nod passes from host to Gal and back across camera aspect ratios', () => {
+  for (const aspect of [4 / 3, 16 / 9, 9 / 16]) {
+    for (const [direction, target] of [[1, gal], [-1, host]]) {
+      const read = headInput([left, right, target], false)
+      let time = 0
+      const sample = (angle) => read(tilted(angle, aspect), time += 100)
+      for (const angle of [1, 0, 2, 1, 1, 1]) sample(angle)
+      for (const angle of [-1, 3, 1, 2, 0, 1, 1, 1]) assert.equal(sample(angle).phase, 'ready')
+      for (const angle of [10, 9, 8, 10, 9, 9])
+        assert.deepEqual(sample(1 + angle * direction), { phase: 'hold', target })
+      assert.deepEqual(sample(1 + 10 * direction), { phase: 'trigger', target })
+      assert.equal(sample(1).phase, 'stop')
+    }
+  }
+})
+
+test('a brief nod, an unavailable target or face loss during a nod cannot pass', () => {
+  const read = headInput([left, right, gal], false)
+  let time = 0
+  const sample = (angle) => read(tilted(angle), time += 100)
+  for (let i = 0; i < 6; i++) sample(0)
+  for (let i = 0; i < 9; i++) assert.equal(sample(-12).phase, 'ready')
+  for (let i = 0; i < 5; i++) assert.equal(sample(12).phase, 'hold')
+  assert.equal(sample(0).phase, 'ready')
+  for (let i = 0; i < 5; i++) assert.equal(sample(12).phase, 'hold')
+  assert.equal(read(undefined, time += 100).phase, 'stop')
+  assert.equal(sample(12).phase, 'stop')
+})

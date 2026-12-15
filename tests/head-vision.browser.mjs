@@ -259,6 +259,23 @@ try {
     console.log('PASS local model reported exactly three accepted transfers')
   }
   if (!combined) {
+    const catchControl = page.getByLabel(/תפיסה בלחיצה/)
+    if (!await catchControl.isVisible()) await click('אפשרויות מסירה')
+    if (await catchControl.isChecked()) await catchControl.click()
+    await catchControl.and(page.locator(':not(:checked)')).waitFor()
+    // The current holder sits at the top, opposite Gal at the bottom.
+    // Exercise the actual model, server permissions and both directions.
+    for (const [vertical, name] of [[42, 'גל'], [-42, 'מנחה']]) {
+      await pose(0)
+      await start()
+      await trial.getByText(/זזים מעט/).waitFor()
+      await page.evaluate(vertical => {
+        window.pose = { offset: 0, scale: 1, vertical }
+      }, vertical)
+      await trial.getByText('נשארים רגע בכיוון של ' + name).waitFor()
+      await turn(name)
+    }
+    console.log('PASS MediaPipe WASM: vertical down to Gal and up to facilitator')
     for (const phase of ['סבב דופק', 'שיתוף וסגירה']) {
       await pose(0)
       await click(phase)

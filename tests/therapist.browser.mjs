@@ -65,10 +65,10 @@ try {
   await page.locator('.onstage').nth(1).waitFor();
   await shot('stage');
   await panel('חילופי תפקידים');
-  await click('בקשת החלפה');
-  await click('אישור החלפה');
-  await side.getByText('מורה', { exact: false }).first().waitFor();
+  await page.locator('.onstage').filter({hasText:'אור'}).filter({hasText:'מורה'}).waitFor();
+  assert.equal(await side.locator('.dt-detail').count(), 0);
   await panel('הכפיל');
+  await click('בחירה לפי שם');
   await click('הוספת כפיל');
   await click('סיום הכפיל');
   await click('הגדרות שיחה');

@@ -430,7 +430,7 @@ try {
   assert.equal(await p.evaluate(() => window.mockRoom.director.chair.actor), '2')
   await set({}, 'background')
   await btn('כיתה').click()
-  await btn('החלת הרקע').click()
+  assert.equal(await btn('החלת הרקע').count(), 0)
   await p.locator('.backdrop.classroom').waitFor()
   assert.match(
     await p.locator('.creation-preview').evaluate((el) => getComputedStyle(el).backgroundImage),
@@ -461,7 +461,7 @@ try {
     window.mockRoom.selfId = '4'
   })
   await set({}, 'background')
-  assert.equal(await btn('החלת הרקע').count(), 0)
+  assert.equal(await btn('כיתה').count(), 0)
   await btn('יצירת רקע').click()
   await backdrop.waitFor()
   await set({ permissions: { background: true, draw: false } }, 'background')

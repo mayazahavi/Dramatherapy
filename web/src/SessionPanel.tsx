@@ -135,6 +135,20 @@ const events: Record<string, string> = {
 const clock = (ms: number) =>
   Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
 
+export function SummaryButton({ r, open, onClick }: Pick<Base, 'r'> & { open: boolean; onClick: () => void }) {
+  const t = r.tools;
+  if (!t || !r.isHost) return null;
+  const current = t.facts?.timeline.at(-1);
+  const label = t.summary === 'active' ? 'סיכום פעיל' : t.summary === 'asking' ? 'ממתינים להסכמה' : 'סיכום';
+  return (
+    <button type="button" className="session-toggle" aria-label={label} aria-expanded={open}
+      aria-controls={open ? 'session-report' : undefined} onClick={onClick}>
+      <span>{label}</span>
+      {current && <small>{events[current.event]} · {r.people.filter(p => p.online).length} במפגש</small>}
+    </button>
+  );
+}
+
 function Draft({ r, send }: Base) {
   const draft = r.tools?.draft;
   const [editing, set] = useState<{ body: string; version: number }>();
@@ -238,6 +252,8 @@ export function TemporarySummary({ r, send, review = false }: Base & {review?: b
   // Reopening this panel must include the time since the last server snapshot.
   const elapsed = facts ? Math.max(0, now - facts.observedAt) : 0;
   const current = facts?.timeline.at(-1);
+  // A facilitator can refresh the web client before the local server restarts.
+  const roster = facts?.roster ?? [...new Set(facts?.timeline.flatMap(item => item.present))];
   if (!t?.summaryAvailable || !r.isHost) return null;
   if (t.summary === 'off')
     return (
@@ -271,55 +287,51 @@ export function TemporarySummary({ r, send, review = false }: Base & {review?: b
       )}
       {facts && (
         <>
-          <h3>סיכום חי לצוות</h3>
-          {current && (
-            <p className="session-current">
-              <strong>{events[current.event]}</strong>
-              <time dir="ltr">{clock(current.ms + elapsed)}</time>
-            </p>
-          )}
-          <small>{r.seeded && !r.demoMedia && r.people.every(p => p.simulated || p.id === r.selfId) ? 'מתעדכן אוטומטית בהדגמה שקטה.' : 'מתעדכן אוטומטית מרגע ההסכמה.'} תור אינו מעיד על דיבור. אין הקלטה או תמלול.</small>
+          <section className="session-report" aria-label="מהלך המפגש">
+            <div className="session-current">
+              <strong>סיכום חי לצוות</strong>
+              <time dir="ltr">{clock(facts.observedAt - facts.since + elapsed)}</time>
+            </div>
+            <small>{facts.demoEventsOnly ? 'מתחילת ההדגמה' : 'מרגע ההסכמה של כולם'} · ללא הקלטה או תמלול</small>
+            <h3>מי השתתף</h3>
+            <ul className="session-roster">
+              {roster.map(alias => <li key={alias}>{alias}</li>)}
+            </ul>
+            <h3>מה עשינו ומתי</h3>
+            {facts.omitted > 0 && <small>מוצגים 60 המקטעים האחרונים. הסכומים כוללים את כל המקטעים.</small>}
+            <ol className="session-history">
+              {facts.timeline.map((item, i) => (
+                <li key={facts.omitted + i} aria-current={item === current ? 'step' : undefined}>
+                  <div>
+                    <time dir="ltr">{clock(item.at)}</time>
+                    <strong>{events[item.event]}</strong>
+                    <span>משך <bdi dir="ltr">{clock(item.ms + (item === current ? elapsed : 0))}</bdi></span>
+                  </div>
+                  {item === current && <small>עכשיו</small>}
+                  {item.present.length > 0 && item.present.length !== roster.length &&
+                    <small>נכחו במקטע · {item.present.join(', ')}</small>}
+                  {item.involved.length > 0 &&
+                    <small>קיבלו תור, היו במרכז או על הבמה · {item.involved.join(', ')}</small>}
+                </li>
+              ))}
+            </ol>
+            <h3>זמן דיבור משוער</h3>
+            {Object.keys(facts.speechMs).length ? <>
+              <dl className="session-facts session-speech">
+                {roster.map(alias => {
+                  const ms = facts.speechMs[alias];
+                  return <div key={alias}><dt>{alias}</dt><dd>{!ms ? 'אין נתון' : ms < 1000 ? '< 0:01' : clock(ms)}</dd></div>;
+                })}
+              </dl>
+              <small>לפי זיהוי קול בערך פעם בשנייה. רעש או דיבור חופף עלולים להשפיע על האומדן.</small>
+            </> : <small>{facts.demoEventsOnly ? 'בהדגמה עם דמויות מדומות אין מדידת דיבור.' : 'עדיין אין נתוני קול. זמן דיבור אינו מחושב לפי התורות.'}</small>}
+          </section>
           {review ? <Draft r={r} send={send} /> : t.liveSummary && (
             <div className="session-live-summary">
               <small>{t.liveSummary.local ? 'ניסוח חי בעזרת מודל מקומי' : 'נתוני המפגש בתבנית קבועה'}</small>
               <p>{t.liveSummary.body}</p>
             </div>
           )}
-          <h3>זמן דיבור משוער</h3>
-          {Object.keys(facts.speechMs).length ? (
-            <>
-              <dl className="session-facts">
-                {Object.entries(facts.speechMs).map(([alias, ms]) => (
-                  <div key={alias}>
-                    <dt>{alias}</dt>
-                    <dd>{ms < 1000 ? '< 0:01' : clock(ms)}</dd>
-                  </div>
-                ))}
-              </dl>
-              <small>לפי זיהוי קול בערך פעם בשנייה. ייתכנו רעשי רקע, דיבור חופף או החמצת משפטים קצרים.</small>
-            </>
-          ) : (
-            <small>עדיין אין נתוני קול. זמן דיבור אינו מחושב לפי התורות.</small>
-          )}
-          <details open>
-            <summary>סדר הפעילויות ומשך כל מקטע</summary>
-            {facts.omitted > 0 && <small>מוצגים 60 המקטעים האחרונים. הסכומים כוללים את כל המקטעים.</small>}
-            <ol className="session-history">
-              {facts.timeline.map((item, i) => (
-                <li key={facts.omitted + i}>
-                  <div>
-                    <time dir="ltr">{clock(item.at)}</time>
-                    <strong>{events[item.event]}</strong>
-                    <span>משך <bdi dir="ltr">{clock(item.ms + (item === current ? elapsed : 0))}</bdi></span>
-                  </div>
-                  {item.present.length > 0 && <small>נכחו במקטע · {item.present.join(', ')}</small>}
-                  {item.involved.length > 0 && (
-                    <small>קיבלו תור, היו במרכז או על הבמה · {item.involved.join(', ')}</small>
-                  )}
-                </li>
-              ))}
-            </ol>
-          </details>
           <button onClick={() => send(session('mark'))}>סימון רגע בציר הזמן</button>
           {facts.marks.length > 0 && (
             <p>סימוני הצוות · <bdi dir="ltr">{facts.marks.map(clock).join(', ')}</bdi></p>

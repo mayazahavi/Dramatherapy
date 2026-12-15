@@ -279,10 +279,13 @@ try {
     mimeType: 'image/png',
     buffer: Buffer.from(png, 'base64'),
   })
-  await click(panel, 'החלת הרקע')
+  await panel.locator('.creation-preview[style*="data:image/jpeg"]').waitFor()
+  assert.ok(!state.backdropId)
+  await click(panel, 'שיתוף התמונה עם כולם')
   await until(() => !!state.backdropId)
   await act('backdropPolicy', { key: 'backdropLocked', value: true })
   await upload.waitFor({ state: 'detached' })
+  assert.equal(await panel.getByRole('button', { name:'בית', exact:true }).count(), 0)
   assert.deepEqual(errors, [])
   console.log(
     'PASS QA-06: preview, offer and merge; three concurrent artists; personal undo/redo and removal; body and revocation; prop grip, size, rotation, opacity, clone and removal; upload and lock',

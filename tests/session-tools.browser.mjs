@@ -54,6 +54,19 @@ try {
   await quiet.or(host.locator('.actor.facilitator')).first().waitFor()
   if (await quiet.isVisible()) await quiet.click()
   await button(host, 'סיכום פעיל').waitFor()
+  await click(host, 'סיכום פעיל')
+  assert.equal(await side.locator('.session-roster li').count(), 4)
+  for (const width of [320, 390, 1366]) {
+    await host.setViewportSize({width, height:768})
+    for (const selector of ['.dt-top', '.session-report']) {
+      assert.ok(await host.locator(selector).evaluate(el =>
+        el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().left >= -1 &&
+        el.getBoundingClientRect().right <= innerWidth + 1), selector + ' at ' + width)
+    }
+  }
+  await side.getByText('מעגל פתיחה', {exact:true}).first().waitFor()
+  await side.getByText(/מתחילת ההדגמה/).waitFor()
+  await click(host, 'סיכום פעיל')
   await click(host, 'הזמנה למפגש')
   const href = await host.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href')
   assert.equal(new URL(href).origin, base)
@@ -90,7 +103,9 @@ try {
   await button(host, 'סיכום פעיל').waitFor()
   assert.equal(await button(side, 'הכנת טיוטה').count(),0)
   await side.getByText('סיכום חי לצוות').waitFor()
-  await side.locator('.session-history').getByText(/משתתף 4/).waitFor()
+  await side.locator('.session-roster').getByText('משתתף 4', { exact: true }).waitFor()
+  assert.equal(await side.locator('.session-roster li').count(), 5)
+  assert.equal(await guest.locator('.session-roster').count(), 0)
   assert.equal(await guest.locator('.session-history').count(), 0)
   await menu('פעילויות חימום')
   await click(host, 'משחק כדור')
@@ -110,6 +125,9 @@ try {
   await click(host,'לעיון בסיכום')
   const history = side.locator('.session-history')
   await history.getByText('משחק כדור', {exact: true}).waitFor()
+  assert.deepEqual(await history.locator('strong').allTextContents(), ['מעגל פתיחה', 'בחירת פעילות חימום', 'משחק כדור', 'מעגל פתיחה'])
+  assert.equal(await history.locator('li[aria-current=step]').count(), 1)
+  assert.equal(await history.locator('time').first().innerText(), '0:00')
   assert.doesNotMatch(await history.innerText(), /(?:^|[^א-ת])(?:דנה|אור|גל|טל)(?![א-ת])/)
   await history.getByText(/קיבלו תור/).first().waitFor()
   await click(side, 'הכנת טיוטה')

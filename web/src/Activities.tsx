@@ -2,7 +2,7 @@ import { BodySize } from './BodySize';
 import { useEffect, useState } from 'react';
 import { nextBallRecipient } from './ballPass';
 import { can, direct, faceChoices, type Role } from './director';
-import { active, getName, Pick, Requests, type Panels, type Base } from './RoomKit';
+import { active, getName, Pick, Requests, swapActors, type Panels, type Base } from './RoomKit';
 import { sceneNames, Icon, colorNumber } from './Art';
 import { Glyph } from './Glyph';
 import { Portrait } from './Portrait';
@@ -400,11 +400,16 @@ export function Roles({ r, send, go, chosen }: Panels) {
               <Glyph name="chair" />
               כיסא ריק
             </button>
-            <button disabled={d.cast.length < 2 || d.activityPaused} onClick={() => go('swap')}>
+            <button disabled={swapActors(r).length < 2 || d.activityPaused || d.swapBusy} onClick={() => go('swap')}>
               <Icon name="swap" />
               חילופי תפקידים
             </button>
           </div>
+          {d.cast.some(a => a.slot != null) && !d.swap && (
+            <button disabled={d.activityPaused} onClick={() => send(direct('restoreRoles'))}>
+              שחזור התפקידים המקוריים
+            </button>
+          )}
         </details>
         <div className="dt-cues">
           <button onClick={() => go('background')}>
@@ -554,16 +559,14 @@ export function Roles({ r, send, go, chosen }: Panels) {
     </>
   );
 }
-export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'swap' | 'double' }) {
+export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'double' }) {
   const d = r.director,
     [a, setA] = useState(''),
     [b, setB] = useState(''),
     actors = active(r).filter((p) => d.cast.some((q) => q.id === p.id)),
     audience = active(r).filter((p) => !p.stage && can(d, p.id, 'double')),
-    candidates = kind === 'double' ? audience : actors,
-    from = candidates.find((p) => p.id === a)?.id || candidates[0]?.id,
-    partners = actors.filter((p) => p.id !== from),
-    to = partners.find((p) => p.id === b)?.id || partners[0]?.id;
+    from = audience.find((p) => p.id === a)?.id || audience[0]?.id,
+    to = actors.find((p) => p.id === (b || d.lead))?.id || actors[0]?.id;
   if (!d.cast.length)
     return (
       <>
@@ -603,27 +606,24 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'swap'
         <button onClick={() => send(direct('resetSizes'))}>איפוס כל הגופים</button>
       </>
     );
-  const double = kind === 'double',
-    current = d.double;
+  const current = d.double;
   return (
     <>
-      {double && (
-        <label className="dt-check">
+      <label className="dt-check">
           לאפשר בקשות לכפיל
           <input
             type="checkbox"
             checked={d.permissions.double}
             onChange={(e) => send(direct('permission', { key: 'double', value: e.target.checked }))}
           />
-        </label>
-      )}
+      </label>
       {actors.map((p) => (
         <p key={p.id}>
           <b>{p.name}</b> · {p.role}
         </p>
       ))}
       <Requests r={r} send={send} />
-      {double && current?.approved && current.accepted ? (
+      {current?.approved && current.accepted ? (
         <>
           <strong>
             {getName(r, current.id)} כפיל של {getName(r, current.target)}
@@ -641,59 +641,26 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'swap'
           <button onClick={() => send(direct('stopDouble', { ref: d.double?.ref }))}>סיום הכפיל</button>
         </>
       ) : (
-        !(double ? current : d.swap) &&
+        !current &&
         (from && to ? (
           <>
-            <Pick
-              title={double ? 'בחירת כפיל' : 'שחקן ראשון'}
-              people={candidates}
-              value={from}
-              change={setA}
-            />
-            <Pick title={double ? 'דמות מטרה' : 'שחקן שני'} people={partners} value={to} change={setB} />
-            {double ? (
-              <>
-                <button
-                  className="primary"
-                  onClick={() => send(direct('double', { id: from, target: to, body: true }))}
-                >
-                  הוספת כפיל
-                </button>
-                {r.seeded && (
-                  <button
-                    onClick={() =>
-                      send(direct('double', { id: from, target: to, body: true, asRequest: true }))
-                    }
-                  >
-                    הדגמת בקשת כפיל
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <button
-                  className="primary"
-                  disabled={!can(d, from, 'swap') || !can(d, to, 'swap')}
-                  onClick={() => send(direct('swap', { from, to }))}
-                >
-                  החלפת תפקידים
-                </button>
-                {r.seeded && actors.every(p => p.id !== from && p.id !== to || p.simulated) ? (
-                  <button onClick={() => send(direct('swap', { from, to, asRequest: true }))}>
-                    בקשת החלפה
-                  </button>
-                ) : (
-                  <small>ההחלפה תתבצע אחרי שהמשתתפים יסכימו.</small>
-                )}
-              </>
+            <Pick title="בחירת כפיל" people={audience} value={from} change={setA} />
+            <Pick title="דמות מטרה" people={actors} value={to} change={setB} />
+            <button className="primary"
+              onClick={() => send(direct('double', { id: from, target: to, body: true }))}>
+              הוספת כפיל
+            </button>
+            {r.seeded && (
+              <button onClick={() =>
+                send(direct('double', { id: from, target: to, body: true, asRequest: true }))
+              }>
+                הדגמת בקשת כפיל
+              </button>
             )}
           </>
         ) : (
-          <p>{double ? 'צריך משתתף זמין בקהל עם הרשאת כפיל.' : 'יש לבחור לפחות שני שחקנים.'}</p>
+          <p>צריך משתתף זמין בקהל עם הרשאת כפיל.</p>
         ))
-      )}
-      {!double && !d.swap && (
-        <button onClick={() => send(direct('restoreRoles'))}>שחזור התפקידים המקוריים</button>
       )}
       <button onClick={() => go('roles')}>חזרה למשחק</button>
     </>

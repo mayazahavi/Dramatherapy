@@ -97,6 +97,7 @@ try {
   await host.getByRole('button', {name: 'השתקת מיקרופון', exact: true}).waitFor();
   assert.equal(await host.locator('audio').count(), 0, 'A single participant must not hear their own mic');
   await click(host, 'הזמנה למפגש');
+  await host.getByRole('button', { name: 'סיכום פעיל', exact: true }).waitFor();
   const link = await host.getByRole('link', { name: /פתיחת חלון משתתף/ }).getAttribute('href');
   assert.equal(new URL(link).origin, origin);
   await click(host, 'משתתפים במפגש');
@@ -109,6 +110,7 @@ try {
     return page;
   };
   const sibling = await child(local, 'אחת');
+  await host.getByRole('button', { name: 'סיכום פעיל', exact: true }).waitFor({ state: 'hidden' });
   const pair = [host, sibling];
   for (const page of pair) {
     await page.waitForFunction(async () => (await window.audioStats()).some(s => s.packets > 0));
@@ -183,6 +185,8 @@ try {
     throw err;
   });
   assert.equal(await remote.getByText(/לפי זיהוי קול/).count(), 0);
+  assert.equal(await host.locator('.session-speech dt').count(), 6);
+  assert.equal(await remote.locator('.session-speech').count(), 0);
   console.log('PASS speaker estimate from a synthetic microphone visible only to host');
   await click(host, 'השהיה');
   for (const page of pages) await page.waitForFunction(() => !document.querySelector('audio'));

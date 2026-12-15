@@ -32,6 +32,7 @@ class Facts {
   private intervals: Interval[] = []
   private marks: number[] = []
   private aliases = new WeakMap<Persona, string>()
+  private roster = new Set<string>()
   private hosts = 0
   private guests = 0
   private omitted = 0
@@ -44,6 +45,7 @@ class Facts {
   constructor(
     private start: number,
     r: Room,
+    readonly demoEventsOnly = false,
   ) {
     this.update(r, start)
   }
@@ -83,6 +85,7 @@ class Facts {
     for (const p of r.members.values()) {
       if (!p.online || p.membership !== 'admitted') continue
       const alias = this.alias(p)
+      this.roster.add(alias)
       current.present.add(alias)
       // A turn or a stage appearance is observable. Neither proves speech.
       if (p.stage || p.id === d.turn || p.id === d.improvPartner || p.id === d.centerId)
@@ -90,7 +93,7 @@ class Facts {
     }
   }
   voiceSample(r: Room, c: Command, now: number) {
-    if (c.since !== this.start || !Array.isArray(c.ids) || !c.ids.length || c.ids.length > 32)
+    if (this.demoEventsOnly || c.since !== this.start || !Array.isArray(c.ids) || !c.ids.length || c.ids.length > 32)
       return deny()
     const speakers = new Set<Persona>()
     for (const id of c.ids) {
@@ -126,6 +129,8 @@ class Facts {
       running,
       since: this.start,
       observedAt: now,
+      roster: [...this.roster],
+      demoEventsOnly: this.demoEventsOnly,
       speechMs: Object.fromEntries(this.speechMs),
       omitted: this.omitted,
       marks: [...this.marks],
@@ -236,6 +241,14 @@ export class SessionTools {
       return
     this.mode = 'active'
     this.facts = new Facts(now, r)
+  }
+  startDemo(r: Room, now: number) {
+    if (!r.seeded || this.mode !== 'off' || [...r.members.values()].some(p => p.id !== r.host && !p.simulated))
+      return deny()
+    this.mode = 'active'
+    // A demo can describe the sequence of activities before guests arrive.
+    // Never sample the facilitator's microphone automatically, even in video demos.
+    this.facts = new Facts(now, r, true)
   }
   // The live model receives only four counters. Time, presence and speech
   // estimates are shown beside the text and never become part of a prompt.
