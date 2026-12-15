@@ -519,6 +519,7 @@ io.on('connection', (socket) => {
     'media:profile',
     !endpoint ? 'off' : new URL(endpoint).hostname.endsWith('.livekit.cloud') ? 'cloud' : 'self-hosted',
     demoMediaAvailable,
+    2, // Room protocol with direct casting, chest returns and the talking stick.
   )
   const times: number[] = []
   let busy = false

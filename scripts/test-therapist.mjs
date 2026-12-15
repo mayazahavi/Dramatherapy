@@ -104,6 +104,7 @@ try {
       'account-workshop',
       'direct-stage',
       'cast-drag',
+      'room-sync',
       'creative-live',
       'session-tools',
       'therapist',

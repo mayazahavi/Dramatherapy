@@ -150,6 +150,7 @@ export function useRoom() {
   const [signedIn, setSignedIn] = useState(false);
   const [mediaProfile, setMediaProfile] = useState<string>('');
   const [demoMediaAvailable, setDemoMediaAvailable] = useState(false);
+  const [incompatibleServer, setIncompatibleServer] = useState(false);
   const [state, setState] = useState<Snapshot | null>(null),
     [online, setOnline] = useState(socket.connected),
     [busy, setBusy] = useState(false),
@@ -220,7 +221,9 @@ export function useRoom() {
     };
     const mediaTicket = (value: Ticket | null) =>
       setTicket(mediaAllowed && !exiting.current ? value : null);
-    const updateMediaProfile = (profile: string, demoMedia: boolean) => {
+    const updateMediaProfile = (profile: string, demoMedia: boolean, roomProtocol?: number) => {
+      // Vite updates the client even if the previous dev API is still running.
+      setIncompatibleServer(import.meta.env.DEV && roomProtocol !== 2);
       setMediaProfile(profile);
       setDemoMediaAvailable(demoMedia === true);
     };
@@ -360,6 +363,7 @@ export function useRoom() {
     signedIn,
     mediaProfile,
     demoMediaAvailable,
+    incompatibleServer,
     localRecovery,
     testEmail,
     state,

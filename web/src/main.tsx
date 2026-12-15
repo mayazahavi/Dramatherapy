@@ -44,6 +44,15 @@ function App() {
   const childEntry = r
     ? !r.isHost && (closed || r.status === 'waiting' || !r.started)
     : s.childInvite !== null && !s.signedIn;
+  if (s.incompatibleServer && !r) {
+    return (
+      <Notice title="גרסת החדר וגרסת השרת לא תואמות">
+        <p role="alert">כדי שהמסירה והעלייה לבמה יעבדו, צריך להפעיל מחדש את שרת הפיתוח.</p>
+        <p>אחרי שכל המפגשים נסגרו, עוצרים את ההרצה במסוף ומפעילים שוב מאותו ענף עם <bdi dir="ltr">npm run dev</bdi>.</p>
+        <button className="primary" onClick={() => location.reload()}>בדיקה חוזרת</button>
+      </Notice>
+    );
+  }
   if (childEntry) return <ChildEntrance key={r?.roomId ?? s.childInvite} s={s} />;
   return (
     <>
