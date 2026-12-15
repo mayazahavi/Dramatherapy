@@ -116,3 +116,74 @@
     font-size: 12px;
   }
 }
+
+/* The chest is a scene object, not a toolbar button. */
+.room-chest.physical-chest {
+  top: auto;
+  bottom: 5%;
+  left: 3%;
+  width: clamp(110px, 19%, 182px);
+  max-width: none;
+  display: block;
+  z-index: 4;
+}
+.physical-chest .chest-lid {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  display: block;
+}
+.physical-chest button.chest-lid:is(:hover,:focus-visible) {
+  background: transparent;
+  filter: brightness(1.08);
+}
+.physical-chest .chest-items {
+  position: absolute;
+  left: 7%;
+  bottom: 43%;
+  width: 86%;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  pointer-events: none;
+}
+.physical-chest .chest-items button, .physical-chest .chest-items details { pointer-events: auto; }
+.physical-chest .chest-activity-items {
+  display: flex;
+  justify-content: space-evenly;
+  width: 100%;
+  pointer-events: none;
+}
+.physical-chest .chest-activity-items button {
+  min-width: 0;
+  padding: 0 2px;
+  font-size: 10px;
+  color: #fff;
+  text-shadow: 0 1px 3px #382015;
+  background: transparent;
+}
+.physical-chest .chest-activity-items button .prop-art { width: 28px; height: 28px; }
+.physical-chest .chest-items.prop-shelf {
+  bottom: 100%;
+  width: min(300px, 65vw);
+  background: #fffcfa;
+  border: 1px solid #e5d9df;
+  border-radius: 12px;
+  max-height: 40dvh;
+  overflow: auto;
+  pointer-events: auto;
+}
+.physical-chest .prop-shelf .chest-activity-items button { color: #34243f; text-shadow: none; }
+.physical-chest .chest-settings { top: auto; bottom: 100%; }
+.physical-chest > button:not(.chest-lid) { position: relative; font-size: 12px; min-height: 30px; }
+.physical-chest.chest-view, .physical-chest.chest-view * { pointer-events: none; }
+@media (max-width: 540px) {
+  .room-chest.physical-chest { left: 2%; bottom: 4%; width: clamp(96px, 24%, 135px); }
+  .physical-chest .chest-activity-items button .prop-art { width: 22px; height: 22px; }
+}
