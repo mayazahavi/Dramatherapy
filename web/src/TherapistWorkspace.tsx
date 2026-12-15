@@ -111,7 +111,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
       else if (v !== d.phase) {
         const round = v === 'checkin' || v === 'sharing';
         void send(direct('phase', { value:v, ...(round && {
-          first:active(r)[0]?.id, question:v === 'sharing' ? 'מה אני לוקח מהמפגש?' : 'איך הגעתי היום למפגש?'
+          question:v === 'sharing' ? 'מה אני לוקח מהמפגש?' : 'איך הגעתי היום למפגש?'
         }) }));
       }
       return;
