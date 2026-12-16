@@ -77,7 +77,10 @@ try {
   const [{ page: p, id }, { page: peer }] = clients
   for (const { page } of clients) {
     await click(page, 'הכלים שלי')
-    await click(page.locator('.dt-side'), 'ציור')
+    const menu = page.locator('.dt-side')
+    await menu.getByRole('button', { name: 'ציור על הרקע' }).waitFor()
+    assert.equal(await menu.getByLabel('משטח יצירה').count(), 0)
+    await click(menu, 'אפשרויות ציור נוספות')
   }
   await click(p, 'ירוק יער')
   await trace(

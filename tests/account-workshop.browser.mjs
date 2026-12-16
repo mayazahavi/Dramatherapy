@@ -225,6 +225,9 @@ async function run() {
       const mode = warmup.getByLabel('סדר העברה');
       assert.equal(await mode.inputValue(), 'free');
       const pick = 'בחירה למסירה אל ';
+      await host.locator('.actor.facilitator[data-turn][data-local]').waitFor();
+      await warmup.getByLabel('למי להעביר?', {exact:true}).selectOption({label:'משתתף 1'});
+      await click(warmup, verb);
       const target = button(lead, pick + 'משתתף 2');
       await target.waitFor();
       assert.equal(await helper.locator('.pass-target').count(), 0);

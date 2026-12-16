@@ -158,7 +158,8 @@
   padding: 9px;
   min-width: 0;
 }
-.child-toolgrid button:only-child {
+.child-toolgrid button:only-child,
+.child-toolgrid:is(.child-art, .child-options) button:last-child:nth-child(odd) {
   grid-column: 1/-1;
 }
 .child-colors,

@@ -157,7 +157,9 @@ export async function authenticateFacilitator(
     const row = process.env.DATABASE_URL
       ? (
           await db().query(
-            "SELECT key_hash,password_hash,password_salt FROM stage_facilitators WHERE username=$1 AND enabled",
+            process.env.STAGE_SHARED_DB === "yes"
+            ? "SELECT key_hash,password_hash,password_salt FROM public.stage_facilitators WHERE username=$1 AND enabled"
+            : "SELECT key_hash,password_hash,password_salt FROM stage_facilitators WHERE username=$1 AND enabled",
             [user],
           )
         ).rows[0]

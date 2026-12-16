@@ -99,7 +99,7 @@ try {
   await click(h, 'חזרה למסך הבית');
   await btn(h, 'פתיחת הדגמה').waitFor();
   console.log(
-    'PASS guide, invites, admission cancellation, rejection, in-place role restoration, end to open stage, workshop, close and return home.',
+    'PASS guide, invites, admission cancellation, rejection, role swap and restoration, end to open stage, workshop, close and return home.',
   );
 } finally {
   await browser.close();

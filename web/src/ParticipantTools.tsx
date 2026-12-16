@@ -1,5 +1,5 @@
 import { BodySize } from './BodySize';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { type Snapshot, type useRoom } from './room';
 import { can, direct, faceChoices, type Permission } from './director';
 import { ArtShortcuts, CreativePanel } from './CreativePanel';
@@ -169,6 +169,7 @@ export function RoleTools(props: Props) {
   const name = (who: string) => getName(r, who);
   const act = (action: string, args: Record<string, unknown> = {}) => void send(direct(action, args));
   const prompting = swap && (swap.from === id || swap.to === id);
+  const offeredRole = swap && d.cast.find(a => a.id === (id === swap.from ? swap.to : swap.from))?.role;
   const involved = double && (double.id === id || double.target === id);
   const activeDouble = !!double?.accepted && double.approved;
   const others = d.cast.filter((a) => a.id !== id && r.people.some((p) => p.id === a.id && p.online));
@@ -185,9 +186,7 @@ export function RoleTools(props: Props) {
       {mine && (
         <div className="child-role">
           <small>{lead ? 'הסיפור שלי' : 'בסיפור של ' + name(d.lead)}</small>
-          <strong>
-            <bdi>{mine.role}</bdi>
-          </strong>
+          {mine.role && <strong><bdi>{mine.role}</bdi></strong>}
         </div>
       )}
       {offer?.accepted && <p role="status">הסכמת לתפקיד. עכשיו מחכים לאישור המטפלת.</p>}
@@ -198,7 +197,8 @@ export function RoleTools(props: Props) {
           </strong>
           {swap.pendingIds.includes(id) && !d.activityPaused ? (
             <>
-              <p>רוצה לקבל את התפקיד ״{d.cast.find((a) => a.id === (id === swap.from ? swap.to : swap.from))?.role}״?</p>
+              <p>{offeredRole ? 'רוצה לקבל את התפקיד ״' + offeredRole + '״?' : 'רוצה להחליף תפקידים?'}</p>
+              <p>גם המקום על הבמה, הגוף והאביזרים של התפקיד יתחלפו. השם והמצלמה שלך נשארים איתך.</p>
               <button
                 className="primary"
                 disabled={!swap.ref}
@@ -316,7 +316,7 @@ export function RoleTools(props: Props) {
             <select value={target} onChange={(e) => setPartner(e.target.value)}>
               {others.map((q) => (
                 <option key={q.id} value={q.id}>
-                  {name(q.id)} · {q.role}
+                  {name(q.id)}{q.role && ' · ' + q.role}
                 </option>
               ))}
             </select>
@@ -393,24 +393,33 @@ export function PersonalTools({ r, send }: Pick<Props, 'r' | 'send'>) {
       show: a.pose || a.size,
     },
     { id: 'props', name: 'אביזרים', icon: <Glyph name="crown" />, show: a.props },
-    { id: 'drawing', name: 'ציור', icon: <Icon name="pencil" />, show: a.draw },
     { id: 'background', name: 'רקע', icon: <Icon name="picture" />, show: a.background },
   ] as const;
   const available = tools.filter((t) => t.show);
-  const tool =
-    available.find((t) => t.id === chosen)?.id ?? (available.length === 1 ? available[0].id : undefined);
+  // Even with drawing as the only permission, opening the menu must never
+  // start a private draft. The two primary actions use the same pen as the dock.
+  const single = !a.draw && available.length === 1;
+  const tool = a.draw && chosen === 'drawing'
+    ? 'drawing'
+    : available.find((t) => t.id === chosen)?.id ?? (single ? available[0].id : undefined);
+  useEffect(() => {
+    if (!a.draw && chosen === 'drawing') select('');
+  }, [a.draw, chosen]);
   return (
     <>
       {d.stageOpen && a.props && !a.draw && (!tool || tool === 'props') && (
-        <small>{a.body ? 'כדי לצייר צריך אישור מהמטפלת.' : 'אפשר לצייר כשעולים לבמה ומקבלים אישור מהמטפלת.'}</small>
+        <small>כדי לצייר צריך אישור מהמטפלת.</small>
       )}
-      {a.draw && !tool && (
-        <div className="child-toolgrid child-art">
-          <ArtShortcuts room={r} />
-        </div>
+      {a.draw && tool !== 'drawing' && (
+        <>
+          <div className="child-toolgrid child-art">
+            <ArtShortcuts room={r} includePartners />
+          </div>
+          <small>כל קו מופיע אצל כולם מיד כשמסיימים לצייר אותו.</small>
+        </>
       )}
-      {available.length > 1 && (
-        <div className="child-toolgrid">
+      {available.length > 0 && !single && (
+        <div className="child-toolgrid child-options">
           {available.map((t) => (
             <button
               key={t.id}
@@ -419,10 +428,15 @@ export function PersonalTools({ r, send }: Pick<Props, 'r' | 'send'>) {
               onClick={() => select(tool === t.id ? '' : t.id)}
             >
               {t.icon}
-              {t.id === 'drawing' ? 'ציור בטיוטה' : t.name}
+              {t.name}
             </button>
           ))}
         </div>
+      )}
+      {a.draw && (!tool || tool === 'drawing') && (
+        <button aria-expanded={tool === 'drawing'} onClick={() => select(tool === 'drawing' ? '' : 'drawing')}>
+          {tool === 'drawing' ? 'חזרה לציור ישיר' : 'אפשרויות ציור נוספות'}
+        </button>
       )}
       {tool === 'body' ? (
         <>

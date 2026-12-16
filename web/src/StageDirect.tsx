@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Base } from './RoomKit';
 import { names } from './RoomKit';
-import { useDirectArt } from './CreativePanel';
+import { choices, useDirectArt } from './CreativePanel';
 import { BodySize } from './BodySize';
 import { poses } from './Activities';
 import { can, direct, permissionKeys } from './director';
@@ -225,7 +225,7 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
                 <button onClick={() => act('stageLead',{id})}>בחירה כבעל הסיפור</button>}
             </>
           )}
-          {openArt && stage && (r.isHost || self) && (
+          {openArt && choices(r, 'draw').some(actor => actor.id === id) && (
             <button onClick={() => { close(); openArt({ target: id }); }}>ציור על הדמות</button>
           )}
           {stage && r.exercise && r.isHost && can(d,id,'size') && (

@@ -16,23 +16,13 @@ export const poses: Record<string, string> = {
   bow: 'קידה',
   dance: 'ריקוד',
 };
-const exercises = {
-  theatre: [
-    'פתחת דלת ומצאת משהו מפתיע. מה קרה?',
-    'שחקו דמות שמחכה לאוטובוס בגשם',
-    'הציגו בלי מילים מה מסתתר בקופסה',
-  ],
-  motion: ['נעשה תנועה וכולם יחזרו אחרינו', 'ננוע כמו הרוח ואז נעצור', 'נחקה הבעת פנים יחד'],
-};
 export function WarmupPanel({ r, send }: Base) {
   const d = r.director,
     people = active(r).filter((p) => can(d, p.id, 'warmup')),
     motion = d.warmup === 'motion',
     theatre = d.warmup === 'theatre',
-    moving = motion || theatre,
-    prompts = motion ? exercises.motion : theatre ? exercises.theatre : undefined;
+    moving = motion || theatre;
   const [pick, setPick] = useState(''),
-    [instruction, write] = useState(d.instruction),
     [pose, setPose] = useState('handsUp'),
     [face, setFace] = useState('joy');
   const ball = d.warmup === 'ball';
@@ -53,10 +43,10 @@ export function WarmupPanel({ r, send }: Base) {
   }, [d.turn]);
   return (
     <>
-      {d.phase === 'warmup' && (
+      {d.warmup !== 'choose' && d.warmup !== 'stick' && (
         <>
           {d.skipId && <p role="status">{getName(r,d.skipId)} ביקש לדלג</p>}
-          {!prompts && !people.length && <p>לפעילות נדרש משתתף עם הרשאת חימום.</p>}
+          {!moving && !people.length && <p>לפעילות נדרש משתתף עם הרשאת חימום.</p>}
           {d.warmup === 'object' && (
             <label className="dt-label">
               החפץ שעובר
@@ -70,38 +60,8 @@ export function WarmupPanel({ r, send }: Base) {
               </select>
             </label>
           )}
-          {prompts && (
-            <>
-              <p>{motion ? 'אפשר לפעול יחד או ללחוץ על דמות כדי לבחור מי ידגים.' : 'בוחרים שחקן בלחיצה על דמות במעגל או מהרשימה.'}</p>
-              <label className="dt-label">
-                בחירת תרגיל
-                <select
-                  value={prompts.includes(instruction) ? instruction : ''}
-                  onChange={(e) => write(e.target.value)}
-                >
-                  <option value="">בחרו תרגיל או כתבו הנחיה</option>
-                  {prompts.map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
-              </label>
-              <textarea
-                aria-label="הנחיה לתרגיל"
-                value={instruction}
-                maxLength={240}
-                onChange={(e) => write(e.target.value)}
-              />
-              <button onClick={() => send(direct('instruction', { value: instruction }))}>
-                הצגת הנחיה
-              </button>
-            </>
-          )}
           {theatre && people.length > 0 && (
             <>
-              <Pick title="מי מציג את הסצנה?" people={people} value={id} change={setPick} empty="בחירת שחקן" />
-              <button className="primary" disabled={d.warmupPaused || !id || id === d.turn} onClick={() => send(direct('turn', { id }))}>
-                {d.turn ? 'העברת תור לשחקן' : 'התחלת האלתור'}
-              </button>
               {d.turn && <strong>עכשיו מאלתרים: {getName(r, d.turn)}{d.improvPartner && ' יחד עם ' + getName(r,d.improvPartner)}</strong>}
               {d.improvPartner || d.improvInvite ? (
                 <button onClick={() => send(direct('improvStop'))}>
@@ -196,7 +156,6 @@ export function WarmupPanel({ r, send }: Base) {
           )}
           <div className="dt-row">
             <button onClick={() => send(direct('resetWarmup'))}>איפוס</button>
-
           </div>
         </>
       )}
@@ -245,7 +204,7 @@ function EditRole({ entry, r, send, available }: Base & { entry: Role; available
         </span>
         <span>
           <strong>
-            <bdi>{getName(r, entry.id)}</bdi> · {entry.id === d.lead ? 'בעל הסיפור' : 'אגו מסייע'}
+            <bdi>{getName(r, entry.id)}</bdi>{entry.id === d.lead && ' · בעל הסיפור'}
             {entry.id === d.lead && <Glyph name="crown" />}
           </strong>
           <small>
@@ -379,7 +338,7 @@ export function Roles({ r, send, go, chosen }: Panels) {
                     toggleEdit(false);
                   }}
                 >
-                  <bdi>{getName(r, a.id)}</bdi> · <bdi>{a.role}</bdi>
+                  <bdi>{getName(r, a.id)}</bdi>{a.role && <> · <bdi>{a.role}</bdi></>}
                 </button>
               ))}
             </div>
@@ -619,7 +578,7 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'doubl
       </label>
       {actors.map((p) => (
         <p key={p.id}>
-          <b>{p.name}</b> · {p.role}
+          <b>{p.name}</b>{p.role && ' · ' + p.role}
         </p>
       ))}
       <Requests r={r} send={send} />

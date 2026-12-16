@@ -86,9 +86,34 @@
   top: calc(100% + 6px);
   left: 0;
   width: min(310px, 85vw);
-  max-height: min(58dvh, 490px);
+  max-height: clamp(110px, 100dvh - 280px, 490px);
   overflow: auto;
   padding: 12px;
+}
+.chest-settings .dt-label {
+  text-align: start;
+  font-size: 14px;
+}
+.chest-settings select {
+  width: 100%;
+  min-width: 0;
+  background: white;
+  color: #34243f;
+  border: 1px solid #8e77a3;
+  border-radius: 9px;
+  padding: 8px;
+  font: inherit;
+}
+@media (max-height: 620px) {
+  .chest-settings.dt-stack {padding:8px;gap:6px}
+  .chest-settings .dt-label {gap:3px}
+  .chest-settings p {margin:0;font-size:14px}
+  .chest-settings button {min-height:35px}
+}
+@media (min-width: 640px) and (max-height: 500px) {
+  .chest-settings {
+    max-height: max(95px, 100dvh - 212px);
+  }
 }
 @media (min-width: 820px) {
   .dt-body .dt-menu.room-ribbon button {

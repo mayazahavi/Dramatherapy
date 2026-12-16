@@ -134,7 +134,7 @@ try {
   }
   await startGame('משחק כדור')
   const turn = (name) => page.locator('.actor[data-turn]').getByText(name, { exact: true }).waitFor()
-  await turn('אור')
+  await turn('מנחה')
   // The quiet demo may show the only local video on a simulated participant.
   await page.getByLabel('הצגת הווידאו על').selectOption({ label: 'אור' })
   await page.waitForFunction(
@@ -148,7 +148,8 @@ try {
   assert.ok(requests.some(u => u.pathname.endsWith('hand_landmarker.task')))
   await click('ביטול הניסוי')
   if (await button('חזרה ללחיצה').isVisible()) await click('חזרה ללחיצה')
-  await turn('אור')
+  await turn('מנחה')
+  assert.equal(await trial.locator('video').count(), 0)
   console.log('PASS hand model loaded on device, no hand or cancellation cannot pass')
   if (!combined) {
     // The real model was loaded above. Feed known landmark positions separately
@@ -156,8 +157,8 @@ try {
     await page.evaluate(async () => {
       const { HandLandmarker } = await import('/gesture-trial/vision_bundle.mjs')
       const original = HandLandmarker.createFromOptions
+      window.restoreHand = () => { HandLandmarker.createFromOptions = original }
       HandLandmarker.createFromOptions = async () => {
-        HandLandmarker.createFromOptions = original
         return {
           close() {},
           detectForVideo() {
@@ -184,12 +185,25 @@ try {
     await move(center, 0.02)
     await trial.getByText(/למסירה אל טל/).waitFor()
     await page.waitForTimeout(260)
-    await turn('אור')
+    await turn('מנחה')
+    assert.ok(await trial.locator('video').evaluate(v => v.videoWidth > 0 &&
+      v.srcObject === document.querySelector('.demo-camera').srcObject))
     await move(center, 0.1)
     await turn('טל')
-    console.log('PASS synthetic hand landmarks, release toward Tal changes the turn')
-    await startGame('משחק כדור')
+    await trial.getByText(/כף יד פתוחה/).waitFor()
+    await move(0.5, 0.02)
+    await trial.getByText(/מזיזים את היד/).waitFor()
+    await move(1 - center, 0.02)
+    await trial.getByText(/למסירה אל אור/).waitFor()
+    await page.waitForTimeout(260)
+    await move(1 - center, 0.1)
     await turn('אור')
+    await trial.getByText(/כף יד פתוחה/).waitFor()
+    await page.evaluate(() => window.restoreHand())
+    await click('ביטול הניסוי')
+    if (await button('חזרה ללחיצה').isVisible()) await click('חזרה ללחיצה')
+    await trial.locator('video').waitFor({ state: 'detached' })
+    console.log('PASS two consecutive releases with one consent and one local camera, then cancel')
   }
   await start()
   try {
@@ -217,7 +231,7 @@ try {
   console.log('PASS face loss blocked pass')
   await pose(0)
   await startGame('העברת חפץ דמיוני')
-  await turn('אור')
+  await turn('מנחה')
   await start()
   await trial.getByText(/זזים מעט/).waitFor()
   const target = await towardTal()
@@ -227,8 +241,10 @@ try {
   console.log('PASS object transfer using head motion')
   await pose(0)
   await startGame('משחק כדור')
-  await turn('אור')
+  await turn('מנחה')
   await click('אפשרויות מסירה')
+  await click('מסירת הכדור')
+  await turn('אור')
   for (const label of ['לכלול מנחים בסבב', /תפיסה בלחיצה/]) {
     const toggle = page.getByLabel(label)
     if (!(await toggle.isChecked())) await toggle.click()
@@ -254,9 +270,9 @@ try {
       1,
       'Model fell back to template',
     )
-    // Ball + object + return to host. Lost face and catch must add no passes.
-    await side.getByText(/מספר המסירות היה 3|נרשמו 3 מסירות/).waitFor()
-    console.log('PASS local model reported exactly three accepted transfers')
+    // Ball + object + first manual pass + return to host. No extra passes.
+    await side.getByText(/מספר המסירות היה 4|נרשמו 4 מסירות/).waitFor()
+    console.log('PASS local model reported exactly four accepted transfers')
   }
   if (!combined) {
     const catchControl = page.getByLabel(/תפיסה בלחיצה/)
@@ -304,13 +320,16 @@ try {
     await guest.locator('.shared-studio').waitFor()
     assert.equal(await guest.locator('.actor video').count(), 0)
     await startGame('העברת חפץ דמיוני')
-    await turn('דנה')
+    await turn('מנחה')
     await click('אפשרויות מסירה')
     const catchToggle = page.getByLabel(/תפיסה בלחיצה/)
     if (await catchToggle.isChecked()) {
       await catchToggle.click()
       await catchToggle.and(page.locator(':not(:checked)')).waitFor()
     }
+    await page.getByLabel('למי להעביר?').selectOption({ label: 'דנה' })
+    await click('העברת החפץ')
+    await turn('דנה')
     const guestClick = (name) => guest.getByRole('button', { name, exact: true }).click()
     const guestTrial = guest.locator('.head-trial')
     await guestClick('ניסוי תנועת ראש')

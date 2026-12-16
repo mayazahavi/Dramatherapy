@@ -5,6 +5,23 @@ const [host, lead, cast, observer] = ["staff", "lead", "cast", "observer"].map(
   (id, i) => ({ id, isHost: i === 0, online: true, simulated: false }),
 );
 const members = [host, lead, cast, observer];
+test("the shared pencil only accepts eraser marks from an active author with ink", () => {
+  const w = new Workshops();
+  const roster = members.map(p => ({...p, stage: p === lead || p === cast}));
+  const stroke = (actor: typeof lead, extra = {}) =>
+    w.act("paint", actor, roster, {action:"stroke", points:[[10,20],[10,80]], color:"#365e66", ...extra});
+  stroke(lead);
+  assert.throws(() => stroke(cast, {tool:'eraser', author:lead.id}));
+  assert.throws(() => stroke(lead, {tool:'clear'}));
+  stroke(cast);
+  stroke(cast, {tool:'eraser', author:lead.id});
+  const lines = () => w.view("paint").strokes;
+  assert.equal(lines()[2].author, cast.id);
+  assert.equal(lines()[2].tool, 'eraser');
+  assert.throws(() => stroke(observer, {tool:'eraser'}));
+  w.act("paint", cast, roster, {action:"undoStroke"});
+  assert.deepEqual(lines().map(s => s.author), [lead.id, cast.id]);
+});
 test("guided check-in and scene: facilitator, child and observer make their own decisions", () => {
   const w = new Workshops(),
     doIt = (p: typeof host, action: string, extra = {}) =>

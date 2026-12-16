@@ -48,6 +48,16 @@
     font-size: 13px;
   }
 }
+.shared-studio .hand-preview {
+  display: block;
+  width: 100%;
+  max-height: min(23vh, 155px);
+  object-fit: contain;
+  transform: scaleX(-1);
+  border-radius: 10px;
+  background: #201629;
+  grid-column: 1 / -1;
+}
 .shared-studio .head-trial code {
   display: block;
   font-size: 0.85em;

@@ -131,6 +131,7 @@ function Movement({
 }
 const warmupNames = {
   choose: 'חימום',
+  stick: 'מקל דיבור',
   ball: 'משחק כדור',
   object: 'חפץ דמיוני',
   theatre: 'תרגיל תיאטרון',
@@ -145,7 +146,8 @@ function cue(r: Snapshot) {
       ? d.turn === id
         ? 'עכשיו תורך לשתף'
         : 'עכשיו התור של ' + getName(r, d.turn)
-      : 'אפשר לשתף כשרוצים';
+      : r.tools?.talkingStick ? 'מחכים לבחירת מי שיקבל את המקל'
+      : r.tools?.speech === 'free' ? 'אפשר לשתף כשרוצים' : 'מקשיבים יחד';
   if (a.passing) {
     const what = d.warmup === 'ball' ? 'הכדור' : 'החפץ';
     if (!d.turn) return 'עוד רגע מתחילים';
@@ -166,7 +168,7 @@ function cue(r: Snapshot) {
     return a.motion ? 'אפשר לבחור תנועה או הבעה דרך ״הכלים שלי״' : 'אפשר לצפות ולחקות יחד';
   if (d.chair.visible && d.chair.actor === id) return 'אפשר לדבר אל מי שיושב בכיסא בדמיון';
   if (a.shadow) return 'בתפקיד הכפיל לצד ' + getName(r, d.double!.target);
-  if (a.actor) return 'בתפקיד ' + a.actor.role;
+  if (a.actor) return a.actor.role ? 'בתפקיד ' + a.actor.role : 'בלי תפקיד קבוע';
   if (d.stageOpen) return 'צופים יחד בסצנה';
   return d.centerId === id ? 'עכשיו במרכז המעגל' : 'כולנו במעגל';
 }
@@ -205,7 +207,7 @@ function useNotice(r: Snapshot) {
       const newSlot = a.actor.slot ?? d.cast.indexOf(a.actor);
       set(oldSlot === newSlot ? 'הבקשה נסגרה. התפקיד נשאר כמו שהיה' : 'התפקידים התחלפו');
     } else if (a.actor?.role !== b.actor?.role) {
-      set(a.actor ? 'התפקיד שלך הוא ' + a.actor.role : '');
+      set(a.actor?.role ? 'התפקיד שלך הוא ' + a.actor.role : '');
     } else if (a.draw !== b.draw) {
       set(a.draw ? 'אפשר להתחיל לצייר' : '');
     } else if (b.play && a.move !== b.move) {

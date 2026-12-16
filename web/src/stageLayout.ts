@@ -72,19 +72,15 @@ export function arrange(
 ): Slot[] {
   const cast = roster.filter((p) => p.stage),
     seats = roster.filter((p) => !p.stage && p.id !== center)
-  // A role exchange changes labels and role artwork, never stage positions.
-  const rank = new Map(roles.map((q, i) => [q.id, i]))
+  // The actor takes the character's place. The audience stays in roster order.
+  const rank = new Map(roles.map((q, i) => [q.id, q.slot ?? i]))
   cast.sort((a, b) => (rank.get(a.id) ?? roles.length) - (rank.get(b.id) ?? roles.length))
   const portrait = (open || W < 620) && H > W * 1.12
   const n = seats.length,
     m = cast.length,
     narrow = W < 570,
-    cols = Math.max(
-      1,
-      portrait ? (m <= 3 ? m : m === 4 ? 2 : m <= 9 ? 3 : 4) : m <= 4 ? m : Math.ceil(m / 2),
-    ),
-    rows = Math.ceil(m / cols) || 1
-  // Keep each pair next to one another, even if the actor was the last in a row.
+    cols = Math.max(1, m)
+  // Keep the double beside its partner without reordering other actors.
   for (const twin of cast.filter((q) => q.pairedWith)) {
     const target = cast.find((q) => q.id === twin.pairedWith)
     if (!target) continue
@@ -93,22 +89,18 @@ export function arrange(
     if (cast.length === 2) {
       // Reserve the centre gap for the double on either side of a role exchange.
       cast.splice(1, 0, twin)
-    } else if (index % cols === cols - 1) {
-      const [previous] = cast.splice(index - 1, 1)
-      cast.splice(index, 0, twin, previous)
     } else cast.splice(index + 1, 0, twin)
   }
   const label = clamp(Math.round(W * 0.036), 18, 26)
   const seatRows = portrait && n > 5 ? 2 : 1,
     seatCols = Math.max(1, Math.ceil(n / seatRows))
   const seating = portrait ? H * (seatRows === 2 ? 0.38 : 0.265) : 0
-  const zone = portrait ? H - (n ? seating : H * 0.13) : H * (n ? 0.695 : 0.88),
-    slotHeight = zone / rows
+  const slotHeight = portrait ? H - (n ? seating : H * 0.13) : H * (n ? 0.695 : 0.88)
   const slotWidth = portrait
     ? Math.min((W * 0.94) / cols, W * 0.435)
-    : Math.min((W * 0.81) / cols, W * 0.267)
+    : Math.min((W * (m > 4 ? 0.68 : 0.81)) / cols, W * 0.267)
   const castFace = Math.max(
-    16,
+    Math.min(16, slotWidth * 0.55),
     Math.min(
       130,
       slotWidth * (portrait ? 0.555 : 0.52),
@@ -149,12 +141,12 @@ export function arrange(
       let x = W * 0.5,
         y = H * 0.5
       if (p.stage) {
-        const row = Math.floor(i / cols),
-          rowCount = Math.min(cols, m - row * cols)
-        x += ((i % cols) - (rowCount - 1) / 2) * slotWidth
-        y = portrait
-          ? (row + 1) * slotHeight - (castFace * castScale * scale * 2.695 + text + 3) / 2 - 4
-          : H * (rows === 1 ? 0.047 : 0.018) + (row + 0.5) * slotHeight
+        x += (i - (m - 1) / 2) * slotWidth
+        // Use one floor line. Smaller ensembles can keep the existing framing,
+        // but a large group should stand on the floor as the faces get smaller.
+        const halfHeight = (castFace * castScale * scale * 2.695 + text + 3) / 2
+        y = portrait ? Math.min(slotHeight - 4, H * 0.638) - halfHeight
+          : m > 4 ? H * (n ? 0.64 : 0.69) - halfHeight : H * 0.047 + slotHeight / 2
       } else if (cushionWidth) {
         // Symmetric arc in the usable field. The last row is centered independently.
         const row = Math.floor(i / seatCols)
@@ -250,8 +242,8 @@ export function arrange(
   }
 }
 
-// The two side targets leave the centre of the stage free for ordinary entry.
-// Use exactly these rectangles for both rendering and pointer hit testing.
+// Participants drag onto a marked spot. Facilitators can also drop a double
+// anywhere on the stage while the dedicated tool is active.
 export function doubleTargets(lead: Slot, cast: Slot[], width: number, audienceTop: number, chair?: Region) {
   const h = Math.min(lead.h * 0.62, audienceTop - 8)
   const w = clamp(lead.face * 0.95, 54, 114)

@@ -119,7 +119,12 @@ try {
   assert.deepEqual(await speakers(pair), [0, 0], 'Local copies must not play the mic back into the same browser');
   await click(host, 'הגדרות שיחה');
   const monitor = host.getByRole('checkbox', { name: 'השמעת חלונות אחרים בדפדפן הזה' });
+  await host.getByText(/השמע בין החלונות בדפדפן הזה מושתק/).waitFor();
+  await click(host, 'בדיקת רמקולים');
+  await host.getByText(/אם לא שמעתם צליל/).waitFor();
+  assert.deepEqual(await speakers(pair), [0, 0], 'Local speaker check must not enable monitoring');
   await monitor.check();
+  await host.getByText(/השמע בין החלונות פועל/).waitFor();
   await host.waitForFunction(() => window.speakers() === 1);
   await monitor.uncheck();
   await host.waitForFunction(() => window.speakers() === 0);

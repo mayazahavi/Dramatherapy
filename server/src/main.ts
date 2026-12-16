@@ -22,6 +22,7 @@ import { StageMedia } from '@stage/media/server'
 import { Rooms } from './rooms.js'
 import {
   authenticateFacilitator,
+  db,
   prepareLocalTestAccount,
   registerFacilitator,
   resetFacilitatorPassword,
@@ -34,8 +35,16 @@ class StageModule {}
 const preview = previewSettings(process.env)
 if (managed && !process.env.DATABASE_URL) throw Error('Managed access requires PostgreSQL')
 if (managed) await startRegistry()
+if (preview?.render) {
+  // This deployment accepts only pre-activated test accounts. No migration,
+  // sign-up, invitation key or database owner privileges on this path.
+  const ready = await db().query(
+    'SELECT 1 FROM public.stage_facilitators WHERE enabled AND username IS NOT NULL AND password_hash IS NOT NULL AND password_salt IS NOT NULL AND key_hash IS NOT NULL LIMIT 1',
+  ).catch(() => null)
+  if (!ready?.rowCount) throw Error('Check TLS, registry access and activated test accounts')
+}
 const localTestEmail = preview || managed ? undefined : await prepareLocalTestAccount()
-const httpsOptions = preview
+const httpsOptions = preview && !preview.render
   ? {
       key: readFileSync(preview.keyPath),
       cert: readFileSync(preview.certPath),
@@ -51,7 +60,8 @@ if (preview) {
     draining = true
   })
 }
-const port = Number(process.env.STAGE_PORT ?? 4311)
+const port = preview?.render ? preview.port : Number(process.env.STAGE_PORT ?? 4311)
+const bindHost = preview?.render ? '0.0.0.0' : '127.0.0.1'
 const devWebPort = Number(process.env.STAGE_DEV_WEB_PORT)
 const io = new Server(app.getHttpServer(), {
   serveClient: false,
@@ -275,6 +285,8 @@ function requireBudget(times: number[], limit: number, windowMs: number) {
 async function processCommand(socket: Socket, c: Record<string, unknown>) {
   const s = socket.id,
     previous = rooms.roomOf(s)
+  if (preview && (c.op === 'registerStaff' || c.op === 'resetPassword' ||
+      typeof c.credential === 'string')) throw Error('נדרש חשבון פעיל עם שם משתמש וסיסמה')
   const prevPerson = rooms.identity(s)
   if (
     previous &&
@@ -604,5 +616,5 @@ setInterval(() => {
     if (rooms.roomStatus(id) === 'ended' && !rooms.roomSockets(id).length) current.delete(id)
   }
 }, 1000).unref()
-await app.listen(port, '127.0.0.1')
-console.log('Stage server ready on ' + (preview ? 'https' : 'http') + '://127.0.0.1:' + port)
+await app.listen(port, bindHost)
+console.log('Stage server ready on ' + (preview?.origin ?? 'http://' + bindHost + ':' + port))

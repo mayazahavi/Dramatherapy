@@ -123,6 +123,7 @@ const events: Record<string, string> = {
   open: 'מעגל פתיחה',
   checkin: 'סבב דופק',
   choose: 'בחירת פעילות חימום',
+  stick: 'מקל דיבור בחימום',
   ball: 'משחק כדור',
   object: 'חפץ דמיוני',
   motion: 'תנועה והבעות',

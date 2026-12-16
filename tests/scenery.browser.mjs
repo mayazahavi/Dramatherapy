@@ -12,6 +12,29 @@ const origin = 'http://127.0.0.1:' + (Number(process.env.STAGE_TEST_WEB) || 4310
 const errors = []
 const sceneCanvas = '.scene-inset > canvas'
 const onScene = async (page) => page.locator(sceneCanvas).evaluate((c) => c.toDataURL())
+async function drawTool(page, pad, name, x, y, endX, endY) {
+  await click(page.locator('.pencil-shapes'), name)
+  const box = await pad.boundingBox()
+  await page.mouse.move(box.x + box.width * x, box.y + box.height * y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * endX, box.y + box.height * endY, {steps:8})
+  await page.mouse.up()
+}
+// Rasterize the actual receiving client's SVG so a broken mask cannot pass.
+const sampleInk = page => page.locator('.workshop-scenery > svg').evaluate(async svg => {
+  const copy = svg.cloneNode(true)
+  copy.setAttribute('width','600')
+  copy.setAttribute('height','300')
+  const img = new Image()
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy))
+  await img.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = 600
+  canvas.height = 300
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(img,0,0)
+  return [180,270,300,330,420].map(x => ctx.getImageData(x,150,1,1).data[3] > 0)
+})
 try {
   const host = await browser.newPage({
     viewport: { width: 1440, height: 900 },
@@ -61,6 +84,8 @@ try {
   assert.equal(await guest.locator('.audience-cushion').count(), 4)
   await castAction('ציור על הדמות')
   const hostBrush = host.locator('.actor-body .live-pad')
+  for (const name of ['טוש','מחק','קו','מלבן','אליפסה'])
+    await host.locator('.direct-art').getByRole('button',{ name, exact:true }).waitFor()
   await hostBrush.click()
   const guestBody = guest.locator('.actor[data-self] .actor-body > .applied-drawing')
   await guestBody.waitFor()
@@ -112,6 +137,33 @@ try {
   await click(guest, 'עיפרון משותף')
   const pencil = guest.getByLabel('ציור ישירות על הבמה')
   const shared = host.locator('.workshop-scenery polyline')
+  assert.ok(await guest.locator('.child-cue').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  for (const [name, count] of [['מלבן',5], ['אליפסה',49]]) {
+    await drawTool(guest,pencil,name,.2,.25,.8,.75)
+    await shared.waitFor()
+    assert.equal(await shared.evaluate(node => node.points.numberOfItems), count)
+    await click(guest,'ביטול הקו שלי')
+    await shared.waitFor({state:'detached'})
+  }
+  await drawTool(guest,pencil,'קו',.2,.5,.8,.5)
+  await shared.waitFor({state:'attached'})
+  await click(host,'ציור על הבמה')
+  await drawTool(host,hostPaper,'קו',.5,.2,.5,.8)
+  await shared.nth(1).waitFor({state:'attached'})
+  assert.deepEqual(await sampleInk(host), [true,true,true,true,true])
+  await drawTool(guest,pencil,'מחק',.4,.5,.6,.5)
+  const mask = host.locator('.workshop-scenery mask')
+  await mask.waitFor({state:'attached'})
+  assert.deepEqual(await sampleInk(host), [true,false,true,false,true], 'Erase a segment without touching the host line')
+  await click(guest,'ביטול הקו שלי')
+  await mask.waitFor({state:'detached'})
+  assert.deepEqual(await sampleInk(host), [true,true,true,true,true])
+  await click(host,'ביטול קו')
+  await shared.nth(1).waitFor({state:'detached'})
+  await click(host,'סיימתי')
+  await click(guest,'ביטול הקו שלי')
+  await shared.waitFor({state:'detached'})
+  await click(guest,'טוש')
   await guest.getByLabel('עובי העיפרון').press('Home')
   const area = await pencil.boundingBox()
   for (const n of [0, 1]) {
@@ -167,16 +219,16 @@ try {
   await shared.waitFor({state:'detached'})
   await click(guest, 'הכלים שלי')
   const guestPanel = guest.locator('.dt-side')
-  await click(guestPanel, 'ציור')
-  await click(guestPanel, 'סגול כהה')
-  const childPage = guestPanel.getByLabel('משטח יצירה')
+  await click(guestPanel, 'ציור על הגוף')
+  await click(guest, 'סגול כהה')
+  const childPage = guest.getByLabel('ציור ישיר על הגוף')
   await childPage.waitFor()
+  assert.equal(await guestPanel.count(), 0)
+  assert.equal(await guest.getByRole('button', {name:'החלה על הדמות'}).count(), 0)
+  await guest.getByRole('button', {name:'מחק', exact:true}).waitFor()
+  await guest.getByRole('button', {name:'טוש', exact:true}).waitFor()
   await childPage.tap()
   const dot = host.locator('.onstage .actor-body .applied-drawing')
-  assert.equal(await dot.count(), 0)
-  await click(guestPanel, 'ביטול פעולה')
-  await click(guestPanel, 'ביצוע מחדש')
-  await click(guestPanel, 'החלה על הדמות')
   await dot.waitFor()
   assert.equal(
     await dot.evaluate((c) =>
@@ -187,10 +239,9 @@ try {
     ),
     '116,62,178,255',
   )
-  await click(guestPanel, 'ניקוי')
-  await click(guestPanel, 'החלה על הדמות')
+  await click(guest, 'החזרת הקו האחרון שלי')
   await dot.waitFor({ state: 'detached' })
-  await click(guest, 'סגירת החלונית')
+  await click(guest, 'סיימתי')
   await openStageTool(host, 'עריכת אביזרים ותחפושות')
   await click(side, 'כתר')
   await side.getByLabel('יעד האביזר').selectOption({ index: 1 })

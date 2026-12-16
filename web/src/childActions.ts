@@ -16,8 +16,8 @@ export function childActions(r: Snapshot) {
   const shadow = d.double?.id === id && d.double.accepted && d.double.approved;
   const body = !!me?.stage || !!(shadow && d.double?.body);
   const audience = d.stageOpen && !!d.cast.length && !body;
-  const round = d.phase === 'sharing' || d.phase === 'checkin';
-  const passing = d.phase === 'warmup' && ['ball', 'object'].includes(d.warmup);
+  const passing = d.phase !== 'stage' && ['ball', 'object'].includes(d.warmup);
+  const round = !passing && (d.phase === 'sharing' || d.phase === 'checkin' || d.warmup === 'stick');
   const directing = play && d.lead === id && d.leadDirecting && allowed('role');
   const props = play && d.stageOpen && allowed('props');
   const draw = play && d.stageOpen && allowed('draw');

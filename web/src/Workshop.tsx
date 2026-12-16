@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import type { PenTool } from './InkTools';
 import { nextBallRecipient } from "./ballPass";
 import "./workshop.css";
 import { can } from "./director";
@@ -50,25 +51,45 @@ type Actions = { op: string; [key: string]: unknown };
 type Send = (action: Actions) => Promise<boolean>;
 const line = (points: [number, number][]) =>
   points.map((p) => p.join(",")).join(" ");
-function StrokeArt({ s }: { s: WorkshopState }) {
-  const transforms = inkMatrices(s.strokes, 900, 490, true)
+function StrokeArt({ strokes }: { strokes: WorkshopState['strokes'] }) {
+  const prefix = useId()
+  const transforms = inkMatrices(strokes, 900, 490, true)
+  const transform = (stroke: Mark) => {
+    const matrix = transforms.get(drawingKey(stroke))
+    return matrix ? 'matrix(' + matrix.join(' ') + ')' : undefined
+  }
+  // Each line sees only subsequent eraser gestures by the same author.
+  // Applying the mask around the transformed line keeps it in stage coordinates.
+  const erasers = strokes.flatMap((mark, i) => mark.tool === 'eraser' ? [{ mark, i }] : [])
   return (
     <>
-      {s.strokes.map((stroke, i) => {
-        const matrix = transforms.get(drawingKey(stroke))
-        return (
-        <polyline
-          key={i}
-          transform={matrix ? 'matrix(' + matrix.join(' ') + ')' : undefined}
-          points={line(stroke.points)}
-          stroke={stroke.color}
-          fill="none"
-          vectorEffect="non-scaling-stroke"
-          strokeWidth={stroke.width ?? 3}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        )
+      {erasers.length > 0 && <defs>
+        {erasers.map(({mark, i}) => (
+          <mask key={mark.id} id={prefix + i} maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+            <rect width="100" height="100" fill="white" />
+            {erasers.filter(e => e.i >= i && e.mark.author === mark.author).map(({mark: cut}) => (
+              <path key={cut.id} transform={transform(cut)} d={'M' + cut.points.join(' L') + ' l0.001,0.001'}
+                fill="none" stroke="black" strokeLinecap="round" strokeLinejoin="round"
+                strokeWidth={cut.width} vectorEffect="non-scaling-stroke" />
+            ))}
+          </mask>
+        ))}
+      </defs>}
+      {strokes.map((stroke, i) => {
+        if (stroke.tool === 'eraser') return null
+        const cut = erasers.find(e => e.i > i && e.mark.author === stroke.author)
+        return <g key={stroke.id} mask={cut ? 'url(#' + prefix + cut.i + ')' : undefined}>
+          <polyline
+            transform={transform(stroke)}
+            points={line(stroke.points)}
+            stroke={stroke.color}
+            fill="none"
+            vectorEffect="non-scaling-stroke"
+            strokeWidth={stroke.width ?? 3}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
       })}
     </>
   );
@@ -82,7 +103,7 @@ export function WorkshopScene({
   return (
     <div className="workshop-scenery" aria-label={names[s.mode]}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <StrokeArt s={s} />
+        <StrokeArt strokes={s.strokes} />
       </svg>
       {s.enabled && s.mode === "chair" && (
         <div className="empty-chair">
@@ -104,13 +125,29 @@ export function WorkshopScene({
     </div>
   );
 }
+type XY = [number, number];
 export type Drawing = {
   color: string;
   width: number;
-  commit: (points: [number, number][]) => void;
+  tool: PenTool;
+  artist: string;
+  strokes: WorkshopState['strokes'];
+  commit: (points: XY[]) => void;
 };
+function outline(tool: PenTool, points: XY[]): XY[] {
+  const a = points[0], b = points[points.length - 1];
+  if (tool === 'line') return [a, b];
+  if (tool === 'rect') return [a, [a[0], b[1]], b, [b[0], a[1]], a];
+  if (tool === 'oval') {
+    const rx = (b[0] - a[0]) / 2, ry = (b[1] - a[1]) / 2;
+    return Array.from({ length: 49 }, (_, i) => {
+      const angle = i * Math.PI / 24;
+      return [a[0] + rx * (1 + Math.cos(angle)), a[1] + ry * (1 + Math.sin(angle))];
+    });
+  }
+  return points;
+}
 export function Paper({ drawing }: { drawing: Drawing }) {
-  type XY = [number, number];
   const pen = useRef<{ id: number; points: XY[] } | null>(null);
   const [draft, setDraft] = useState<XY[]>([]);
   const xy = (e: PointerEvent<SVGSVGElement>): XY => {
@@ -119,7 +156,8 @@ export function Paper({ drawing }: { drawing: Drawing }) {
     return [n((e.clientX-rect.left)/rect.width), n((e.clientY-rect.top)/rect.height)];
   };
   function cancel() { pen.current = null; setDraft([]); }
-  return <svg className="draw-paper" aria-label="ציור ישירות על הבמה"
+  const erasing = drawing.tool === 'eraser' && draft.length > 0;
+  return <svg className="draw-paper" aria-label="ציור ישירות על הבמה" data-erasing={erasing || undefined}
     viewBox="0 0 100 100" preserveAspectRatio="none"
     onPointerDown={e => {
       if (!e.isPrimary || e.button !== 0 || pen.current) return;
@@ -135,18 +173,20 @@ export function Paper({ drawing }: { drawing: Drawing }) {
       if (prev[0] === point[0] && prev[1] === point[1]) return;
       if (path.points.length >= 512) path.points = path.points.filter((_,i)=>i%2===0);
       path.points.push(point);
-      setDraft([...path.points]);
+      setDraft(outline(drawing.tool, [...path.points]));
     }}
     onPointerUp={e => {
       const path = pen.current;
       if (!path || path.id !== e.pointerId) return;
-      const pts = [...path.points, xy(e)];
+      const pts = outline(drawing.tool, [...path.points, xy(e)]);
       const sampled = pts.length <= 64 ? pts : Array.from({length:64},(_,i)=>pts[Math.round(i*(pts.length-1)/63)]);
       drawing.commit(sampled);
       cancel();
     }}
     onPointerCancel={cancel} onLostPointerCapture={cancel}>
-    {draft.length > 0 && <polyline points={line(draft)} stroke={drawing.color} vectorEffect="non-scaling-stroke" strokeWidth={drawing.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />}
+    {erasing ? <StrokeArt strokes={[...drawing.strokes, {
+      id:'preview', author:drawing.artist, tool:'eraser', points:draft, width:drawing.width, color:drawing.color,
+    }]} /> : draft.length > 0 && <polyline points={line(draft)} stroke={drawing.color} vectorEffect="non-scaling-stroke" strokeWidth={drawing.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />}
   </svg>;
 }
 export function WorkshopPanel({ room: r, send }: { room: R; send: Send }) {

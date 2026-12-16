@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { active, type Panels } from './RoomKit';
 import { can, direct } from './director';
 import { WarmupPanel } from './Activities';
+import { roundQuestions } from './roundQuestions';
 import { catalog, PropArt, type Kind } from './CreativeArt';
 import { usePropDrop } from './CreativeProps';
 import './roomChest.css';
@@ -11,9 +12,8 @@ type Item = keyof typeof objects;
 export function RoomChest({ r, send, go }: Panels) {
   const d = r.director;
   const stage = d.phase === 'stage',
-    warm = d.phase === 'warmup',
-    sharing = d.phase === 'sharing';
-  const stick = sharing && r.tools?.talkingStick;
+    warm = d.phase === 'warmup';
+  const stick = d.warmup === 'stick';
   const [open, show] = useState(warm);
   const [options, configure] = useState(false);
   useEffect(() => {
@@ -32,26 +32,19 @@ export function RoomChest({ r, send, go }: Panels) {
       show(false);
     },
   );
-  if ((!warm && !stage && !sharing) || r.workshop?.enabled) return null;
-  const eligible = (kind: Item) => active(r).filter((p) => kind === 'stick' || can(d, p.id, 'warmup'));
+  if (r.workshop?.enabled) return null;
+  const eligible = active(r).filter((p) => can(d, p.id, 'warmup'));
   const start = (kind: Item, id?: string) => {
-    const people = eligible(kind);
-    const first = id ?? (people.find((p) => !p.simulated) ?? people[0])?.id;
-    if (!first) return;
     configure(false);
-    if (kind === 'stick') {
-      void send(
-        direct('phase', {
-          value: 'sharing',
-          first,
-          stick: true,
-          question: sharing ? d.question : 'מה אני לוקח מהמפגש?',
-        }),
-      );
-    } else void send(direct('warmup', { value: kind, first, object: 'כוכב' }));
+    void send(direct('circleItem', {
+      value: kind,
+      first: id ?? (kind === 'stick' ? undefined : r.selfId),
+      question: kind === 'stick' && warm ? roundQuestions.stick[0] : undefined,
+      object: kind === 'object' ? 'כוכב' : undefined,
+    }));
     show(false);
   };
-  const playing = warm && d.warmup !== 'choose';
+  const playing = !stage && !stick && d.warmup !== 'choose';
   return (
     <div
       className="room-chest"
@@ -112,11 +105,9 @@ export function RoomChest({ r, send, go }: Panels) {
             </>
           ) : (
             (Object.keys(objects) as Item[])
-              .filter((k) => warm || k === 'stick')
               .map((k) => (
                 <button
                   key={k}
-                  disabled={!eligible(k).length}
                   aria-label={objects[k]}
                   title={objects[k]}
                   onPointerDown={(e) => {
@@ -154,7 +145,7 @@ export function RoomChest({ r, send, go }: Panels) {
                     const id = under
                       .find((node) => node.matches('.studio-person[data-id]'))
                       ?.getAttribute('data-id');
-                    if (id && !eligible(k).some((p) => p.id === id)) return;
+                    if (id && id !== r.selfId && !eligible.some((p) => p.id === id)) return;
                     start(k, id || undefined);
                   }}
                   onClick={(e) => {
@@ -177,7 +168,7 @@ export function RoomChest({ r, send, go }: Panels) {
                   className="warm-exercise"
                   onClick={() => {
                     void send(direct('warmup', { value }));
-                    configure(true);
+                    configure(false);
                     show(false);
                   }}
                 >
@@ -188,7 +179,7 @@ export function RoomChest({ r, send, go }: Panels) {
           )}
         </div>
       )}
-      {stick && <button onClick={() => send({ op: 'session', action: 'releaseStick' })}>החזרת המקל</button>}
+      {stick && <button onClick={() => send(direct('putAway'))}>החזרת המקל</button>}
       {playing && open && <button onClick={() => send(direct('putAway'))}>החזרה לארגז</button>}
       {playing && !open && (
         <button
@@ -198,7 +189,7 @@ export function RoomChest({ r, send, go }: Panels) {
             show(false);
           }}
         >
-          {['ball', 'object'].includes(d.warmup) ? 'אפשרויות מסירה' : 'הנחיית התרגיל'}
+          {['ball', 'object'].includes(d.warmup) ? 'אפשרויות מסירה' : d.warmup === 'motion' ? 'תנועות והבעות' : 'אפשרויות אלתור'}
         </button>
       )}
       {options && playing && (

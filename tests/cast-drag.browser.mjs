@@ -108,6 +108,11 @@ try {
   await waitCast(host, 0)
   await facilitator.locator('.audience-cushion').waitFor()
   assert.equal(await facilitator.locator('.actor-body').count(), 0)
+  for (const name of ['חילופי תפקידים', 'הכפיל']) {
+    const action = button(host, name)
+    await action.waitFor()
+    assert.ok(await action.isDisabled(), name + ' needs actors on stage')
+  }
   await button(host, 'הכיסא הריק').click()
   await host.locator('.physical-chair').waitFor()
   await button(host, 'הסרת הכיסא הריק').click()
@@ -144,13 +149,39 @@ try {
       await drag(host, 'גל', 0.9)
       await waitCast(host, 1, 'אור')
       assert.equal(await host.locator('.double-drop').count(), 0)
+      // Facilitators can also drop anywhere on stage, click, or use Enter.
+      for (const choose of [
+        () => drag(host, 'טל', 0.18),
+        () => actor(host, 'טל').locator('.face').click(),
+        () => actor(host, 'טל').press('Enter'),
+      ]) {
+        await button(host, 'הכפיל').click()
+        await actor(host, 'טל').and(host.locator('[data-double-source]')).waitFor()
+        await choose()
+        await actor(host, 'טל').getByText('כפיל', {exact:true}).waitFor()
+        assert.equal(await host.locator('.stage-direct').count(), 0)
+        await drag(host, 'טל', 0.9)
+        await waitCast(host, 1, 'אור')
+      }
     } else if (i === 1) {
-      const x = () => actor(host, 'אור').evaluate(el => parseFloat(el.style.left))
-      const before = await x()
+      assert.equal(await actor(host, 'גל').locator('.actor-name small').count(), 0)
+      await button(host, 'פעולות מהירות עבור גל').click()
+      await button(host.locator('.stage-direct'), 'הגדלת הגוף').click()
+      await host.locator('.stage-direct .body-size[data-size="1.25"]').waitFor()
+      await button(host, 'סגירת פעולות מהירות').click()
+      const body = (name) => actor(host, name).evaluate(el => ({
+        x: el.style.left, y: el.style.top, ink: el.style.getPropertyValue('--ink-figure'),
+        size: Number(el.querySelector('.figure').style.getPropertyValue('--body-scale')),
+      }))
+      const or = await body('אור'), gal = await body('גל')
+      assert.equal(gal.size, 1.25)
+      assert.equal(or.size, 1)
+      assert.notEqual(or.x, gal.x)
       await button(host, 'חילופי תפקידים').click()
-      await actor(host, 'אור').getByText('אגו מסייע', {exact:true}).waitFor()
       await actor(host, 'גל').getByText('בעל הסיפור', {exact:true}).waitFor()
-      assert.equal(await x(), before)
+      assert.equal(await actor(host, 'אור').locator('.actor-name small').count(), 0)
+      assert.deepEqual(await body('אור'), gal)
+      assert.deepEqual(await body('גל'), or)
       assert.equal(await host.locator('.dt-detail').count(), 0)
       await facilitator.press('Enter')
       await waitCast(host, 3, 'אור')
@@ -158,7 +189,8 @@ try {
       await actor(host, 'אור').getByText('בעל הסיפור', {exact:true}).waitFor()
       await facilitator.press('Enter')
       await waitCast(host, 2, 'אור')
-      assert.equal(await x(), before)
+      assert.deepEqual(await body('אור'), or)
+      assert.deepEqual(await body('גל'), gal)
     }
   }
   await button(host, 'חילופי תפקידים').click()
@@ -166,7 +198,7 @@ try {
   await button(ribbon, 'אור').click()
   await button(ribbon, 'טל').click()
   await actor(host, 'טל').getByText('בעל הסיפור', {exact:true}).waitFor()
-  await actor(host, 'אור').getByText('אגו מסייע', {exact:true}).waitFor()
+  assert.equal(await actor(host, 'אור').locator('.actor-name small').count(), 0)
   await button(host, 'פעולות מהירות עבור גל').click()
   await button(host, 'בחירה כבעל הסיפור').click()
   await waitCast(host, 3, 'גל')
@@ -201,6 +233,14 @@ try {
   }
   await enter.waitFor()
   assert.equal(await participant.locator('.double-drop').count(), 0)
+  await button(host, 'הכפיל').click()
+  await actor(host, 'דנה').locator('.face').click()
+  await button(participant, 'בקשה שממתינה לאישור שלך').click()
+  assert.equal(await host.locator('.double-player').count(), 0)
+  await button(participant, 'לא להצטרף').click()
+  await button(participant, 'לא להצטרף').waitFor({state:'detached'})
+  await waitCast(host, 1, 'טל')
+  await participant.locator('#child-panel .child-heading button').click()
   await button(participant, 'הצטרפות ככפיל').click()
   await dragDouble(participant, 'דנה')
   await button(host, 'בקשה חדשה בפעילות').click()
@@ -234,9 +274,31 @@ try {
     await waitCast(page, 1, 'טל')
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
   }
+  if (await button(host, 'סגירת פעולות מהירות').isVisible()) await button(host, 'סגירת פעולות מהירות').click()
+  await enter.click()
+  await waitCast(host, 2, 'טל')
+  await drag(host, 'גל', 0.36)
+  await waitCast(host, 3, 'טל')
+  await drag(host, 'אור', 0.36)
+  await waitCast(host, 4, 'טל')
+  await dragHost(0.36)
+  for (const page of [host, participant]) {
+    await waitCast(page, 5, 'טל')
+    const line = await page.locator('.actor.onstage .actor-body').evaluateAll(nodes =>
+      nodes.map(node => {
+        const {left,right,bottom} = node.getBoundingClientRect()
+        return {left,right,bottom}
+      }).sort((a,b) => a.left - b.left))
+    assert.equal(line.length, 5)
+    assert.ok(line.every((a,i) => Math.abs(a.bottom - line[0].bottom) < 1 &&
+      (!i || a.left > line[i-1].right)), JSON.stringify(line))
+    assert.equal(await page.getByText('אגו מסייע', {exact:true}).count(), 0)
+    if (process.env.STAGE_SCREENSHOTS === 'yes')
+      await page.screenshot({path:'test-results/ensemble-'+page.viewportSize().width+'.jpg',animations:'disabled'})
+  }
   assert.deepEqual(errors, [])
   console.log(
-    'PASS circle drag, prop return, one-click swap, host and mobile double entry, consent, return, 3 actors, lead succession and size sync',
+    'PASS circle drag, prop return, swap, host and mobile doubles, consent, role-free entry, lead succession, size sync, 5 actors on one line',
   )
 } finally {
   await browser.close()

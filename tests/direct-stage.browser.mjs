@@ -154,7 +154,7 @@ try {
   await actor('טל').and(page.locator('[data-turn]')).waitFor()
   await click(box, 'ארגז אביזרים')
   await click(box, 'משחק כדור')
-  await actor('אור').and(page.locator('[data-turn]')).waitFor()
+  await page.locator('.actor.facilitator[data-turn]').waitFor()
   await face('טל')
   await actor('טל').and(page.locator('[data-turn]')).waitFor()
   await capture('pass')

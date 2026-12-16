@@ -67,6 +67,22 @@ for (const size of [
       for (let stage = 0; stage <= n; stage++) check(size, n, stage, true, '')
     }
   })
+test('five or more actors start on one centered floor line and still allow manual moves', () => {
+  for (const size of [[1366, 660], [1024, 640], [640, 360], [390, 640], [320, 495]]) {
+    let last = Infinity
+    for (let n = 5; n <= 10; n++) {
+      const cast = check(size, 11, n, true, '').filter(actor => actor.stage)
+      const pitch = cast[1].x - cast[0].x
+      assert.ok(Math.abs(cast[0].x + cast.at(-1).x - size[0]) < 0.1)
+      assert.ok(cast.every((actor, i) => actor.y === cast[0].y &&
+        Math.abs(actor.x - cast[0].x - pitch * i) < 0.1))
+      assert.ok(cast[0].face <= last)
+      last = cast[0].face
+      const moved = check(size, 11, n, true, '', { 'person-0': [37, 0] })
+      assert.notEqual(moved[0].y, cast[0].y)
+    }
+  }
+})
 test('moving beside the empty chair keeps both actors clear of the chair and the audience', () => {
   for (const [w,h] of [[1003,583], [820,470], [390,510]]) {
     for (const size of [1,1.25,1.5]) {
@@ -165,7 +181,7 @@ test('portrait layouts use the stage, preserving readable faces for a full audie
     }
   }
 })
-test('a role exchange preserves both actor positions and audience order', () => {
+test('a role exchange swaps bodies and default or dragged positions while preserving audience order', () => {
   const roster = ids(4).map((id, i) => ({
     id,
     stage: i < 2,
@@ -177,19 +193,21 @@ test('a role exchange preserves both actor positions and audience order', () => 
     [365, 610],
   ]) {
     for (const manual of [true, false]) {
-      const layout = (swapped) =>
-        arrange(w, h, roster, true, '', manual ? { [roster[0].id]: [76, 36] } : {}, [
+      const layout = (swapped) => {
+        const actors = roster.map((actor, i) => swapped && i < 2 ? { ...actor, size: roster[1 - i].size } : actor)
+        return arrange(w, h, actors, true, '', manual ? { [roster[swapped ? 1 : 0].id]: [76, 36] } : {}, [
           { id: roster[0].id, slot: swapped ? 1 : 0 },
           { id: roster[1].id, slot: swapped ? 0 : 1 },
         ])
+      }
       const before = layout(false)
       const after = layout(true)
       for (const i of [0, 1]) {
         const actor = after[i]
         assert.equal(actor.id, before[i].id)
-        assert.equal(actor.bodyHeight, before[i].bodyHeight)
-        assert.equal(actor.x, before[i].x)
-        assert.equal(actor.y, before[i].y)
+        assert.equal(actor.bodyHeight, before[1 - i].bodyHeight)
+        assert.equal(actor.x, before[1 - i].x)
+        assert.equal(actor.y, before[1 - i].y)
       }
       assert.deepEqual(after.slice(2), before.slice(2))
     }
@@ -234,8 +252,8 @@ test('the double follows the selected actor through swaps and vacates a requeste
       const swapped = [{ id: 'a', slot: 1 }, { id: 'b', slot: 0 }]
       const [, b, a] = arrange(w, h, roster, true, '', {}, roles)
       const [twin, nextB, nextA] = arrange(w, h, roster, true, '', {}, swapped)
-      assert.equal(nextA.x, a.x)
-      assert.equal(nextB.x, b.x)
+      assert.equal(nextA.x, b.x)
+      assert.equal(nextB.x, a.x)
       assert.ok(Math.abs(twin.x - nextA.x) < Math.abs(twin.x - nextB.x))
       const [movedTwin, , movedA] = arrange(w, h, roster, true, '', {
         a: [50, 50],

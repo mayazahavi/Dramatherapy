@@ -42,6 +42,7 @@ try {
     await click(side, 'פעילויות חימום')
     const chest = page.locator('.room-chest')
     await click(chest, 'משחק כדור')
+    await page.locator('.actor.facilitator[data-turn]').waitFor()
     await click(chest, 'אפשרויות מסירה')
     const pass = button(chest, 'מסירת הכדור')
     await page.evaluate(() => document.fonts.ready)
@@ -55,7 +56,7 @@ try {
     await page.keyboard.down('Space')
     const pressed = await inspect(pass)
     await page.keyboard.up('Space')
-    await page.locator('.actor[data-turn]').getByText('גל', {exact:true}).waitFor()
+    await page.locator('.actor[data-turn]').getByText('אור', {exact:true}).waitFor()
     for (const state of [focus, hover, pressed]) {
       assert.deepEqual(state.rect, focus.rect, 'button moved on hover or press')
       assert.equal(state.hardEdges, 0, 'solid shadow fills focus gap')

@@ -121,22 +121,24 @@ try {
   await click(leadPanel, 'הצמדה לגוף');
   await target(h).locator('.attached-prop').waitFor();
   await target(lead).locator('.attached-prop.movable').waitFor();
-  await click(leadPanel, 'ציור');
-  const draw = leadPanel.getByLabel('אזור הציור');
-  await draw.selectOption({ label: 'שחר · נהג' });
-  const pad = leadPanel.getByLabel('משטח יצירה');
+  const drawPartner = 'ציור על הדמות של שחר';
+  await btn(leadPanel, drawPartner).waitFor();
+  await click(lead,'סגירת החלונית');
+  await click(target(lead),'פעולות מהירות עבור שחר');
+  await click(lead.locator('.stage-direct'),'ציור על הדמות');
+  const pad = target(lead).getByLabel('ציור ישיר על הגוף');
   await pad.focus();
   await pad.press('Space');
   await pad.press('ArrowRight');
   await pad.press('ArrowDown');
   await pad.press('Space');
-  await click(leadPanel, 'החלה על הדמות');
-  await target(h).locator('canvas').waitFor();
+  await target(h).locator('.applied-drawing').waitFor();
   await consent.click();
-  await lead.waitForFunction(
-    () => !document.querySelector('.creative-panel select')?.textContent.includes('שחר'),
-  );
+  await pad.waitFor({state:'detached'});
+  assert.equal(await lead.locator('.live-pad').count(), 0);
   await target(lead).locator('.attached-prop.movable').waitFor({ state: 'detached' });
+  await click(lead, 'הכלים שלי');
+  assert.equal(await btn(leadPanel, drawPartner).count(), 0);
   await click(leadPanel, 'אביזרים');
   assert.ok(!(await prop.textContent()).includes('שחר'));
   await click(leadPanel, 'אביזרים');

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSpeakerTest } from './useSpeakerTest';
 import { Icon } from './Art';
 import { SymbolIcon } from './FoyerParts';
 import { chooseDevices, readDeviceChoice } from './devices';
 
 type Kind = 'camera' | 'microphone';
-type Sink = AudioContext & { setSinkId?: (id: string) => Promise<void> };
 const stopStream = (stream?: MediaStream) => stream?.getTracks().forEach((track) => track.stop());
 
 function usePreview(kind: Kind, refresh: () => void, child: boolean) {
@@ -156,9 +156,7 @@ export function Preflight({ online, busy, back, start, alias, cloud, child = fal
   const [selected, setSelected] = useState(() => ({
     ...readDeviceChoice(), cameraOn: child, microphoneOn: child,
   }));
-  const [sound, setSound] = useState(''),
-    [testing, setTesting] = useState(false);
-  const speaker = useRef<Sink | null>(null);
+  const { sound, testing, checkSound, stopSound } = useSpeakerTest(selected.speakerId, child);
   const refresh = useCallback(() => {
     void navigator.mediaDevices
       ?.enumerateDevices?.()
@@ -167,62 +165,14 @@ export function Preflight({ online, busy, back, start, alias, cloud, child = fal
   }, []);
   const camera = usePreview('camera', refresh, child),
     microphone = usePreview('microphone', refresh, child);
-  const stopSound = useCallback(() => {
-    const context = speaker.current;
-    speaker.current = null;
-    if (context) void context.close().catch(() => {});
-    setTesting(false);
-  }, []);
   useEffect(() => {
     refresh();
     navigator.mediaDevices?.addEventListener?.('devicechange', refresh);
     return () => {
       navigator.mediaDevices?.removeEventListener?.('devicechange', refresh);
-      stopSound();
     };
-  }, [refresh, stopSound]);
+  }, [refresh]);
   const outputSupported = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
-  async function checkSound() {
-    stopSound();
-    setSound('');
-    setTesting(true);
-    try {
-      const ac: Sink = new AudioContext();
-      speaker.current = ac;
-      if (selected.speakerId && ac.setSinkId) await ac.setSinkId(selected.speakerId);
-      await ac.resume();
-      if (ac !== speaker.current) return;
-      const osc = ac.createOscillator(),
-        gain = ac.createGain(),
-        t = ac.currentTime;
-      osc.frequency.setValueAtTime(392, t);
-      osc.frequency.setValueAtTime(523, t + 0.3);
-      gain.gain.setValueAtTime(0, t);
-      gain.gain.linearRampToValueAtTime(0.075, t + 0.03);
-      gain.gain.linearRampToValueAtTime(0, t + 0.68);
-      osc.connect(gain);
-      gain.connect(ac.destination);
-      osc.onended = () => {
-        if (speaker.current === ac) {
-          setSound(
-            child
-              ? 'לא שמעת צליל? כדאי לבדוק את עוצמת הקול במכשיר.'
-              : 'אם לא שמעתם צליל, בדקו את עוצמת הקול ואת התקן הפלט.',
-          );
-          stopSound();
-        }
-      };
-      osc.start(t);
-      osc.stop(t + 0.72);
-    } catch {
-      stopSound();
-      setSound(
-        child
-          ? 'לא הצלחנו להשמיע צליל. כדאי לבדוק את הגדרות השמע.'
-          : 'לא ניתן להשמיע צליל. בדקו את הגדרות השמע בדפדפן.',
-      );
-    }
-  }
   const items = (kind: MediaDeviceKind, display: string) =>
     devices
       .filter((d) => d.kind === kind && d.deviceId && d.deviceId !== 'default')

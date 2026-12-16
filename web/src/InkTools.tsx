@@ -4,6 +4,42 @@ import type { WorkshopState, Drawing } from './Workshop'
 import type { useRoom } from './room'
 import './ink-tools.css'
 
+const tools = { brush: 'מברשת', eraser: 'מחק', line: 'קו', rect: 'מלבן', oval: 'אליפסה' };
+const toolPaths = {
+  brush: 'M10 14 18 4q3-3 3 1L14 16M9 14c-5 0-3 5-7 6 9 2 12-4 7-6Z',
+  eraser: 'M3 14 14 3l7 7-11 11H7Zm5-5 7 7m-5 5h11',
+  line: 'M5 18 19 5M5 18v1m14-15v1',
+  rect: 'M4 5h16v14H4Z',
+  oval: 'M21 12a9 7 0 1 1-18 0 9 7 0 1 1 18 0',
+};
+export type PenTool = keyof typeof tools
+export function PenButtons({ tool, setTool, compact = true }: {
+  tool: PenTool
+  setTool: (tool: PenTool) => void
+  compact?: boolean
+}) {
+  return (
+    <>
+      {(Object.keys(tools) as PenTool[]).map((k) => (
+        <button key={k} type="button" aria-pressed={k === tool} onClick={() => setTool(k)}>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d={toolPaths[k]} />
+          </svg>
+          {compact && k === 'brush' ? 'טוש' : tools[k]}
+        </button>
+      ))}
+    </>
+  )
+}
+
 type Lines = WorkshopState['strokes']
 type Props = {
   lines: Mark[]
@@ -45,22 +81,32 @@ export function InkTools({lines, change, pending}: Props) {
 
 export function usePencil(active: boolean, artist: string, color: string, strokes: Lines,
   send: ReturnType<typeof useRoom>['command']) {
-  const [width, setWidth] = useState(3)
+  const [brushWidth, setBrushWidth] = useState(3)
+  const [eraserWidth, setEraserWidth] = useState(10)
+  const [tool, setTool] = useState<PenTool>('brush')
+  const erasing = tool === 'eraser'
+  const width = erasing ? eraserWidth : brushWidth
   const [group, setGroup] = useState(() => crypto.randomUUID())
   const [editing, edit] = useState(false)
   const [busy, pending] = useState(false)
   const mine = strokes.filter(s => s.author === artist)
-  const adjusting = editing && !!mine.length
+  const marks = mine.filter(s => s.tool !== 'eraser')
+  const adjusting = editing && !!marks.length
   useEffect(() => {
     edit(false)
+    setTool('brush')
     setGroup(crypto.randomUUID())
   }, [active, artist])
   const drawing: Drawing | undefined = active && !adjusting && strokes.length < 60 ? {
-    color, width,
-    commit: points => void send({op:'workshop', action:'stroke', artist, color, points, group, width}),
+    color, width, tool, artist, strokes,
+    commit: points => {
+      if (erasing && !marks.length) return
+      void send({op:'workshop', action:'stroke', artist, color, points, group, width,
+        ...(erasing ? { tool } : {})})
+    },
   } : undefined
   const controls = adjusting ? <>
-    <InkTools lines={mine} pending={busy} change={async (key, adjustment) => {
+    <InkTools lines={marks} pending={busy} change={async (key, adjustment) => {
       pending(true)
       try {
         await send({op:'workshop', action:'transformDrawing', artist, group:key, ...adjustment})
@@ -68,12 +114,15 @@ export function usePencil(active: boolean, artist: string, color: string, stroke
     }}/>
     <button onClick={() => { edit(false); setGroup(crypto.randomUUID()) }}>חזרה לעיפרון</button>
   </> : <>
-    <label className="pencil-width">עובי
-      <input type="range" aria-label="עובי העיפרון" dir="ltr" min={1} max={12} value={width}
-        onChange={e => setWidth(+e.target.value)} />
+    <div className="pencil-shapes" role="group" aria-label="בחירת כלי">
+      <PenButtons tool={tool} setTool={setTool} />
+    </div>
+    <label className="pencil-width">{erasing ? 'עובי המחק' : 'עובי'}
+      <input type="range" aria-label={erasing ? 'עובי המחק' : 'עובי העיפרון'} dir="ltr" min={1} max={12} value={width}
+        onChange={e => (erasing ? setEraserWidth : setBrushWidth)(+e.target.value)} />
       <span style={{backgroundColor: color, width, height: width}} />
     </label>
-    <button disabled={!mine.length} onClick={() => edit(true)}>גודל וסיבוב</button>
+    <button disabled={!marks.length} onClick={() => edit(true)}>גודל וסיבוב</button>
   </>
   return { drawing, controls, adjusting }
 }

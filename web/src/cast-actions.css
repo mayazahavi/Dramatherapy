@@ -29,6 +29,10 @@
 .studio-field:has(.drag-active[data-double-source]) .double-drop {
   display: grid;
 }
+.shared-studio .studio-person[data-double-source] .face {
+  outline: 3px solid #226561;
+  outline-offset: 1px;
+}
 .studio-field:has(.drag-active) .cast-swap {
   visibility: hidden;
 }

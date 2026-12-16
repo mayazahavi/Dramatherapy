@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { roundQuestions } from './roundQuestions';
 import { RoomAudio, VideoFace, useStageMedia } from '@stage/media/react';
 import { DemoFace, useDemoCamera } from './DemoCamera';
 import { Icon, Mark, RoomBrand } from './Art';
@@ -111,7 +112,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
       else if (v !== d.phase) {
         const round = v === 'checkin' || v === 'sharing';
         void send(direct('phase', { value:v, ...(round && {
-          question:v === 'sharing' ? 'מה אני לוקח מהמפגש?' : 'איך הגעתי היום למפגש?'
+          question:roundQuestions[v][0]
         }) }));
       }
       return;

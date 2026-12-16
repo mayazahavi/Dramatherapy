@@ -169,8 +169,10 @@ try {
   await c('ארגז אביזרים');
   await chest.getByText('אלתור', {exact:true}).waitFor();
   await c('תנועה והבעות');
-  await chest.getByLabel('הנחיה לתרגיל').fill('נעשה תנועה וכולם יחזרו אחרינו');
+  await c('הוספת הנחיה');
+  await h.getByLabel('הנחיה לתרגיל').fill('נעשה תנועה וכולם יחזרו אחרינו');
   await c('הצגת הנחיה');
+  await c('תנועות והבעות');
   await c('הפעלת תנועה');
   await g.locator('[data-pose=handsUp] .actor-body').first().waitFor();
   assert.equal(await g.locator('[data-pose=handsUp] .actor-body').count(), await g.locator('.actor').count());
@@ -197,8 +199,8 @@ try {
   await panel('חילופי תפקידים');
   await g.locator('.onstage').filter({ hasText: 'אור' }).filter({ hasText: 'מורה' }).waitFor();
   const after = await roleSlots();
-  assert.equal(after['תלמידה'].left, before['מורה'].left);
-  assert.equal(after['תלמידה'].top, before['מורה'].top);
+  assert.equal(after['תלמידה'].left, before['תלמידה'].left);
+  assert.equal(after['תלמידה'].top, before['תלמידה'].top);
   assert.notEqual(after['תלמידה'].portrait, before['תלמידה'].portrait);
   assert.equal(after['תלמידה'].portrait, before['מורה'].portrait);
   await save(11);

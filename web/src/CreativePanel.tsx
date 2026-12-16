@@ -14,7 +14,7 @@ import { PropArt, ChairArt, catalog, Ink, type Kind } from './CreativeArt';
 import { useBackdrop, type Scene, type Snapshot, type useRoom } from './room';
 import { can, direct, directs, type DrawStroke, type Prop } from './director';
 import type { Point } from './stageLayout';
-import { InkTools } from './InkTools';
+import { InkTools, PenButtons } from './InkTools';
 import './creative.css';
 import { usePropDrop } from './CreativeProps';
 import { CreativeOffer } from './CreativeOffer';
@@ -29,15 +29,10 @@ const labels = {
   chair: 'הכיסא הריק',
   background: 'רקעים ותפאורה',
 };
-const tools = { brush: 'מברשת', eraser: 'מחק', line: 'קו', rect: 'מלבן', oval: 'אליפסה' };
-const toolPaths = {
-  brush: 'M10 14 18 4q3-3 3 1L14 16M9 14c-5 0-3 5-7 6 9 2 12-4 7-6Z',
-  eraser: 'M3 14 14 3l7 7-11 11H7Zm5-5 7 7m-5 5h11',
-  line: 'M5 18 19 5M5 18v1m14-15v1',
-  rect: 'M4 5h16v14H4Z',
-  oval: 'M21 12a9 7 0 1 1-18 0 9 7 0 1 1 18 0',
-};
 const display = (p: Prop) => catalog[p.kind as Kind] || 'אביזר';
+const hasPart = (room: Snapshot, id: string) => room.director.cast.length
+  ? room.director.cast.some(actor => actor.id === id)
+  : room.people.some(actor => actor.id === id && actor.stage);
 export const choices = (room: Snapshot, key: 'props' | 'draw' = 'props') =>
   room.people.filter(
     (p) =>
@@ -51,14 +46,20 @@ export const choices = (room: Snapshot, key: 'props' | 'draw' = 'props') =>
           room.director.double.accepted &&
           room.director.double.body)),
   );
-export function ArtShortcuts({ room }: { room: Snapshot }) {
+export function ArtShortcuts({ room, includePartners = false }: { room: Snapshot; includePartners?: boolean }) {
   const open = useDirectArt();
   if (!open) return null;
-  const body = choices(room, 'draw').some(actor => actor.id === room.selfId);
+  const actors = choices(room, 'draw');
+  const body = actors.some(actor => actor.id === room.selfId);
   return (
     <>
       <button onClick={() => open({ target: '' })}>ציור על הרקע</button>
       {body && <button onClick={() => open({ target: room.selfId })}>ציור על הגוף</button>}
+      {includePartners && actors.filter(actor => actor.id !== room.selfId).map(actor => (
+        <button key={actor.id} onClick={() => open({ target: actor.id })}>
+          ציור על הדמות של <bdi>{actor.name}</bdi>
+        </button>
+      ))}
     </>
   );
 }
@@ -199,7 +200,7 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
           (item.owner === room.selfId &&
             (!item.target || directs(d, room.selfId, item.target, 'props'))))),
   );
-  const [roleItem, setRoleItem] = useState(false);
+  const [roleItem, setRoleItem] = useState(true);
   const [clearing, setClearing] = useState('');
   const versions = d.props.map((item) => [item.id, item.rev]);
   const snapshot = JSON.stringify(versions);
@@ -219,8 +220,8 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
     setSize(selected?.scale ?? 1);
     setAngle(selected?.rotation ?? 0);
     setLabel(selected?.label ?? '');
+    setRoleItem(selected?.scope !== 'personal');
     if (selected) {
-      setRoleItem(selected.scope === 'role');
       setKind(selected.kind as Kind);
       setColor(selected.color);
       setTo(selected.target);
@@ -240,7 +241,7 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
     choices(room).map((p) => p.id),
     (item, spot) => {
       const { target, x, y } = spot;
-      const scope = roleItem && d.cast.some((actor) => actor.id === target) ? 'role' : 'personal';
+      const scope = roleItem && hasPart(room, target) ? 'role' : 'personal';
       void send(
         direct('prop', { kind: item, target, x, y, scale: size, rotation: angle, color, label, scope }),
       );
@@ -254,7 +255,7 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
   const submit = async () => {
     drop.cancel();
     const payload = {
-      scope: roleItem && d.cast.some((actor) => actor.id === target) ? 'role' : 'personal',
+      scope: roleItem && hasPart(room, target) ? 'role' : 'personal',
       kind,
       color,
       target,
@@ -332,7 +333,7 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
           : 'גררו לבמה או לדמות, או בחרו יעד מהרשימה.'}
       </small>
       <Target label="יעד האביזר" room={room} id={target} change={setTo} fixed={peerItem} />
-      {d.cast.some((actor) => actor.id === target) && (
+      {hasPart(room, target) && (
         <label className="creation-access">
           <input type="checkbox" checked={roleItem} onChange={(e) => setRoleItem(e.target.checked)} />
           להעביר את האביזר יחד עם התפקיד
@@ -539,19 +540,23 @@ function Sketch({
     [strokes, setStrokes] = useState(saved);
   const [tool, setTool] = useState<DrawStroke['tool']>('brush'),
     [color, setColor] = useState(colors[0]),
-    [width, setWidth] = useState(target ? 5 : 1);
+    [brushWidth, setBrushWidth] = useState(target ? 5 : 1),
+    [eraserWidth, setEraserWidth] = useState(target ? 12 : 4);
+  const erasing = tool === 'eraser';
+  const width = erasing ? eraserWidth : brushWidth;
+  const widthLabel = erasing ? 'עובי המחק' : 'עובי מברשת';
   const group = useRef('');
   const currentGroup = () => (group.current ||= crypto.randomUUID());
-  const roleTarget = room.director.cast.some((actor) => actor.id === target);
-  const [followRole, setFollowRole] = useState(false);
+  const roleTarget = hasPart(room, target);
+  const [followRole, setFollowRole] = useState(true);
   const newStroke = (point: Point): DrawStroke => ({
     author: room.selfId,
     group: currentGroup(),
     tool,
     color,
-    width: compact && tool === 'eraser' ? Math.max(width, target ? 12 : 4) : width,
+    width,
     points: [point],
-    ...(roleTarget && followRole ? { followsRole: true } : {}),
+    ...(roleTarget ? { followsRole: followRole } : {}),
   });
   const [draft, setDraft] = useState<DrawStroke | null>(null),
     [notice, setNotice] = useState('');
@@ -750,37 +755,22 @@ function Sketch({
         </label>
       )}
       <div className="creation-toolbar creation-tools" role="group" aria-label="כלי ציור">
-        {(Object.keys(tools) as DrawStroke['tool'][]).filter(k => !compact || k === 'brush' || k === 'eraser').map((k) => (
-          <button key={k} aria-pressed={k === tool} onClick={() => setTool(k)}>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d={toolPaths[k]} />
-            </svg>
-            {compact && k === 'brush' ? 'טוש' : tools[k]}
-          </button>
-        ))}
+        <PenButtons tool={tool} setTool={setTool} compact={compact} />
       </div>
       <Palette color={color} onColor={v => {
         setColor(v);
-        if (compact) setTool('brush');
+        if (erasing) setTool('brush');
       }} />
       <div className="ink-options">
         <label>
-          עובי מברשת · {width}
+          {widthLabel} · {width}
           <input
             type="range"
-            aria-label="עובי מברשת"
+            aria-label={widthLabel}
             min={1}
             max={14}
             value={width}
-            onChange={(e) => setWidth(+e.target.value)}
+            onChange={(e) => (erasing ? setEraserWidth : setBrushWidth)(+e.target.value)}
           />
         </label>
         {!compact && (live ? own.length > 0 : strokes.length > 0) && (

@@ -116,6 +116,7 @@ test("group admission, stage, role reversal, seat controls, session isolation, s
       ],
     });
     await a.ok("size", { id: ids[0].selfId, value: 1.5 });
+    await h.ok("director", { action: "position", id: ids[0].selfId, x: 20, y: 42 });
     assert.equal(
       (await b.cmd("size", { id: ids[0].selfId, value: 1.5 })).ok,
       false,
@@ -133,8 +134,15 @@ test("group admission, stage, role reversal, seat controls, session isolation, s
       () =>
         c.state.people.find((p) => p.id === ids[0].selfId)?.role === "תלמיד",
     );
-    await h.ok("director", { action: "endActivity", value: "stage" });
-    await until(() => c.state.people.every((p) => p.size === 1));
+    function verifyRoleState(view, large) {
+      const { director, people } = view;
+      assert.deepEqual(director.positions, { [ids[large].selfId]: [20, 42] });
+      assert.equal(people.find(p => p.id === ids[large].selfId).size, 1.5);
+      assert.equal(people.find(p => p.id === ids[1 - large].selfId).size, 1);
+      assert.equal(director.cast[large].role, "מורה");
+      assert.equal(director.cast[large].slot ?? large, 0);
+    }
+    verifyRoleState(c.state, 1);
     c.s.disconnect();
     await until(
       () => !a.state.people.find((p) => p.id === ids[2].selfId)?.online,
@@ -142,6 +150,12 @@ test("group admission, stage, role reversal, seat controls, session isolation, s
     assert.equal(a.state.status, "active");
     const c2 = await client();
     await c2.ok("resume", { roomId: room.roomId, token: ids[2].token });
+    verifyRoleState(c2.state, 1);
+    await h.ok("director", { action: "restoreRoles" });
+    await until(() => c2.state.director.cast[0].role === "מורה");
+    verifyRoleState(c2.state, 0);
+    await h.ok("director", { action: "endActivity", value: "stage" });
+    await until(() => c2.state.people.every((p) => p.size === 1));
     h.s.disconnect();
     await until(() => a.state.status === "paused");
     assert.equal((await a.cmd("stage", { id: ids[0].selfId })).ok, false);

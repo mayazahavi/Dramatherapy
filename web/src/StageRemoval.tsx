@@ -94,8 +94,8 @@ export function useStageRemoval(room?: Snapshot, send?: ReturnType<typeof useRoo
     const allowed = (key: 'draw' | 'background' | 'props') => isHost || can(d, selfId, key)
     const onStage = room.people.some(person => person.id === selfId && person.stage)
     if (allowed('draw') && (isHost || onStage)) {
-      for (const { id, author } of workshop?.strokes ?? []) {
-        if (id && (isHost || author === selfId))
+      for (const { id, author, tool } of workshop?.strokes ?? []) {
+        if (id && tool !== 'eraser' && (isHost || author === selfId))
           items.push({ id, label: 'קו', remove: () => void send({ op:'workshop', action:'removeStroke', id }) })
       }
     }

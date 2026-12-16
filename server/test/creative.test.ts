@@ -126,8 +126,8 @@ test('QA-06: one private draft per creator is filtered until explicit merge, can
 
 test('QA-06: per-prop version checks, lock, role swap and restore', () => {
   const { act, host, view, a, b } = studio()
-  act('a', 'prop', { kind: 'star', target: a, scope: 'role' })
-  act('b', 'prop', { kind: 'flower', target: b })
+  act('a', 'prop', { kind: 'star', target: a })
+  act('b', 'prop', { kind: 'flower', target: b, scope: 'personal' })
   const stale = view().props.map((item) => [item.id, item.rev])
   assert.throws(() => act('a', 'clearProps', { base: stale }))
   const [role, personal] = view().props
@@ -183,13 +183,13 @@ test('role ink follows the cast slot across swaps and replacements but personal 
   const role = { ...line, group: 'costume', followsRole: true }
   assert.throws(() => act('a', 'appendInk', { target: '', strokes: [role] }))
   append('c')
-  append('a', a)
-  append('b', b)
   for (const [socket, target] of [
     ['a', a],
     ['b', b],
-  ])
-    act(socket, 'appendInk', { target, strokes: [role] })
+  ]) {
+    act(socket, 'appendInk', { target, strokes: [{ ...line, followsRole: false }] })
+    act(socket, 'appendInk', { target, strokes: [target === a ? role : line] })
+  }
   const authors = (id: string) =>
     view()
       .drawings.find((q) => q.target === id)

@@ -125,6 +125,16 @@ try {
   await click(strip, 'ציור על הגוף')
   await p.locator('.actor-body .live-pad').waitFor()
   assert.equal(await p.locator('#child-panel').count(), 0)
+  for (const [name, tool] of [['קו','line'], ['מלבן','rect'], ['אליפסה','oval']]) {
+    await click(p, name)
+    await click(p, 'כתום')
+    await trace(p, [[10, 10], [60, 70]])
+    await until(() => marks(id).length === 1)
+    assert.equal(marks(id)[0].tool, tool)
+    await click(p, 'החזרת הקו האחרון שלי')
+    await until(() => marks(id).length === 0)
+  }
+  await click(p, 'טוש')
   await click(p, 'כתום')
   await trace(p, [[20, 50], [80, 50]])
   await until(() => marks(id).length === 1)
@@ -150,9 +160,30 @@ try {
   assert.equal(await p.getByRole('button', {name:'ציור על הגוף'}).count(), 0)
   await act('permission', { key:'draw', id, value:true })
   await peer.setViewportSize({width:390,height:844})
+  // Opening the menu with only drawing enabled used to start the draft editor.
+  const peerId = clients[1].id
+  for (const key of ['props', 'background', 'size', 'warmup'])
+    await act('permission', { key, id:peerId, value:false })
+  // Revoking and granting the pen again must not reopen old draft controls.
+  await click(p, 'הכלים שלי')
+  await click(p, 'אפשרויות ציור נוספות')
+  const draft = p.getByLabel('משטח יצירה')
+  await draft.waitFor()
+  await act('permission', { key:'draw', id, value:false })
+  await draft.waitFor({state:'detached'})
+  await act('permission', { key:'draw', id, value:true })
+  await p.locator('#child-panel').getByRole('button', {name:'ציור על הגוף'}).waitFor()
+  assert.equal(await draft.count(), 0)
+  await click(p, 'סגירת החלונית')
+  await click(peer, 'הכלים שלי')
+  const menu = peer.locator('#child-panel')
+  await menu.getByRole('button', {name:'ציור על הרקע'}).waitFor()
+  assert.equal(await menu.getByLabel('משטח יצירה').count(), 0)
+  assert.equal(await menu.getByRole('button', {name:'ציור על הגוף'}).count(), 0)
   for (const page of [p, peer]) {
     await click(page, 'ציור על הרקע')
     await page.locator('.scene-inset .live-pad').waitFor()
+    assert.equal(await page.locator('#child-panel').count(), 0)
     assert.equal(await page.locator('.creation-actions').count(), 0)
     assert.ok(await page.locator('.direct-art').evaluate(el => {
       const box = el.getBoundingClientRect()

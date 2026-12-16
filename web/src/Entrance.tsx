@@ -645,7 +645,7 @@ export function Entrance({ session: s }: { session: Session }) {
                 </button>
                 <p id="call-hint">
                   {s.mediaProfile === 'cloud' ? 'השיחה עוברת דרך LiveKit Cloud. ' : 'השיחה עוברת דרך שרת מקומי. '}
-                  פותחים חלון נוסף למשתתף. בכל חלון בוחרים אם להפעיל מצלמה ומיקרופון.
+                  כדי למנוע הד, השמע בין חלונות באותו דפדפן מושתק. אפשר להפעיל אותו בהגדרות השיחה עם אוזניות.
                 </p>
                 <button className="foyer-secondary" aria-describedby="quiet-hint" disabled={!s.online || s.busy} type="button" onClick={e => {
                   if (e.currentTarget.form?.reportValidity()) void beginDemo(false);

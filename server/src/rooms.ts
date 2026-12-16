@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { SessionTools } from './sessionTools.js'
 import { Workshops } from './workshop.js'
 import { validBackdrop } from './backdrop.js'
-import { Direction, clearActivity, permitted } from './director.js'
+import { Direction, clearActivity, permitted, transferRoleState } from './director.js'
 
 type Op = Record<string, unknown>
 type Membership = 'waiting' | 'admitted' | 'removed'
@@ -689,7 +689,9 @@ export class Rooms {
       if (op === 'approveSwap') {
         const [a, b] = staged()
         ;[a.role, b.role] = [b.role, a.role]
-        ;[a.size, b.size] = [b.size, a.size]
+        transferRoleState(r, new Map([[a.id, b.id], [b.id, a.id]]))
+        const d = r.direction.data
+        d.rehearsalOrder = (d.rehearsalOrder ?? [a.id, b.id]).slice().reverse()
       }
       r.swap = null
       return

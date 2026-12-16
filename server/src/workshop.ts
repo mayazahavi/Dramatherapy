@@ -6,6 +6,7 @@ type Member = Actor & { online: boolean; stage?: boolean };
 type Mode = "checkin" | "warmup" | "scene" | "chair" | "sharing";
 type Stroke = {
   id: string;
+  tool?: 'eraser';
   pivot?: [number, number];
   author: string; color: string; points: [number, number][];
   group: string; width: number; scale?: number; rotation?: number;
@@ -304,6 +305,9 @@ export class Workshops {
     }
     if (op === "stroke") {
       const group = a.group ?? 'legacy', width = a.width ?? 3;
+      if (a.tool !== undefined && (a.tool !== 'eraser' ||
+          !s.strokes.some(mark => mark.author === artist!.id && mark.tool !== 'eraser')))
+        return reject();
       if (typeof group !== 'string' || !/^[a-zA-Z0-9_-]{1,48}$/.test(group) ||
           typeof width !== 'number' || !Number.isFinite(width) || width < 1 || width > 12)
         return reject();
@@ -333,6 +337,7 @@ export class Workshops {
       s.strokes.push({
         id: randomUUID(),
         author: artist!.id,
+        ...(a.tool === 'eraser' ? {tool: 'eraser' as const} : {}),
         group, width,
         color: String(a.color),
         points: (pts as [number, number][]).map(([x, y]) => [x, y]),

@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { headInput, type Target } from './headInput';
 
 import { pinchInput } from './pinchInput';
@@ -19,11 +19,46 @@ const fallback = 'אפשר להמשיך בלחיצה או במקלדת.';
 const unavailable = 'הניסוי לא זמין בדפדפן הזה. ' + fallback;
 const missing = 'מודל התנועה המקומי לא נטען. במחשב שמריץ את ההדגמה, הריצו בתיקיית הפרויקט';
 
-// StudioStage remounts this component for any new turn or change of layout,
-// eligible recipients or permissions. All input stays in this effect.
-export function HeadControl({ local, targets, catching, allowPinch, commit }: Props) {
-  const [state, set] = useState<'idle' | 'intro' | 'active' | 'stopped' | 'missing'>('idle');
-  const [hand, setHand] = useState(false);
+// Consent belongs to one ball activity and one camera. A waiting participant
+// keeps only the track reference, never a running detector or a pending grip.
+export function HeadControl({ turnKey, ...props }: Props & { turnKey: string }) {
+  const [camera, consent] = useState<MediaStreamTrack | null>(null);
+  useLayoutEffect(() => {
+    if (!camera) return;
+    const revoke = () => consent(null);
+    window.addEventListener('blur', revoke);
+    document.addEventListener('visibilitychange', revoke);
+    camera.addEventListener('ended', revoke);
+    camera.addEventListener('mute', revoke);
+    const timer = window.setInterval(() => {
+      const stream = props.local()?.srcObject;
+      if (!camera.enabled || camera.readyState !== 'live' ||
+          !(stream instanceof MediaStream) || !stream.getVideoTracks().includes(camera)) revoke();
+    }, 300);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('blur', revoke);
+      document.removeEventListener('visibilitychange', revoke);
+      camera.removeEventListener('ended', revoke);
+      camera.removeEventListener('mute', revoke);
+    };
+  }, [camera]);
+  if (!props.catching && !props.targets.length) {
+    return camera ? <div className="head-trial" data-trial="idle">
+      <button onClick={() => consent(null)}>ביטול צביטה בתור הבא</button>
+    </div> : null;
+  }
+  return <GestureTurn key={turnKey} {...props} camera={camera} consent={consent} />;
+}
+
+function GestureTurn({ local, targets, catching, allowPinch, commit, camera, consent }: Props & {
+  camera: MediaStreamTrack | null;
+  consent: (t: MediaStreamTrack | null) => void;
+}) {
+  const again = !!camera && allowPinch && !catching;
+  const preview = useRef<HTMLVideoElement>(null);
+  const [state, set] = useState<'idle' | 'intro' | 'active' | 'stopped' | 'missing'>(again ? 'active' : 'idle');
+  const [hand, setHand] = useState(again);
   const [hint, show] = useState('');
   const available = import.meta.env.DEV && ['localhost', '127.0.0.1'].includes(location.hostname);
   useLayoutEffect(() => {
@@ -33,6 +68,7 @@ export function HeadControl({ local, targets, catching, allowPinch, commit }: Pr
     const stop = (reason = fallback, next: 'stopped' | 'missing' = 'stopped') => {
       if (closed) return;
       closed = true;
+      consent(null);
       show(reason);
       set(next);
     };
@@ -42,17 +78,28 @@ export function HeadControl({ local, targets, catching, allowPinch, commit }: Pr
       stop('אין מצלמה פעילה. ' + fallback);
       return;
     }
+    const track = source.getVideoTracks()[0];
+    const frame = preview.current;
+    if (hand) {
+      if (!track || (camera && camera !== track)) {
+        stop();
+        return;
+      }
+      if (frame) frame.srcObject = source;
+      consent(track);
+    }
     let detector: Awaited<ReturnType<typeof loadHeadVision>> | undefined;
     let lastFrame = -1;
     const live = () =>
       !closed &&
       !document.hidden &&
+      (!hand || (track.enabled && !track.muted && track.readyState === 'live')) &&
       video === local() &&
       video.srcObject === source &&
       !video.paused &&
       video.readyState >= 2 &&
       source.getVideoTracks().some((t) => t.enabled && !t.muted && t.readyState === 'live');
-    const pinch = pinchInput(targets);
+    let pinch = pinchInput(targets);
     const read = headInput(targets, catching);
     const tick = () => {
       if (!live()) return stop();
@@ -64,10 +111,22 @@ export function HeadControl({ local, targets, catching, allowPinch, commit }: Pr
         lastFrame = video.currentTime;
         const face = detector?.detect(video);
         if (!live()) return stop();
-        if (!face) return stop((hand ? 'מראים יד אחת בלבד. ' : 'נדרשות פנים ברורות של אדם אחד מול המצלמה. ') + fallback);
+        if (!face && !hand) return stop('נדרשות פנים ברורות של אדם אחד מול המצלמה. ' + fallback);
+        if (!face) {
+          pinch = pinchInput(targets);
+          show('מראים יד אחת פתוחה כדי להתחיל מחדש');
+          timer = window.setTimeout(tick, 100);
+          return;
+        }
         const result = Array.isArray(face) ? pinch(face, performance.now()) : read(face, performance.now());
         const name = result.target?.name ?? '';
-        if (result.phase === 'stop') return stop('המסירה נעצרה. ' + fallback);
+        if (result.phase === 'stop') {
+          if (!hand) return stop('המסירה נעצרה. ' + fallback);
+          pinch = pinchInput(targets);
+          show('ננסה שוב עם יד פתוחה');
+          timer = window.setTimeout(tick, 100);
+          return;
+        }
         if (result.phase === 'trigger') {
           closed = true;
           set('idle');
@@ -98,13 +157,14 @@ export function HeadControl({ local, targets, catching, allowPinch, commit }: Pr
       .then((loaded) => {
         if (closed) return loaded.close();
         clearTimeout(timeout);
-        timeout = window.setTimeout(() => stop('הזמן לניסיון הסתיים. ' + fallback), 15000);
+        if (!hand) timeout = window.setTimeout(() => stop('הזמן לניסיון הסתיים. ' + fallback), 15000);
         detector = loaded;
         tick();
       })
       .catch(() => stop(missing, 'missing'));
     return () => {
       closed = true;
+      if (frame) frame.srcObject = null;
       detector?.close();
       clearTimeout(timer);
       clearTimeout(timeout);
@@ -114,9 +174,12 @@ export function HeadControl({ local, targets, catching, allowPinch, commit }: Pr
       window.removeEventListener('blur', cancel);
     };
   }, [state, hand]);
+
   if (!available) return null;
   return (
     <div className="head-trial" data-trial={state}>
+      {state === 'active' && hand && <video className="hand-preview" ref={preview} muted autoPlay playsInline
+        aria-label="תצוגה רחבה של המצלמה שלי לצביטה" />}
       {state === 'idle' ? (
         <button
           onClick={() => {
@@ -147,7 +210,8 @@ export function HeadControl({ local, targets, catching, allowPinch, commit }: Pr
                     {hand ? 'מצמידים אגודל ואצבע, מזיזים את היד לכיוון הדמות ופותחים את האצבעות למסירה.' :
                       catching ? 'לתפיסה מתקרבים אחרי הכיול.' :
                         'מפנים את הראש לכיוון הדמות ומחזיקים לרגע. למסירה למעלה או למטה מרימים או מורידים מעט את הסנטר.'}
-                    {' '}העיבוד במצלמה הפעילה מקומי לפעולה אחת. נתוני התנועה אינם נשמרים.
+                    {' '}{hand ? 'האישור תקף למשחק הכדור הנוכחי. אפשר לעצור בכל רגע.' : 'האישור לפעולה אחת.'}
+                    {' '}העיבוד מקומי ונתוני התנועה אינם נשמרים.
                   </span>
                   <button
                     onClick={() => {
@@ -167,7 +231,7 @@ export function HeadControl({ local, targets, catching, allowPinch, commit }: Pr
           ) : (
             <span role="status">{hint}</span>
           )}
-          <button onClick={() => set('idle')}>{state === 'active' ? 'ביטול הניסוי' : 'חזרה ללחיצה'}</button>
+          <button onClick={() => { consent(null); set('idle'); }}>{state === 'active' ? 'ביטול הניסוי' : 'חזרה ללחיצה'}</button>
         </>
       )}
     </div>

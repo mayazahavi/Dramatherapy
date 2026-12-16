@@ -31,6 +31,27 @@ test('no partial TLS, mixed content, fallback staff key, ambiguous URL or databa
   ])
     assert.throws(() => previewSettings({ ...base, ...setting }))
 })
+test('Render requires an explicit trusted origin, isolated registry mode and platform port', () => {
+  const env = {
+    ...base, STAGE_TLS_CERT: undefined, STAGE_TLS_KEY: undefined,
+    RENDER: 'true', STAGE_RENDER: 'yes', STAGE_SHARED_DB: 'yes', PORT: '10000',
+    RENDER_EXTERNAL_HOSTNAME: 'stage-test.onrender.com', PUBLIC_ORIGIN: 'https://stage-test.onrender.com',
+  }
+  const cfg = previewSettings(env)
+  assert.ok(cfg?.render)
+  assert.equal(cfg.port, 10000)
+  assert.ok(allowSocket(cfg, cfg.port, cfg.host, cfg.origin))
+  assert.equal(allowSocket(cfg, cfg.port, cfg.host, 'http://' + cfg.host), false)
+  for (const invalid of [
+    { RENDER: undefined }, { STAGE_RENDER: undefined }, { STAGE_SHARED_DB: undefined },
+    { PORT: '0' }, { PORT: '' }, { PORT: '65536' }, { STAGE_TLS_KEY: '/tmp/key' },
+    { RENDER_EXTERNAL_HOSTNAME: 'other.onrender.com' }, { PUBLIC_ORIGIN: 'https://other.onrender.com' },
+    { PUBLIC_ORIGIN: 'https://example.com', RENDER_EXTERNAL_HOSTNAME: 'example.com' },
+    { LIVEKIT_URL: 'ws://localhost' }, { DATABASE_URL: '' }, { STAGE_LOOPBACK_MEDIA: 'yes' },
+    { STAGE_MANAGED_STAFF: 'yes' }, { STAGE_STAFF_KEY: 'fixture' }, { NODE_TLS_REJECT_UNAUTHORIZED: '0' },
+  ]) assert.throws(() => previewSettings({ ...env, ...invalid }))
+})
+
 test('secure sockets require the exact public origin and host', () => {
   const config = previewSettings(base)!
   assert.ok(config)

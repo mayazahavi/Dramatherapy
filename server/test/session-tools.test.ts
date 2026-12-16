@@ -321,6 +321,126 @@ test('talking stick follows the speaker and restores the prior rule on release o
   assert.throws(()=>act('h','releaseStick'))
 })
 
+test('a warmup stick starts without a speaker, honors permissions and stays separate from closing', () => {
+  const { rooms, act, child, tools } = setup()
+  const director = () => rooms.view('g')!.director
+  const start = { op: 'director', action: 'warmup', value: 'stick', question: 'שאלת חימום' }
+  const other = rooms.view('h')!.people.find(p => p.simulated)!.id
+  const turn = (id: string) => rooms.act('h', {op: 'director', action: 'turn', id})
+  act('h', 'speech', {mode: 'staff'})
+  assert.throws(() => rooms.act('g', start))
+  rooms.act('h', start)
+  assert.equal(director().phase, 'warmup')
+  assert.equal(director().warmup, 'stick')
+  assert.equal(director().question, 'שאלת חימום')
+  assert.equal(director().turn, '')
+  assert.equal(tools('g').talkingStick, true)
+  assert.equal(rooms.canSpeak('g'), false)
+  assert.throws(() => rooms.act('g', {op: 'director', action: 'turn', id: child.selfId}))
+  turn(child.selfId)
+  assert.equal(rooms.canSpeak('g'), true)
+  rooms.act('h', {op: 'director', action: 'question', value: 'שאלה חדשה'})
+  assert.equal(director().question, 'שאלה חדשה')
+  rooms.act('g', {op: 'director', action: 'skip', value: true})
+  assert.equal(director().skipId, child.selfId)
+  turn(other)
+  assert.equal(rooms.canSpeak('g'), false)
+  rooms.act('h', {op: 'director', action: 'putAway'})
+  assert.equal(director().warmup, 'choose')
+  assert.equal(director().question, '')
+  assert.equal(tools().speech, 'staff')
+  assert.equal(tools().talkingStick, false)
+
+  act('h', 'speech', {mode: 'free'})
+  rooms.act('h', start)
+  assert.equal(rooms.canSpeak('g'), true)
+  turn(other)
+  assert.equal(rooms.canSpeak('g'), false)
+  rooms.act('h', {op:'director', action:'permission', key:'warmup', id:child.selfId, value:false})
+  assert.throws(() => turn(child.selfId))
+  assert.throws(() => rooms.act('h', {...start, first:child.selfId}))
+  rooms.act('h', {op:'director', action:'phase', value:'sharing', question:'שאלת סגירה'})
+  assert.equal(director().turn, '')
+  assert.equal(tools().talkingStick, false)
+  assert.equal(director().question, 'שאלת סגירה')
+  assert.equal(rooms.canSpeak('g'), true)
+})
+
+test('circle props preserve the selected phase, question visibility and scoped speech rules', () => {
+  const { rooms, host, child, tools, act } = setup()
+  const director = () => rooms.view('g')!.director
+  const send = (action: string, fields: Record<string, unknown> = {}) =>
+    rooms.act('h', { op:'director', action, ...fields })
+  for (const phase of ['open', 'checkin', 'warmup', 'sharing']) {
+    const question = phase === 'checkin' || phase === 'sharing'
+    send('phase', { value:phase, question:'שאלת הסבב' })
+    if (question) {
+      send('turn', {id:host.selfId})
+      assert.equal(director().turn, host.selfId)
+      send('questionHidden', {value:true})
+      act('h','speech',{mode:'staff',activityOnly:true})
+    }
+    for (const value of ['ball','object','stick']) {
+      const first = value === 'stick' ? undefined : host.selfId
+      assert.throws(() => rooms.act('g', {op:'director', action:'circleItem',value,first}))
+      send('circleItem',{value, first})
+      assert.equal(director().turn, first ?? '')
+      assert.equal(director().phase, phase)
+      assert.equal(director().question, '')
+      assert.equal(tools().speech, question ? 'staff' : 'free')
+      send('turn',{id:child.selfId})
+      if (value === 'stick') {
+        assert.equal(tools().speech,'turn')
+        assert.equal(rooms.canSpeak('g'),true)
+        send('turn',{id:''})
+        assert.equal(tools().speech,question ? 'staff' : 'free')
+      } else {
+        rooms.act('g',{op:'director', action:'turn',id:host.selfId})
+        assert.equal(director().turn,host.selfId)
+      }
+      send('putAway')
+      assert.equal(director().phase,phase)
+      assert.equal(director().turn,'')
+      assert.equal(tools().speech,question ? 'staff' : 'free')
+      assert.equal(tools().talkingStick,false)
+      if (question) assert.equal(rooms.view('h')!.director.question, 'שאלת הסבב')
+    }
+    send('circle')
+    assert.equal(tools().speech,'free')
+  }
+  send('phase',{value:'stage'})
+  assert.throws(() => send('circleItem',{value:'ball', first:host.selfId}))
+})
+
+test('manual microphone restrictions take precedence over an active talking stick', () => {
+  const { rooms, child, tools, act } = setup()
+  rooms.act('h', {op:'director', action:'circleItem', value:'stick',first:child.selfId})
+  assert.equal(rooms.canSpeak('g'),true)
+  act('h','speech',{mode:'staff'})
+  assert.equal(rooms.canSpeak('g'),false)
+  assert.equal(tools().speech,'staff')
+  rooms.act('h',{op:'director',action:'putAway'})
+  assert.equal(tools().speech,'staff')
+})
+
+test('exercise instructions are private when hidden and can only be edited by staff', () => {
+  const { rooms } = setup()
+  for (const value of ['theatre','motion']) {
+    rooms.act('h',{op:'director',action:'warmup',value})
+    const show = {op:'director',action:'instruction',value:'ננוע יחד'}
+    const hide = {op:'director',action:'questionHidden',value:true}
+    assert.throws(() => rooms.act('g', show))
+    rooms.act('h', show)
+    assert.equal(rooms.view('g')!.director.instruction,show.value)
+    assert.throws(() => rooms.act('g',hide))
+    rooms.act('h',hide)
+    assert.equal(rooms.view('g')!.director.instruction,'')
+    assert.equal(rooms.view('h')!.director.instruction,show.value)
+    rooms.act('h', show)
+    assert.equal(rooms.view('g')!.director.instruction,show.value)
+  }
+})
+
 test('warmup waits for an item and only staff can put it away',()=>{
   const {rooms,child}=setup()
   rooms.act('h',{op:'director',action:'phase',value:'warmup'})

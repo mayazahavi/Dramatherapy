@@ -148,7 +148,8 @@ class Facts {
 
 export class SessionTools {
   private speech: Speech = 'free'
-  private talkingStick = false
+  private legacyStick = false
+  private stickSpeech = false
   private previous?: { phase: string; mode: Speech; ids: string[] }
   private speakers: string[] = []
   private hideNames = false
@@ -193,9 +194,17 @@ export class SessionTools {
     if (this.seen.size >= 512) this.seen.delete(this.seen.values().next().value!)
     this.seen.add(key)
   }
+  private hasStick(r: Room) {
+    return this.legacyStick || r.direction.data.warmup === 'stick'
+  }
+  private currentSpeech(r: Room): Speech {
+    // A prop may sit on top of a temporary round policy. Keep both prior rules
+    // intact until a speaker is chosen and restore them on return or departure.
+    return this.stickSpeech && this.hasStick(r) && r.direction.data.turn ? 'turn' : this.speech
+  }
   speak(r: Room, p: Persona) {
     if (p.isHost) return true
-    switch (this.speech) {
+    switch (this.currentSpeech(r)) {
       case 'free':
         return true
       case 'turn':
@@ -338,14 +347,15 @@ export class SessionTools {
       this.speech = this.previous.mode
       this.speakers = this.previous.ids
       this.previous = undefined
-      this.talkingStick = false
     }
-    if (c.op === 'director' && c.action === 'phase' && c.value === 'sharing' && c.stick === true && d.phase === 'sharing') {
-      this.previous ??= { phase: activity(r), mode: this.speech, ids: this.speakers }
-      this.talkingStick = true
-      this.speech = 'turn'
-      this.speakers = []
-    }
+    if (d.phase !== 'sharing' || d.warmup !== 'choose') this.legacyStick = false
+    if (c.op === 'director' && c.action === 'phase' && c.value === 'sharing' && c.stick === true && d.warmup === 'choose')
+      this.legacyStick = true
+    if (!this.hasStick(r)) this.stickSpeech = false
+    else if (c.op === 'director' && (
+      (c.action === 'phase' && c.stick === true) ||
+      ((c.action === 'circleItem' || c.action === 'warmup') && c.value === 'stick')
+    )) this.stickSpeech = true
     if (c.op === 'approve' && this.mode !== 'off') {
       // New participants have never agreed to the existing collection.
       this.clear()
@@ -354,7 +364,7 @@ export class SessionTools {
     this.facts?.update(r, now)
     if (!this.facts) return
     if (c.op === 'director' && c.action === 'turn' && d.turn && d.turn !== turn) {
-      if (d.phase === 'warmup' && ['object', 'ball'].includes(d.warmup) && turn) this.facts.passes++
+      if (['object', 'ball'].includes(d.warmup) && turn) this.facts.passes++
       else this.facts.turns++
     }
     if (swapped || c.op === 'approveSwap') this.facts.swaps++
@@ -366,11 +376,11 @@ export class SessionTools {
     const live = counts && this.live?.key === JSON.stringify(counts) ? this.live.body : undefined
     return {
       revision: this.revision,
-      speech: this.speech,
+      speech: this.currentSpeech(r),
       canSpeak: this.speak(r, p),
-      speechScoped: !!this.previous,
-      talkingStick: this.talkingStick,
-      speakers: p.isHost ? [...this.speakers] : undefined,
+      speechScoped: !!this.previous || this.stickSpeech,
+      talkingStick: this.hasStick(r),
+      speakers: p.isHost ? (this.currentSpeech(r) === 'selected' ? [...this.speakers] : []) : undefined,
       hideNames: this.hideNames,
       reactions: this.mayReact(p),
       sound: this.feedback.sound,
@@ -470,11 +480,8 @@ export class SessionTools {
         this.effects = []
         break
       case 'releaseStick': {
-        if (!this.talkingStick || this.previous?.phase !== 'sharing') return deny()
-        this.talkingStick = false
-        this.speech = this.previous.mode
-        this.speakers = this.previous.ids
-        this.previous = undefined
+        if (!this.legacyStick) return deny()
+        this.legacyStick = false
         return
       }
       case 'speech': {
@@ -483,7 +490,8 @@ export class SessionTools {
         if (c.activityOnly === true && d.phase !== 'open')
           this.previous ??= { phase: activity(r), mode: this.speech, ids: this.speakers }
         else this.previous = undefined
-        this.talkingStick = false
+        this.legacyStick = false
+        this.stickSpeech = false
         this.speech = c.mode as Speech
         this.speakers = selected
         break

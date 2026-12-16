@@ -3,7 +3,10 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { isAbsolute, join } from 'node:path'
 
-type Preview = { origin: string; host: string; certPath: string; keyPath: string; mediaOrigin: string }
+type Preview = { origin: string; host: string; mediaOrigin: string } & (
+  | { render: true; port: number }
+  | { render: false; certPath: string; keyPath: string }
+)
 type Config = Record<string, string | undefined>
 function checkedUrl(raw: string | undefined) {
   try {
@@ -13,21 +16,17 @@ function checkedUrl(raw: string | undefined) {
   }
 }
 export function previewSettings(env: Config): Preview | null {
-  if ([env.PUBLIC_ORIGIN, env.STAGE_TLS_CERT, env.STAGE_TLS_KEY].every((v) => v === undefined))
+  const render = env.STAGE_RENDER === 'yes'
+  if (env.STAGE_RENDER !== undefined && !render) throw Error('Unknown hosting mode')
+  if (env.RENDER === 'true' && !render) throw Error('Explicit Render mode required')
+  if (!render && [env.PUBLIC_ORIGIN, env.STAGE_TLS_CERT, env.STAGE_TLS_KEY].every((v) => v === undefined))
     return null
   const origin = checkedUrl(env.PUBLIC_ORIGIN)
   if (origin.protocol !== 'https:' || env.PUBLIC_ORIGIN !== origin.origin)
     throw new Error('PUBLIC_ORIGIN must be the exact HTTPS origin without a path or trailing slash')
   const certPath = env.STAGE_TLS_CERT,
     keyPath = env.STAGE_TLS_KEY
-  if (
-    !certPath ||
-    !keyPath ||
-    !isAbsolute(certPath) ||
-    !isAbsolute(keyPath) ||
-    env.NODE_TLS_REJECT_UNAUTHORIZED === '0'
-  )
-    throw new Error('HTTPS preview requires absolute certificate/key paths and TLS verification')
+  if (env.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw Error('TLS verification required')
   const media = checkedUrl(env.LIVEKIT_URL)
   if (
     media.protocol !== 'wss:' ||
@@ -53,7 +52,23 @@ export function previewSettings(env: Config): Preview | null {
     throw new Error(
       'HTTPS preview requires a PostgreSQL URL with sslmode=verify-full as its only parameter',
     )
-  return { origin: origin.origin, host: origin.host, certPath, keyPath, mediaOrigin: media.origin }
+  const shared = { origin: origin.origin, host: origin.host, mediaOrigin: media.origin }
+  if (render) {
+    // Only the explicit platform mode uses upstream TLS and an external bind.
+    // Never derive the public origin from untrusted request headers.
+    const port = Number(env.PORT)
+    if (env.RENDER !== 'true' || origin.host !== env.RENDER_EXTERNAL_HOSTNAME ||
+        !/^[a-z0-9-]+\.onrender\.com$/.test(origin.host) ||
+        !Number.isInteger(port) || port < 1024 || port > 65535 ||
+        certPath || keyPath || env.STAGE_SHARED_DB !== 'yes' ||
+        env.STAGE_MANAGED_STAFF === 'yes' || env.STAGE_LOOPBACK_MEDIA === 'yes' ||
+        env.STAGE_STAFF_KEY || env.STAGE_STAFF_KEY_2 || env.STAGE_LOCAL_TEST_PASSWORD)
+      throw Error('Render requires a matching service hostname, PORT and shared test registry')
+    return { ...shared, render: true, port }
+  }
+  if (!certPath || !keyPath || !isAbsolute(certPath) || !isAbsolute(keyPath))
+    throw new Error('HTTPS preview requires absolute certificate/key paths')
+  return { ...shared, render: false, certPath, keyPath }
 }
 export function allowSocket(preview: Preview | null, port: number, host?: string, origin?: string, webPort?: number) {
   if (preview) return host === preview.host && origin === preview.origin

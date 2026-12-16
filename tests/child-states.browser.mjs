@@ -222,6 +222,11 @@ try {
   await close();
   await act('endActivity', { value: 'circle' });
   await launch(friend.id, id);
+  await cmd('size', { id: friend.id, value: 1.25 });
+  await act('prop', { target: friend.id, kind: 'hat' });
+  await act('appendInk', { target: friend.id, strokes: [
+    { tool: 'line', color: '#2061af', width: 5, points: [[32, 16], [65, 16]] },
+  ] });
   await click('התפקיד שלי');
   await shot(12);
   await mobile();
@@ -235,15 +240,39 @@ try {
   await panel.getByText('ממתינים לאישור המטפלת.').waitFor();
   await shot(16);
   const actor = (who) => p.locator('.actor[data-id="' + who + '"]');
-  const left = (who) => actor(who).evaluate((el) => parseFloat(el.style.left));
+  // Closing the tools panel makes the field wider. Compare positions within it.
+  const left = (who) => actor(who).evaluate((el) =>
+    Math.round(1000 * parseFloat(el.style.left) / el.closest('.studio-field').clientWidth));
   const before = (await left(id)) - (await left(friend.id));
   await act('approveSwap', { ref: state.director.swap.ref });
   await panel.locator('.child-role strong').getByText('נהגת').waitFor();
   await shot(17);
-  assert.equal((await left(id)) - (await left(friend.id)), before, 'roles change in place');
+  const sizeOf = (who) => actor(who).locator('.figure').evaluate(el => Number(el.style.getPropertyValue('--body-scale')));
+  async function verifyCostume(driver, passenger) {
+    const items = '.hat-anchor .stage-prop, .actor-body .applied-drawing';
+    assert.equal(await actor(driver).locator(items).count(), 2);
+    assert.equal(await actor(passenger).locator(items).count(), 0);
+  }
+  async function verifySwap() {
+    await actor(id).getByText('נהגת', { exact: true }).waitFor();
+    assert.equal((await left(id)) - (await left(friend.id)), -before);
+    assert.equal(await sizeOf(id), 1.25);
+    assert.equal(await sizeOf(friend.id), 1);
+    await verifyCostume(id, friend.id);
+  }
+  await verifySwap();
   assert.equal(await actor(id).locator('.self-suffix').count(), 1);
   assert.equal(await actor(friend.id).locator('.self-suffix').count(), 0);
   await close();
+  await p.reload();
+  await verifySwap();
+  if (state.director.activityPaused) await act('pauseActivity', { value: false });
+  await act('restoreRoles');
+  await actor(friend.id).getByText('נהגת', { exact: true }).waitFor();
+  assert.equal((await left(id)) - (await left(friend.id)), before);
+  assert.equal(await sizeOf(id), 1);
+  assert.equal(await sizeOf(friend.id), 1.25);
+  await verifyCostume(friend.id, id);
   await act('endActivity', { value: 'circle' });
   await launch(id, friend.id);
   await act('leadDirecting', { id, value: true });
@@ -322,16 +351,17 @@ try {
   await click('אביזרים');
   await click('כתר');
   await shot(22);
-  await click('ציור');
-  const ink = panel.getByLabel('משטח יצירה');
+  await click('ציור על הגוף');
+  const ink = p.getByLabel('ציור ישיר על הגוף');
   await ink.focus();
   await ink.press('Space');
   await ink.press('ArrowRight');
   await ink.press('ArrowUp');
   await ink.press('Space');
   await shot(23);
-  await click('החלה על הדמות');
   await until(() => state.director.drawings.some((q) => q.target === id));
+  await click('סיימתי');
+  await click('הכלים שלי');
   await click('רקע');
   await click('בית');
   await p.locator('.backdrop.home').waitFor();

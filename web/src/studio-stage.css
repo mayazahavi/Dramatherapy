@@ -1115,11 +1115,19 @@
 .shared-studio .circle-mid:has(.round-edit) {z-index:12;width:min(380px,90%)}
 .round-edit {
   width:100%;pointer-events:auto;background:white;padding:10px;
+  max-height:min(84cqh, 100dvh - 170px); overflow:auto;
   border-radius:14px;box-shadow:0 6px 24px #34243f30;
 }
-.round-edit input {width:100%;padding:9px;border:1px solid #8e77a3;border-radius:8px;margin-bottom:6px}
+.round-edit label {display:grid;gap:4px;text-align:right;color:#412c50;font-size:14px}
+.round-edit :is(select,input) {width:100%;min-width:0;padding:9px;border:1px solid #8e77a3;border-radius:8px;margin-bottom:6px;background:white;color:#34243f;font:inherit}
 .round-edit button {background:white;color:#5a326b;border:0;padding:8px;cursor:pointer;border-radius:8px}
-.round-edit button:first-of-type {background:#633c81;color:white}
+.round-edit button:hover {background:#efe4f6}
+.round-edit > button:first-of-type {background:#633c81;color:white}
+@container (height < 320px) {
+  .round-edit {padding:6px}
+  .round-edit :is(select,input) {padding:5px;margin-bottom:4px}
+  .round-edit button {min-height:32px;padding:4px 8px}
+}
 .shared-studio .talk-stick {
   position: absolute;
   top: 24%;

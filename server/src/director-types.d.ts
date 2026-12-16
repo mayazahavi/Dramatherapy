@@ -12,10 +12,10 @@ export type Permission = [
 export type Permissions = Record<Permission, boolean>
 export type Phase = 'open' | 'checkin' | 'warmup' | 'stage' | 'sharing'
 export type Movement = 'guided' | 'free' | 'locked'
-export type Warmup = 'ball' | 'object' | 'theatre' | 'motion'
+export type Warmup = 'ball' | 'object' | 'theatre' | 'motion' | 'stick'
 export type Role = { id: string; role: string; slot?: number }
 export type DrawStroke = {
-  followsRole?: true
+  followsRole?: boolean
   independent?: true
   id?: string
   author?: string
@@ -99,6 +99,7 @@ export type Director = {
   pausedBy: string[]
   artConsent: string[]
   cast: Role[]
+  rehearsalOrder?: string[]
   originalCast: Role[]
   activityPaused: boolean
   // View-only availability flags. Pending request identities are private.

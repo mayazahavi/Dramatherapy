@@ -131,6 +131,13 @@ test(
     }
     await assert.rejects(connect('https://invalid.example'))
     const client = await connect(origin)
+    for (const op of ['registerStaff', 'resetPassword', 'signIn', 'create', 'joinHost']) {
+      const denied = await client.timeout(2000).emitWithAck('command', {
+        op, credential: op === 'registerStaff' || op === 'resetPassword' ? {} : 'fixture',
+      })
+      assert.equal(denied.ok, false)
+      assert.match(denied.error, /נדרש חשבון פעיל/)
+    }
     const result = await client
       .timeout(2000)
       .emitWithAck('command', { op: 'create', seed: true, name: 'fixture' })

@@ -12,6 +12,7 @@ import { useMediaActivity } from '@stage/media/react';
 import { BodyHandle } from './BodySize';
 import { Portrait } from './Portrait';
 import { poses } from './Activities';
+import { roundQuestions } from './roundQuestions';
 import { Icon, colorNumber, colorSets, sceneNames } from './Art';
 import { Paper, WorkshopScene, type Drawing, type WorkshopState } from './Workshop';
 import { ChairArt, PropArt, catalog, Ink, type Kind } from './CreativeArt';
@@ -304,7 +305,9 @@ function Avatar({
   children: ReactNode;
 }) {
   const d = stage.room?.director;
-  const stick=useChestReturn(!!stage.room?.isHost,()=>void stage.send?.({op:'session',action:'releaseStick'}));
+  const stick = useChestReturn(!!stage.room?.isHost, () => void stage.send?.(
+    d?.warmup === 'stick' ? direct('putAway') : { op: 'session', action: 'releaseStick' },
+  ));
   const [W, H] = size,
     center: Point = [box.x, box.y];
   const select = choose ?? (!p.isHost && stage.movement?.select ? () => stage.movement?.select?.(p.id) : undefined);
@@ -327,7 +330,7 @@ function Avatar({
     stage.onChooseRecipient &&
     stage.room?.selfId !== p.id &&
     stage.room?.status === 'active' &&
-    d?.phase === 'warmup' &&
+    d && !d.stageOpen &&
     ['ball', 'object'].includes(d.warmup) &&
     d.pass !== 'guided' && !d.catchUntil &&
     d.turn === stage.room.selfId &&
@@ -355,6 +358,16 @@ function Avatar({
   return (
     <div
       {...attrs}
+      {...(!active && choose && !canReceive ? {
+        tabIndex: 0,
+        role: 'group',
+        onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
+          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          choose();
+        },
+      } : {})}
       data-id={p.id}
       data-chosen={picked || undefined}
       data-selectable={(!active && !!choose && !canReceive) || undefined}
@@ -380,11 +393,13 @@ function Avatar({
         w < 58 ? 'tiny-avatar' : '',
       ].join(' ')}
       aria-label={
-        active && p.isHost && stage.room?.seeded && d?.stageOpen && choose
+        doubleSource && stage.room?.isHost
+          ? 'בחירת ' + p.name + ' ככפיל בלחיצה, בגרירה לבמה או במקש Enter'
+          : active && p.isHost && stage.room?.seeded && d?.stageOpen && choose
           ? p.name + ' · ' + (box.stage ? 'חזרה לקהל' : 'עלייה לבמה') + ' בגרירה או בלחיצה על Enter'
           : active
           ? 'הזזת ' + p.name + ' בגרירה או במקשי החצים' + (select ? ' · Enter לפעולות' : '')
-          : undefined
+          : choose && !canReceive ? p.name + ' · Enter לבחירה' : undefined
       }
       style={
         {
@@ -442,7 +457,7 @@ function Avatar({
             style={{ backgroundColor: expression }}
           />
         )}
-        {turn && d?.phase==='sharing' && stage.room?.tools?.talkingStick &&
+        {turn && stage.room?.tools?.talkingStick &&
           <span {...stick.handlers} role="img" aria-label="מקל הדיבור" className="talk-stick" data-return={stage.room.isHost||undefined} onClick={e=>e.stopPropagation()}><PropArt kind="stick" color="#d79132"/></span>}
         {motionFace && <span className="studio-motion-face" role="img" aria-label={motionFace.label}>{motionFace.icon}</span>}
         {d?.hands?.includes(p.id) && (
@@ -552,39 +567,58 @@ function RoundQuestion({room,subtitle,send}:{room:Snapshot;subtitle?:string;send
   const act=async (action:string,fields:Record<string,unknown>)=>{
     if(await send(direct(action,fields))) edit(null);
   };
-  const prompts=d.phase==='sharing'
-    ? ['מה אני לוקח מהמפגש?', 'מה נגע בי בסיפור?', 'איך אני מרגיש עכשיו?']
-    : ['איך הגעתי היום למפגש?', 'איזו תחושה הבאתי איתי?', 'אם הייתי צבע, איזה צבע הייתי היום?'];
+  const exercise = d.phase === 'warmup' && (d.warmup === 'motion' || d.warmup === 'theatre') ? d.warmup : null;
+  const text = exercise ? d.instruction : d.question;
+  const prompts = roundQuestions[exercise ?? (d.phase === 'sharing' ? 'sharing' : d.phase === 'checkin' ? 'checkin' : 'stick')];
+  const cue = exercise === 'motion' ? 'תנועה חופשית. לחצו על דמות כדי לבחור מי ידגים'
+    : exercise === 'theatre' ? 'לחצו על דמות כדי לבחור מי יתחיל'
+    : room.tools?.talkingStick ? 'לחצו על דמות כדי לתת לה את המקל'
+    : room.tools?.speech === 'free' ? 'שיתוף חופשי' : undefined;
   if (value === null) {
-    if (d.questionHidden || !d.question) return (
-      <button type="button" className="round-add" aria-label="הוספת שאלה" title="הוספת שאלה"
-        onClick={() => edit(d.question)}>
-        <Icon name="plus" />
-      </button>
-    );
+    const add = exercise ? 'הוספת הנחיה' : 'הוספת שאלה';
     return (
       <div className="round-question">
-        <CenterPrompt title={d.question} subtitle={subtitle ?? (room.tools?.speech === 'free' ? 'שיתוף חופשי' : undefined)}/>
-        <button type="button" aria-label="עריכת שאלת הסבב" onClick={() => edit(d.question)}>
-          <Icon name="pencil" />עריכה
-        </button>
+        {d.questionHidden || !text ? <>
+          <button type="button" className="round-add" aria-label={add} title={add}
+            onClick={() => edit(text)}>
+            <Icon name="plus" />
+          </button>
+          {(exercise || d.warmup === 'stick') && <span role="status">{subtitle ?? cue}</span>}
+        </> : <>
+          <CenterPrompt title={text} subtitle={subtitle ?? cue}/>
+          <button type="button" aria-label={exercise ? 'עריכת הנחיה' : 'עריכת שאלת הסבב'} onClick={() => edit(text)}>
+            <Icon name="pencil" />עריכה
+          </button>
+        </>}
+        {exercise && d.turn && <button type="button" onClick={()=>act('turn',{id:''})}>
+          {exercise === 'motion' ? 'חזרה לתנועה חופשית' : 'סיום התור'}
+        </button>}
       </div>
     );
   }
   return (
     <form className="round-edit" onSubmit={e=>{
       e.preventDefault();
-      if(value.trim())void act('question',{value:value.trim()});
+      if(value.trim())void act(exercise ? 'instruction' : 'question',{value:value.trim()});
     }} onKeyDown={e=>{if(e.key==='Escape')edit(null)}}>
-      <input aria-label="שאלת הסבב" autoFocus onFocus={e=>e.target.select()} maxLength={240}
-        list="round-presets" value={value} onChange={e=>edit(e.target.value)}/>
-      <datalist id="round-presets">{prompts.map(p=><option key={p}>{p}</option>)}</datalist>
-      <button disabled={!value.trim()}>הצגת השאלה לכולם</button>
+      <label>
+        {exercise ? 'בחירת תרגיל' : 'בחירת שאלה'}
+        <select value={prompts.includes(value) ? value : ''} onChange={e=>edit(e.target.value)}>
+          <option value="">{exercise ? 'הנחיה משלי' : 'שאלה משלי'}</option>
+          {prompts.map(p=><option key={p}>{p}</option>)}
+        </select>
+      </label>
+      <label>
+        {exercise ? 'אפשר לערוך או לכתוב הנחיה משלך' : 'אפשר לערוך או לכתוב שאלה משלך'}
+        <input aria-label={exercise ? 'הנחיה לתרגיל' : 'שאלת הסבב'} autoFocus onFocus={e=>e.target.select()} maxLength={240}
+          placeholder={exercise ? 'כתבי כאן הנחיה' : 'כתבי כאן שאלה'} value={value} onChange={e=>edit(e.target.value)}/>
+      </label>
+      <button disabled={!value.trim()}>{exercise ? 'הצגת הנחיה' : 'הצגת השאלה לכולם'}</button>
       <button type="button" onClick={()=>edit(null)}>ביטול</button>
       <div>
-        {!d.questionHidden && !!d.question &&
-          <button type="button" onClick={()=>act('questionHidden',{value:true})}>הסתרת השאלה</button>}
-        {room.tools?.speech!=='turn' && d.turn &&
+        {!d.questionHidden && !!text &&
+          <button type="button" onClick={()=>act('questionHidden',{value:true})}>{exercise ? 'הסתרת ההנחיה' : 'הסתרת השאלה'}</button>}
+        {!exercise && !['ball','object'].includes(d.warmup) && room.tools?.speech!=='turn' && d.turn &&
           <button type="button" onClick={()=>act('turn',{id:''})}>שיתוף חופשי</button>}
       </div>
     </form>
@@ -664,7 +698,8 @@ export function Stage(props: StageProps) {
   const top = offset + H * 0.045;
   const chair =
     open && d?.chair.visible ? chairRegion(sceneBox, W / 2, top - offset, d.chair) : undefined;
-  const slots = arrange(W, H, roster, open, middle, overlays, d?.cast, chair);
+  const roles = d?.cast.length ? d.cast : d?.rehearsalOrder?.map(id => ({ id }));
+  const slots = arrange(W, H, roster, open, middle, overlays, roles, chair);
   useLayoutEffect(() => {
     if (movement?.layout)
       movement.layout.current = Object.fromEntries(
@@ -679,14 +714,10 @@ export function Stage(props: StageProps) {
   const audienceTop = Math.min(H * 0.78, ...slots.filter(p => !p.stage).map(p => p.y - p.h / 2));
   const selected = slots.find((q) => q.id === d?.turn);
   const label = online.find((q) => q.id === d?.turn)?.name;
-  const isWarm = d?.phase === 'warmup',
-    handoff = isWarm && ['ball', 'object'].includes(d.warmup);
-  const q =
-    (d?.phase === 'checkin' || d?.phase === 'sharing'
-      ? (d.questionHidden ? '' : d.question)
-      : d?.phase === 'warmup'
-        ? d.instruction
-        : '') || '';
+  const handoff = !!d && !open && ['ball', 'object'].includes(d.warmup);
+  const exercise = warmup === 'motion' || warmup === 'theatre';
+  const round = d?.phase === 'checkin' || d?.phase === 'sharing' || d?.warmup === 'stick';
+  const q = d && !d.questionHidden ? (round ? d.question : exercise ? d.instruction : '') : '';
   const paper = d?.drawings.find((x) => !x.target);
   const pressure = !!d?.activityPaused || !!d?.warmupPaused;
   const available = !!room && !!send && room.status === 'active' && !pressure;
@@ -726,7 +757,7 @@ export function Stage(props: StageProps) {
   }
   useLayoutEffect(() => {
     close();
-  }, [d?.phase, d?.turnSeq, d?.lead, actionable, room?.roomId]);
+  }, [d?.phase, d?.turnSeq, d?.lead, actionable, room?.roomId, props.placingDouble]);
   const chosen = online.filter(p => ids.includes(p.id));
   const focus = slots.find(s => s.id === chosen[0]?.id);
   const child = room && !room.isHost ? childActions(room) : null;
@@ -764,11 +795,11 @@ export function Stage(props: StageProps) {
     turnText = label + ' יחד עם ' + online.find(p => p.id === d.improvPartner)?.name;
   if (warmup === 'motion' && d && label)
     turnText = 'הדגמה של ' + label + ' · ' + poses[d.poses[d.turn] || 'neutral'];
-  if (!room?.isHost && room?.selfId === d?.turn && (d?.phase === 'checkin' || d?.phase === 'sharing'))
+  if (!room?.isHost && room?.selfId === d?.turn && round && !handoff)
     turnText = 'עכשיו תורך לשתף';
   const prompt =
     warmup === 'motion'
-      ? 'מסתכלים על התנועה ומחקים אותה'
+      ? 'אפשר להתחיל בתנועה חופשית'
       : warmup === 'theatre'
         ? 'מחכים לבחירת שחקן'
         : '';
@@ -790,8 +821,9 @@ export function Stage(props: StageProps) {
       aria-label={open ? 'במה משותפת בסצנת ' + (backdrop ? 'רקע אישי' : sceneNames[scene]) : 'מעגל שיחה בחדר ניטרלי'}
     >
       {removal.controls}
-      {trial && d && (canCatch || targets.length > 0) &&
-        <HeadControl key={JSON.stringify([room!.roomId,room!.selfId,d.phase,d.turnSeq,canCatch,W,H,targets])}
+      {trial && d && (canCatch || targets.length > 0 || handoff && d.warmup === 'ball') &&
+        <HeadControl key={JSON.stringify([room!.roomId,room!.selfId,d.phase,d.warmup])}
+          turnKey={JSON.stringify([d.turnSeq,canCatch,W,H,targets])}
           local={() => theater.current?.querySelector<HTMLVideoElement>('.studio-person[data-local] .face video, .studio-person .face video.demo-camera') ?? null}
           targets={targets} catching={canCatch} allowPinch={!!handoff && d.warmup === 'ball'}
           commit={id => void send!(canCatch ? direct('catch') : direct('turn',{id}))} />}
@@ -850,13 +882,13 @@ export function Stage(props: StageProps) {
             {center}
           </div>
         )}
-        {(question || (actionable && room?.isHost && (d?.phase==='checkin'||d?.phase==='sharing'))) && !drawing && (
+        {(question || (actionable && room?.isHost && (round || exercise))) && !drawing && (
           <div
             className={'circle-mid ' + (open || middle ? 'above-actors' : '')}
             style={{ top: open || middle ? H * 0.075 : handoff ? H * 0.37 : H * 0.5 }}
           >
-            {actionable && room?.isHost && d && ['checkin','sharing'].includes(d.phase) ?
-              <RoundQuestion key={d.phase+d.question} room={room} subtitle={label ? turnText : undefined} send={send!}/> :
+            {actionable && room?.isHost && d && (round || exercise) ?
+              <RoundQuestion key={d.phase+d.warmup+d.question+d.instruction} room={room} subtitle={label ? turnText : undefined} send={send!}/> :
               <CenterPrompt title={question} small={!!(open || middle || handoff)}
                 subtitle={!pressure && q && label ? turnText : undefined}/>}
           </div>
@@ -877,7 +909,10 @@ export function Stage(props: StageProps) {
         )}
         {slots.map((slot) => {
           const p = online.find((q) => q.id === slot.id)!;
-          const inCast = !!d?.cast.some(a => a.id === p.id);
+          const castIndex = d?.cast.findIndex(a => a.id === p.id) ?? -1;
+          const inCast = castIndex >= 0;
+          const bodyOrder = inCast ? d?.cast[castIndex].slot ?? castIndex :
+            d?.rehearsalOrder?.indexOf(p.id) ?? cast.indexOf(slot);
           const demoSelf = p.isHost && room?.seeded && room.selfId === p.id;
           const directStage = actionable && d?.stageOpen && !s && !p.isHost && !slot.pairedWith;
           const hostStage = actionable && d?.stageOpen && !s && demoSelf;
@@ -889,6 +924,10 @@ export function Stage(props: StageProps) {
             !d.roleInvites.some(i => i.id === p.id) && (room!.isHost
               ? can(d, p.id, 'double')
               : p.id === room!.selfId && child?.double && d.movement !== 'locked' && can(d, p.id, 'move')));
+          const chooseDouble = canDouble ? () => {
+            close();
+            void send!(direct('double', { id: p.id, target: d.lead, atLead: true }));
+          } : undefined;
           const returningDouble = actionable && double?.id === p.id && !s;
           const canReturn = (hostStage && slot.stage) ||
             (((directStage && inCast) || returningDouble) && (room!.isHost || p.id === room!.selfId));
@@ -912,10 +951,9 @@ export function Stage(props: StageProps) {
                       const px = pointer[0] - bounds.left, py = pointer[1] - bounds.top - offset;
                       if (px < 0 || px > W || py < 0 || py > H) return;
                       if ((directStage || hostStage) && !slot.stage) {
-                        if (canDouble && doubleZones.some(box =>
-                          Math.abs(px - box.x) <= box.w / 2 && Math.abs(py - box.y) <= box.h / 2)) {
-                          close();
-                          void send!(direct('double', {id: p.id, target: d.lead, atLead: true}));
+                        if (chooseDouble && (room!.isHost ? py < audienceTop : doubleZones.some(box =>
+                          Math.abs(px - box.x) <= box.w / 2 && Math.abs(py - box.y) <= box.h / 2))) {
+                          chooseDouble();
                         } else if ((canEnter || hostStage) && py < audienceTop) {
                           close();
                           void send!(direct('stageActor', { id: p.id, value: true }));
@@ -959,21 +997,22 @@ export function Stage(props: StageProps) {
           } : undefined;
           const takeTurn = actionable && room!.isHost && d && !multi &&
             (handoff ? d.passTargets.includes(p.id) :
-            !p.isHost && (d.phase === 'checkin' || d.phase === 'sharing' ||
-              d.phase === 'warmup' && d.warmup !== 'choose' && can(d, p.id, 'warmup')));
-          const choose = takeTurn ? () => void send!(direct('turn', {id:p.id}))
+            d.warmup === 'stick' ? (p.isHost || can(d,p.id,'warmup')) :
+            round || (exercise && !p.isHost && can(d, p.id, 'warmup')));
+          const choose = chooseDouble && room?.isHost ? chooseDouble
+            : takeTurn ? () => void send!(direct('turn', {id:p.id}))
             : hostStage ? () => void send!(direct('stageActor', {id:p.id, value:!slot.stage}))
             : quick;
           return (
             <Avatar
-              quick={quick}
+              quick={chooseDouble && room?.isHost ? undefined : quick}
               choose={choose}
               picked={!!editableSelection && ids.includes(p.id)}
               key={p.id}
               person={p}
               slot={slot}
               stage={props}
-              order={p.isHost ? cast.length : cast.indexOf(slot)}
+              order={p.isHost ? cast.length : bodyOrder}
               index={colorNumber(p.id, people)}
               size={[W, H]}
               isDouble={p.id === twin?.id}

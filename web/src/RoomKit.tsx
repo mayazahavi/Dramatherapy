@@ -208,7 +208,11 @@ export function Requests({ r, send }: Base) {
   const d = r.director,
     a = d.swap,
     b = d.double;
-  const role = (id: string) => d.cast.find((x) => x.id === id)?.role;
+  const actorName = (id: string) => {
+    const role = d.cast.find((x) => x.id === id)?.role;
+    const name = getName(r, id);
+    return role ? name + ' (' + role + ')' : name;
+  };
   return (
     <>
       {d.hands?.map((id) => (
@@ -284,7 +288,7 @@ export function Requests({ r, send }: Base) {
         <div className="dt-block" aria-live="polite">
           <strong>בקשת חילופי תפקידים</strong>
           <p>
-            {getName(r, a.from)} ({role(a.from)}) עם {getName(r, a.to)} ({role(a.to)})
+            {actorName(a.from)} עם {actorName(a.to)}
           </p>
           {a.approved ? (
             <small>ממתינים להסכמה של {a.pendingIds.map(id => getName(r,id)).join(', ')}</small>

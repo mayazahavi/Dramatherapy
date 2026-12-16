@@ -1,4 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react';
+import { useSpeakerTest } from './useSpeakerTest';
 import { Icon } from './Art';
 import { direct } from './director';
 import {
@@ -84,7 +85,7 @@ export function Menu({ r, go, send, chosen }: Panels) {
             }
           }}>{p.name}</button>)}
         </> : <>
-          <span role="status">גררו כפיל ליד בעל הסיפור</span>
+          <span role="status">לבחירת כפיל לחצו על דמות בקהל או גררו אותה לבמה</span>
           <button onClick={() => go('double', 'options')}>בחירה לפי שם</button>
         </>}
       </div>
@@ -94,7 +95,7 @@ export function Menu({ r, go, send, chosen }: Panels) {
     const title = k === 'stage' ? 'מעבר לבמה' : labels[k];
     return <button key={k} onClick={() => go(k)} aria-label={title} title={title}
       disabled={k === 'swap' ? actors.length < 2 || d.swapBusy || d.activityPaused :
-        k === 'double' && (d.activityPaused || d.swapBusy)}
+        k === 'double' && (!d.cast.length || d.activityPaused || d.swapBusy)}
       aria-current={d.phase === k ? 'step' : undefined}>
       {symbols[k]}{short[k]}
     </button>
@@ -111,9 +112,9 @@ export function Menu({ r, go, send, chosen }: Panels) {
             ? { visible: false, name: '' } : { visible: true, x: 50, y: 55 }))}>
           {symbols.chair}{d.chair.visible ? 'הסרת כיסא' : 'כיסא ריק'}
         </button>
-        {d.cast.length > 1 && link('swap')}
-        {d.cast.length > 0 && link('double')}
-        {d.cast.length > 0 && link('roles')}
+        {link('swap')}
+        {link('double')}
+        {link('roles')}
       </div>}
       {playing && <div role="group" aria-label="בקרת חימום">
         <button onClick={() => send(direct('warmupPaused', { value: !d.warmupPaused }))}>
@@ -128,6 +129,7 @@ type Media = ReturnType<typeof useStageMedia>;
 export function Devices({ media }: { media: Media }) {
   const [list, update] = useState<MediaDeviceInfo[]>([]),
     [choices, set] = useState(readDeviceChoice);
+  const { sound, testing, checkSound } = useSpeakerTest(choices.speakerId);
   useEffect(() => {
     let live = true;
     const api = navigator.mediaDevices;
@@ -157,7 +159,9 @@ export function Devices({ media }: { media: Media }) {
               onChange={e => media.playback.setListen(e.target.checked)}
             />
           </label>
-          <small>כדי למנוע הד בהדגמה, כדאי להשאיר את האפשרות כבויה ולהפעיל מיקרופון רק בחלון אחד.</small>
+          <small role="status">{media.playback.listen
+            ? 'השמע בין החלונות פועל. כדאי להשתמש באוזניות כדי למנוע הד.'
+            : 'השמע בין החלונות בדפדפן הזה מושתק כדי למנוע הד. לבדיקה עם אוזניות אפשר להפעיל אותו כאן.'}</small>
         </>
       )}
       {(
@@ -194,6 +198,10 @@ export function Devices({ media }: { media: Media }) {
           </label>
         );
       })}
+      <button type="button" onClick={() => void checkSound()} disabled={testing}>
+        {testing ? 'משמיע צליל' : 'בדיקת רמקולים'}
+      </button>
+      {sound && <small role="status">{sound}</small>}
     </>
   );
 }
