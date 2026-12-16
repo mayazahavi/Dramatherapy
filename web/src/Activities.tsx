@@ -606,7 +606,7 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'doubl
             <Pick title="בחירת כפיל" people={audience} value={from} change={setA} />
             <Pick title="דמות מטרה" people={actors} value={to} change={setB} />
             <button className="primary"
-              onClick={() => send(direct('double', { id: from, target: to, body: true }))}>
+              onClick={() => send(direct('double', { id: from, target: to, body: true, immediate: true }))}>
               הוספת כפיל
             </button>
             {r.seeded && (

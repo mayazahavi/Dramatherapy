@@ -119,16 +119,15 @@ try {
   const before = (await x(first)) - (await x(second));
   await pressEnabled(staff, "החלפת תפקידים על הבמה");
   assert.equal(await button(side, "אישור החלפה").count(), 0);
-  if (!(await button(actor, "כן, להחליף").isVisible())) await pressEnabled(actor, "בקשה שממתינה לאישור שלך");
-  await pressEnabled(actor, "כן, להחליף");
-  assert.equal(await first.getByText("נוסע", { exact: true }).count(), 0);
-  if (!(await button(denied, "כן, להחליף").isVisible())) await pressEnabled(denied, "בקשה שממתינה לאישור שלך");
-  await pressEnabled(denied, "כן, להחליף");
   await first.getByText("נוסע", { exact: true }).waitFor();
+  for (const peer of [actor, denied]) {
+    await peer.locator(".onstage").filter({ hasText: "דמות א" }).getByText("נוסע", { exact: true }).waitFor();
+    assert.equal(await button(peer, "כן, להחליף").count(), 0);
+  }
   assert.equal((await x(first)) - (await x(second)), -before);
   assert.equal(await track(), video);
   assert.equal(await second.locator(".face video").count(), 0);
-  console.log("PASS approved role swap exchanged positions and kept the remote camera track with its owner.");
+  console.log("PASS instant facilitator role swap exchanged positions and kept the remote camera track with its owner.");
   await pressEnabled(actor, "כיבוי מצלמה");
   await staff.waitForFunction(
     () => document.querySelectorAll(".face video").length === 1,

@@ -902,7 +902,7 @@ export function Stage(props: StageProps) {
             style={{left: swapControl.x, top: swapControl.y}}
             onClick={() => {
               close();
-              void send!(direct('swap', { from: cast[0].id, to: cast[1].id }));
+              void send!(direct('swap', { from: cast[0].id, to: cast[1].id, immediate: true }));
             }}>
             <Icon name="swap" />
           </button>
@@ -926,7 +926,7 @@ export function Stage(props: StageProps) {
               : p.id === room!.selfId && child?.double && d.movement !== 'locked' && can(d, p.id, 'move')));
           const chooseDouble = canDouble ? () => {
             close();
-            void send!(direct('double', { id: p.id, target: d.lead, atLead: true }));
+            void send!(direct('double', { id: p.id, target: d.lead, atLead: true, immediate: room!.isHost }));
           } : undefined;
           const returningDouble = actionable && double?.id === p.id && !s;
           const canReturn = (hostStage && slot.stage) ||

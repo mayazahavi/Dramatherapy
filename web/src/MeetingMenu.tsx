@@ -80,7 +80,7 @@ export function Menu({ r, go, send, chosen }: Panels) {
           {actors.map(p => <button key={p.id} aria-pressed={p.id === first?.id} onClick={() => {
             if (!first || first.id === p.id) select(first ? '' : p.id);
             else {
-              void send(direct('swap', { from: first.id, to: p.id }));
+              void send(direct('swap', { from: first.id, to: p.id, immediate: true }));
               go('menu');
             }
           }}>{p.name}</button>)}

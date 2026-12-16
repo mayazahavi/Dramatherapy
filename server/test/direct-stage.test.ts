@@ -274,7 +274,31 @@ test('X-05 second performer explicitly opts in and can withdraw', () => {
   assert.equal(state().skipId, '')
 })
 
-test('X-08 both real participants must consent to a host-initiated double', () => {
+test('only staff can direct swap and double immediately in a non-demo room', () => {
+  const { host, act, ids: [a, b, c], state } = fixture()
+  host('launch', { lead: a, cast: [{ id: a, role: 'א' }, { id: b, role: 'ב' }] })
+  const swap = { from: a, to: b, immediate: true }
+  const twin = { id: c, target: a, atLead: true, immediate: true }
+  assert.throws(() => act('guest0', 'swap', swap))
+  assert.throws(() => act('guest2', 'double', twin))
+  host('permission', { key: 'swap', id: b, value: false })
+  assert.throws(() => host('swap', swap))
+  host('permission', { key: 'swap', id: b, value: true })
+  host('swap', swap)
+  assert.equal(state('guest0').swap, null)
+  assert.equal(state('guest0').cast.find(x => x.id === a)?.role, 'ב')
+  host('permission', { key: 'double', id: c, value: false })
+  assert.throws(() => host('double', twin))
+  host('permission', { key: 'double', id: c, value: true })
+  host('double', twin)
+  const active = state('guest2').double!
+  assert.deepEqual(active.pendingIds, [])
+  assert.ok(active.approved && active.accepted)
+  act('guest2', 'stopDouble', { ref: active.ref })
+  assert.equal(state().double, null)
+})
+
+test('X-08 both real participants must consent to a proposed double', () => {
   const {
     host,
     act,

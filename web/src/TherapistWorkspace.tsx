@@ -94,7 +94,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
       const actors = swapActors(r);
       if (actors.length < 2 || d.swapBusy || d.activityPaused) return;
       if (actors.length === 2) {
-        void send(direct('swap', { from: actors[0].id, to: actors[1].id }));
+        void send(direct('swap', { from: actors[0].id, to: actors[1].id, immediate: true }));
         go('menu');
       } else go('menu', 'choosePair');
       return;

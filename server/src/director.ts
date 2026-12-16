@@ -1525,9 +1525,15 @@ export class Direction {
       sync()
       return
     }
-    // An explicit request is the requester's own consent. A facilitator
-    // suggesting a pairing cannot stand in for either real participant.
-    const pendingFor = (ids: string[]) => ids.filter((id) => id !== p.id && !child(r, id).simulated)
+    // A facilitator directing the stage is a distinct action from proposing
+    // a pairing. Participant proposals still require the other party's reply.
+    const immediate = c.immediate === true
+    if (immediate) {
+      host(p)
+      check((action === 'swap' || action === 'double') && c.asRequest !== true && d.stageOpen)
+    }
+    const pendingFor = (ids: string[]) => immediate ? [] :
+      ids.filter((id) => id !== p.id && !child(r, id).simulated)
     const accept = (offer: Director['swap'] | Director['double']) => {
       check(offer && offer.pendingIds.includes(p.id))
       offer.pendingIds = offer.pendingIds.filter((id) => id !== p.id)
