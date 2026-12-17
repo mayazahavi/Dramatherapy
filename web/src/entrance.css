@@ -1786,3 +1786,17 @@
   .foyer-start .foyer-dialogue label {flex-wrap: nowrap}
   .foyer-start .foyer-dialogue select {min-width: 0}
 }
+
+/* Keep the Passkey enrollment option aligned without stretching the checkbox. */
+.foyer-passkey-enroll {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.foyer-passkey-enroll input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: #6c3d8a;
+}

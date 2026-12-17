@@ -5,6 +5,7 @@ import { DramaLogo, SymbolIcon, Profile, Popup, type Session } from './FoyerPart
 import { DurationField, MeetingSetup, type Screen } from './MeetingSetup';
 import { resetDevices } from './devices';
 import './entrance.css';
+import { SecurityAdminWorkspace } from './SecurityAdmin';
 import { AdminWorkspace, AccountLink, Calendar, PasswordChange } from './Operations';
 const Preview = lazy(() =>
   import('./Preview').catch(() => ({
@@ -36,6 +37,8 @@ function Start({
     [username, setUsername] = useState(''),
     [password, setPassword] = useState(''),
     [key, setKey] = useState(''),
+    [enrollmentCode, setEnrollmentCode] = useState(''),
+    [enroll, setEnroll] = useState(false),
     [link, setLink] = useState('');
   const [visible, show] = useState(false),
     [created, setCreated] = useState(false);
@@ -51,6 +54,8 @@ function Start({
   const clear = () => {
     setPassword('');
     setKey('');
+    setEnrollmentCode('');
+    setEnroll(false);
     show(false);
     setLink('');
     setCreated(false);
@@ -120,14 +125,19 @@ function Start({
     }
     const credential = view === 'key' ? key.trim() : { username: username.trim(), password };
     if (host && !s.managed && !name.trim()) return;
-    const ok = await s.command(
-      host
-        ? { op: 'joinHost', roomId: inv.roomId, invitation: inv.code, name: name.trim(), credential }
-        : { op: 'signIn', credential },
-    );
+    const ok = s.hardened
+      ? await s.passkeyLogin({ username: username.trim(), password, siteKey: key.trim(),
+          ...(enroll ? { enrollmentCode: enrollmentCode.trim() } : {}) },
+          host ? { roomId: inv.roomId, invitation: inv.code, name: name.trim() } : undefined)
+      : await s.command(
+          host
+            ? { op: 'joinHost', roomId: inv.roomId, invitation: inv.code, name: name.trim(), credential }
+            : { op: 'signIn', credential },
+        );
     show(false);
     setPassword('');
     setKey('');
+    setEnrollmentCode('');
     if (ok) {
       clear();
       history.replaceState(null, '', location.pathname);
@@ -145,9 +155,10 @@ function Start({
         ? 'הצטרפות כמטפלת נוספת'
         : useKey
           ? 'כניסה עם מפתח'
-          : s.managed ? 'כניסת צוות' : 'כניסת מטפלת';
+          : s.managed || s.hardened ? 'כניסת צוות' : 'כניסת מטפלת';
   const action = isInvite
     ? 'המשך לבחירת כינוי'
+    : s.hardened ? (enroll ? 'רישום Passkey וכניסה' : 'אימות באמצעות Passkey')
     : activating
       ? 'הפעלת חשבון'
       : host
@@ -178,7 +189,7 @@ function Start({
               >
                 <SymbolIcon name="user" />
                 <span>
-                  <span id="staff-entry">{s.managed ? 'כניסת צוות' : 'כניסת מטפלות'}</span>
+                  <span id="staff-entry">{s.managed || s.hardened ? 'כניסת צוות' : 'כניסת מטפלות'}</span>
                   <small id="staff-action">{s.managed ? 'ניהול חשבונות ומפגשים' : 'פתיחת חדר והזמנת הקבוצה'}</small>
                 </span>
                 <Icon name="left" />
@@ -254,6 +265,14 @@ function Start({
                       />
                     </label>
                   )}
+                  {s.hardened && !useKey && !activating && (
+                    <label className="foyer-field">
+                      <Icon name="lock" />
+                      <input aria-label="מפתח גישה לצוות" placeholder="מפתח גישה לצוות"
+                        type="password" required dir="ltr" autoComplete="off" maxLength={43}
+                        value={key} onChange={e => setKey(e.target.value)} />
+                    </label>
+                  )}
                   {(useKey || activating) && (
                     <label className="foyer-field">
                       <Icon name="lock" />
@@ -312,6 +331,28 @@ function Start({
                           <SymbolIcon name={visible ? 'hidden' : 'eye'} />
                         </button>
                       </div>
+                      {s.hardened && !activating && (
+                        <>
+                          <p>לאחר אימות הסיסמה והמפתח, אשרו כניסה באמצעות נעילת המכשיר, טביעת אצבע או זיהוי פנים.</p>
+                          <label className="foyer-passkey-enroll">
+                            <input type="checkbox" checked={enroll} onChange={e => {
+                              setEnroll(e.target.checked);
+                              setEnrollmentCode('');
+                            }} />
+                            רישום Passkey לראשונה או לאחר החלפת מכשיר
+                          </label>
+                          {enroll && <small>לחשבון חדש או לאחר איפוס מלא: בחרו סיסמה חדשה (לפחות 12 תווים). לחשבון קיים: הזינו את הסיסמה הקיימת.</small>}
+                          {enroll && (
+                            <label className="foyer-field">
+                              <Icon name="lock" />
+                              <input aria-label="קוד רישום אישי" placeholder="קוד רישום אישי ממנהל המערכת"
+                                type="password" dir="ltr" autoComplete="off"
+                                required maxLength={43} value={enrollmentCode}
+                                onChange={e => setEnrollmentCode(e.target.value)} />
+                            </label>
+                          )}
+                        </>
+                      )}
                       {activating && <small>יש לבחור סיסמה באורך 12 תווים לפחות.</small>}
                       {!secureDeployment && view === 'login' && s.testEmail && username === s.testEmail && (
                         <small>סיסמת הבדיקה נמצאת בתיקיית הפרויקט בקובץ <bdi dir="ltr">.local/test-facilitator-password</bdi></small>
@@ -344,7 +385,7 @@ function Start({
               <Popup title="שחזור סיסמה" close={clear}>
                 {!s.localRecovery ? (
                   <p>
-                    יש לפנות למנהל המערכת לאימות זהות ולקבלת קישור איפוס אישי. אין לשלוח סיסמה או קוד בקבוצה.
+                    יש לפנות למנהל המערכת לאימות זהות ולשחזור גישה, כולל רישום Passkey מחדש במידת הצורך. אין לשלוח סיסמה או קוד בקבוצה.
                   </p>
                 ) : (
                   <>
@@ -509,6 +550,7 @@ export function Entrance({ session: s }: { session: Session }) {
     }
   }, [allowed]);
   useEffect(() => { if (s.staff) setAlias(s.staff.name); }, [s.staff]);
+  if (s.securityAdmin && s.signedIn) return <SecurityAdminWorkspace s={s} />;
   if (s.staff?.role === 'admin') return <AdminWorkspace s={s} staff={s.staff} />;
   if (accountLink && !allowed) return <AccountLink s={s} link={accountLink} done={() => {
     // The login form reads the hash on mount. A deferred hashchange can

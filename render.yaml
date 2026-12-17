@@ -19,6 +19,10 @@ services:
       # Enables the consent prompt only. No collection by default in real rooms.
       - key: STAGE_TRIAL_SUMMARY
         value: "yes"
+      - key: STAGE_HARDENED
+        value: "yes"
+      - key: SITE_ACCESS_KEY
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: LIVEKIT_URL

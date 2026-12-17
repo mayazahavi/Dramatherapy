@@ -1,0 +1,27 @@
+.security-admin { min-height:100dvh; background:#f6f1f7; color:#382445; font-family:inherit; }
+.security-admin-header { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:20px max(4vw,16px); background:#fff; border-bottom:1px solid #e1d4e5; }
+.security-admin-brand { display:flex; align-items:center; gap:14px; min-width:0; text-align:right; }
+.security-admin-brand > :first-child { max-width:76px; max-height:76px; }
+.security-admin h1 { font-size:clamp(1.3rem,3vw,1.9rem); margin:0; }
+.security-admin h2 { font-size:1.2rem; margin:0 0 6px; }
+.security-admin p { margin:4px 0; line-height:1.5; overflow-wrap:anywhere; }
+.security-admin-content { max-width:1050px; margin:auto; padding:26px 16px; display:grid; gap:16px; }
+.security-admin-panel { display:grid; gap:10px; background:white; border:1px solid #e1d4e5; border-radius:16px; padding:20px; min-width:0; }
+.security-admin input { border:1px solid #c9b6d2; border-radius:9px; background:#fff; color:#382445; padding:11px; font:inherit; min-width:0; }
+.security-admin button { border:1px solid #bfa9c9; border-radius:9px; padding:10px 13px; font:inherit; font-weight:600; cursor:pointer; background:#f7effa; color:#4e2f60; }
+.security-admin button:disabled { opacity:.5; cursor:default; }
+.security-admin button.security-admin-primary { background:#67437d; color:white; border-color:#67437d; }
+.security-admin button.security-admin-danger { background:#fff3f2; border-color:#d9a4a1; color:#922d2b; }
+.security-admin button:focus-visible,.security-admin input:focus-visible { outline:3px solid #8257a1; outline-offset:2px; }
+.security-admin-actions,.security-admin-list-heading { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.security-admin-actions input { flex:1 1 230px; }
+.security-admin-list-heading { justify-content:space-between; }
+.security-admin-list { list-style:none; padding:0; margin:0; display:grid; gap:8px; }
+.security-admin-list li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:14px; padding:13px; background:#faf7fc; border-radius:11px; border:1px solid #e6dce9; }
+.security-admin-list li > div:first-child { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; }
+.security-admin-status.registered { color:#216734; }
+.security-admin-status.pending { color:#825b18; }
+.security-admin-status.disabled,.security-admin-error { color:#922d2b; }
+.security-admin-confirm { border-color:#d6aaa4; }
+.security-admin-issued { border-color:#91b299; }
+@media(max-width:540px) { .security-admin-header { align-items:flex-start; } .security-admin-panel { padding:14px; } .security-admin-list li > .security-admin-actions { width:100%; } }

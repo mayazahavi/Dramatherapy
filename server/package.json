@@ -13,6 +13,7 @@
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
+    "@simplewebauthn/server": "14.2.1",
     "@stage/media": "*",
     "pg": "^8.16.0",
     "reflect-metadata": "^0.2.2",

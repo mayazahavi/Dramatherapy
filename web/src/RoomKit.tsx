@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Art';
+import { PersonalInvites } from './PersonalInvites';
 import {
   cohostUrl,
   inviteUrl,
@@ -128,6 +129,7 @@ export function Invite({ r, send, staff = false }: Base & { staff?: boolean }) {
       toggle(true);
     }
   }
+  if (!staff && r.personalInvites) return <PersonalInvites room={r} />;
   if (staff && !r.seeded && r.director.hosts === 1)
     return <p>המפגש הוגדר למטפלת אחת. להנחיה משותפת בוחרים שתי מטפלות בהגדרת המפגש לפני תחילתו.</p>;
   if (staff && r.seeded)

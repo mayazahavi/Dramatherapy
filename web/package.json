@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build && node ../scripts/package-gesture-trial.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "14.2.0",
     "@stage/media": "*",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
