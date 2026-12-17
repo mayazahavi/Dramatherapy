@@ -1,51 +1,73 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { randomBytes } from 'node:crypto'
-import { HardenedStaff, hardenedStaff, totpCode } from '../src/hardenedStaff.js'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { HardenedStaff, hardenedStaff } from '../src/hardenedStaff.js'
+import type { PasskeyRepository, PasskeyEntry } from '../src/passkeyStore.js'
 import { Rooms } from '../src/rooms.js'
 
-const seed = Buffer.from('12345678901234567890')
-const base32 = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
 const siteKey = randomBytes(32).toString('base64url')
-const seeds = JSON.stringify({ 'therapist@example.test': base32 })
-test('RFC 6238 SHA-1 test vector (six-digit truncation)', () => {
-  assert.equal(totpCode(seed, 1), '287082')
-  assert.equal(totpCode(seed, Math.floor(1111111109 / 30)), '081804')
+const enrollmentCode = randomBytes(32).toString('base64url')
+const staff = randomBytes(32).toString('hex')
+const origin = 'https://trial.example.test'
+const fixture = (entry: PasskeyEntry): PasskeyRepository => ({
+  read: async () => entry, register: async () => false,
+  use: async () => false, active: async () => false,
 })
-test('hardened mode fails closed on missing/invalid secrets or unsuitable transport', () => {
-  const env = { STAGE_HARDENED: 'yes', SITE_ACCESS_KEY: siteKey, STAFF_TOTP_SEEDS: seeds }
-  assert.equal(hardenedStaff({}, false, false), null)
-  assert.throws(() => hardenedStaff({ SITE_ACCESS_KEY: siteKey }, true, false))
-  assert.throws(() => hardenedStaff(env, false, false))
-  assert.throws(() => hardenedStaff(env, true, true))
-  assert.throws(() => hardenedStaff({ ...env, SITE_ACCESS_KEY: 'weak' }, true, false))
-  assert.throws(() => hardenedStaff({ ...env, STAFF_TOTP_SEEDS: '{}' }, true, false))
-  assert.throws(() => hardenedStaff({ ...env, STAFF_TOTP_SEEDS: JSON.stringify({ a: base32, b: base32 }) }, true, false))
-  assert.ok(hardenedStaff(env, true, false))
+const validCredential = { username: 'staff@example.test', password: 'fixture-password', siteKey, enrollmentCode }
+const verify = async (c: unknown) => {
+  const input = c as Record<string, unknown>
+  return input.username === validCredential.username && input.password === validCredential.password ? staff : null
+}
+test('hardened mode requires HTTPS, isolated store and strong site access key; obsolete TOTP config rejected', () => {
+  const store = fixture({ generation: randomUUID(), credential: null, enrollmentHash: null, enrollmentUntil: 0 })
+  const env = { STAGE_HARDENED: 'yes', SITE_ACCESS_KEY: siteKey }
+  assert.equal(hardenedStaff({}, undefined, false), null)
+  assert.throws(() => hardenedStaff({ SITE_ACCESS_KEY: siteKey }, origin, false, store))
+  assert.throws(() => hardenedStaff(env, undefined, false, store))
+  assert.throws(() => hardenedStaff(env, origin, true, store))
+  assert.throws(() => hardenedStaff(env, 'http://trial.example.test', false, store))
+  assert.throws(() => hardenedStaff({ ...env, SITE_ACCESS_KEY: 'weak' }, origin, false, store))
+  assert.throws(() => hardenedStaff({ ...env, STAFF_TOTP_SEEDS: '{}' }, origin, false, store))
+  assert.throws(() => hardenedStaff(env, origin, false))
+  assert.ok(hardenedStaff(env, origin, false, store))
 })
-test('password, site key and TOTP are all required; code consumed once even with concurrent requests', async () => {
-  let now = 600_000
-  const auth = new HardenedStaff(siteKey, seeds, () => now)
-  const verify = async (c: unknown) => {
-    const input = c as Record<string, unknown>
-    return input.username === 'therapist@example.test' && input.password === 'fixture-password' ? 'staff-id' : null
-  }
-  now += 30_000
-  const credential = { username: 'therapist@example.test', password: 'fixture-password', siteKey, otp: totpCode(seed, now / 30_000) }
-  assert.equal(await auth.authenticate({ ...credential, siteKey: 'bad' }, verify), null)
-  assert.equal(await auth.authenticate({ ...credential, password: 'bad' }, verify), null)
-  assert.equal(await auth.authenticate({ ...credential, otp: '' }, verify), null)
-  const results = await Promise.all([auth.authenticate(credential, verify), auth.authenticate(credential, verify)])
-  assert.equal(results.filter(result => result === 'staff-id').length, 1)
-  await assert.rejects(auth.authenticate(credential, verify), /יותר מדי/)
-  now += 60_000
-  const fresh = { ...credential, otp: totpCode(seed, now / 30_000) }
-  assert.equal(await auth.authenticate(fresh, verify), 'staff-id')
-  const restart = new HardenedStaff(siteKey, seeds, () => now)
-  assert.equal(await restart.authenticate(fresh, verify), null)
-  assert.equal(await restart.authenticate({ ...fresh, otp: totpCode(seed, now / 30_000 + 1) }, verify), null)
-  now += 30_000
-  assert.equal(await restart.authenticate({ ...fresh, otp: totpCode(seed, now / 30_000) }, verify), 'staff-id')
+test('enrollment requires password, site key and private one-time enrollment code; failed challenge cannot replay or transfer sockets', async () => {
+  let now = 100_000
+  const entry = { generation: randomUUID(), credential: null, enrollmentHash: createHash('sha256').update(enrollmentCode).digest(),
+    enrollmentUntil: now + 600_000 }
+  const auth = new HardenedStaff(siteKey, origin, fixture(entry), () => now)
+  await assert.rejects(auth.begin('staff', { ...validCredential, siteKey: 'wrong' }, verify))
+  await assert.rejects(auth.begin('staff', { ...validCredential, password: 'wrong' }, verify))
+  await assert.rejects(auth.begin('staff', { ...validCredential, enrollmentCode: '' }, verify))
+  const one = await auth.begin('staff', validCredential, verify)
+  assert.equal(one.kind, 'registration')
+  if (one.kind !== 'registration') throw Error()
+  assert.equal(one.options.rp.id, 'trial.example.test')
+  assert.equal(one.options.authenticatorSelection?.userVerification, 'required')
+  await assert.rejects(auth.finish('other-socket', {}), /פג תוקף/)
+  await assert.rejects(auth.finish('staff', {}), /לא הצליח/)
+  await assert.rejects(auth.finish('staff', {}), /פג תוקף/)
+  const two = await auth.begin('staff', validCredential, verify)
+  assert.notEqual(two.options.challenge, one.options.challenge)
+  await assert.rejects(auth.begin('staff', validCredential, verify), /יותר מדי/)
+  now += 120_001
+  await assert.rejects(auth.finish('staff', {}), /פג תוקף/)
+  const fresh = await auth.begin('staff', validCredential, verify)
+  assert.notEqual(fresh.options.challenge, two.options.challenge)
+  auth.cancel('staff')
+  await assert.rejects(auth.finish('staff', {}), /פג תוקף/)
+})
+test('registered passkey requires verified device, rejects enrollment replacement and uses expected credential ID', async () => {
+  const credential = { id: randomBytes(32).toString('base64url'), publicKey: new Uint8Array(64), counter: 0 }
+  const entry = { generation: randomUUID(), credential, enrollmentHash: null, enrollmentUntil: 0 }
+  const auth = new HardenedStaff(siteKey, origin, fixture(entry))
+  await assert.rejects(auth.begin('host', validCredential, verify), /כבר רשום/)
+  const begin = await auth.begin('host', { ...validCredential, enrollmentCode: undefined }, verify)
+  assert.equal(begin.kind, 'authentication')
+  if (begin.kind !== 'authentication') throw Error()
+  assert.equal(begin.options.userVerification, 'required')
+  assert.equal(begin.options.allowCredentials?.[0]?.id, credential.id)
+  await assert.rejects(auth.finish('host', { id: 'other-credential' }), /לא הצליח/)
 })
 test('personal invitation is separate from the room ID, one-use, revocable, expiring and restricted to a host', () => {
   let now = 100_000

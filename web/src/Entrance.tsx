@@ -36,7 +36,8 @@ function Start({
     [username, setUsername] = useState(''),
     [password, setPassword] = useState(''),
     [key, setKey] = useState(''),
-    [otp, setOtp] = useState(''),
+    [enrollmentCode, setEnrollmentCode] = useState(''),
+    [enroll, setEnroll] = useState(false),
     [link, setLink] = useState('');
   const [visible, show] = useState(false),
     [created, setCreated] = useState(false);
@@ -52,7 +53,8 @@ function Start({
   const clear = () => {
     setPassword('');
     setKey('');
-    setOtp('');
+    setEnrollmentCode('');
+    setEnroll(false);
     show(false);
     setLink('');
     setCreated(false);
@@ -120,20 +122,21 @@ function Start({
       }
       return;
     }
-    const credential = view === 'key' ? key.trim() : {
-      username: username.trim(), password,
-      ...(s.hardened ? { siteKey: key.trim(), otp: otp.trim() } : {}),
-    };
+    const credential = view === 'key' ? key.trim() : { username: username.trim(), password };
     if (host && !s.managed && !name.trim()) return;
-    const ok = await s.command(
-      host
-        ? { op: 'joinHost', roomId: inv.roomId, invitation: inv.code, name: name.trim(), credential }
-        : { op: 'signIn', credential },
-    );
+    const ok = s.hardened
+      ? await s.passkeyLogin({ username: username.trim(), password, siteKey: key.trim(),
+          ...(enroll ? { enrollmentCode: enrollmentCode.trim() } : {}) },
+          host ? { roomId: inv.roomId, invitation: inv.code, name: name.trim() } : undefined)
+      : await s.command(
+          host
+            ? { op: 'joinHost', roomId: inv.roomId, invitation: inv.code, name: name.trim(), credential }
+            : { op: 'signIn', credential },
+        );
     show(false);
     setPassword('');
     setKey('');
-    setOtp('');
+    setEnrollmentCode('');
     if (ok) {
       clear();
       history.replaceState(null, '', location.pathname);
@@ -154,6 +157,7 @@ function Start({
           : s.managed ? 'כניסת צוות' : 'כניסת מטפלת';
   const action = isInvite
     ? 'המשך לבחירת כינוי'
+    : s.hardened ? (enroll ? 'רישום Passkey וכניסה' : 'אימות באמצעות Passkey')
     : activating
       ? 'הפעלת חשבון'
       : host
@@ -327,13 +331,25 @@ function Start({
                         </button>
                       </div>
                       {s.hardened && !activating && (
-                        <label className="foyer-field">
-                          <Icon name="lock" />
-                          <input aria-label="קוד אימות דו שלבי" placeholder="קוד מאפליקציית האימות"
-                            dir="ltr" inputMode="numeric" autoComplete="one-time-code"
-                            required pattern="[0-9]{6}" maxLength={6}
-                            value={otp} onChange={e => setOtp(e.target.value)} />
-                        </label>
+                        <>
+                          <p>לאחר אימות הסיסמה והמפתח, אשרו כניסה באמצעות נעילת המכשיר, טביעת אצבע או זיהוי פנים.</p>
+                          <label className="foyer-passkey-enroll">
+                            <input type="checkbox" checked={enroll} onChange={e => {
+                              setEnroll(e.target.checked);
+                              setEnrollmentCode('');
+                            }} />
+                            רישום Passkey לראשונה או לאחר החלפת מכשיר
+                          </label>
+                          {enroll && (
+                            <label className="foyer-field">
+                              <Icon name="lock" />
+                              <input aria-label="קוד רישום אישי" placeholder="קוד רישום אישי ממנהל המערכת"
+                                type="password" dir="ltr" autoComplete="off"
+                                required maxLength={43} value={enrollmentCode}
+                                onChange={e => setEnrollmentCode(e.target.value)} />
+                            </label>
+                          )}
+                        </>
                       )}
                       {activating && <small>יש לבחור סיסמה באורך 12 תווים לפחות.</small>}
                       {!secureDeployment && view === 'login' && s.testEmail && username === s.testEmail && (
@@ -367,7 +383,7 @@ function Start({
               <Popup title="שחזור סיסמה" close={clear}>
                 {!s.localRecovery ? (
                   <p>
-                    יש לפנות למנהל המערכת לאימות זהות ולקבלת קישור איפוס אישי. אין לשלוח סיסמה או קוד בקבוצה.
+                    יש לפנות למנהל המערכת לאימות זהות ולשחזור גישה, כולל רישום Passkey מחדש במידת הצורך. אין לשלוח סיסמה או קוד בקבוצה.
                   </p>
                 ) : (
                   <>

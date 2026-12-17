@@ -23,8 +23,6 @@ services:
         value: "yes"
       - key: SITE_ACCESS_KEY
         sync: false
-      - key: STAFF_TOTP_SEEDS
-        sync: false
       - key: DATABASE_URL
         sync: false
       - key: LIVEKIT_URL

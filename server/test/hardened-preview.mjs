@@ -4,15 +4,58 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createServer } from 'node:net'
-import { randomBytes, scryptSync } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, generateKeyPairSync, randomBytes, scryptSync, sign } from 'node:crypto'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as wait } from 'node:timers/promises'
 import pg from 'pg'
 import { io } from 'socket.io-client'
-import { totpCode } from '../dist/hardenedStaff.js'
+import { isoCBOR } from '@simplewebauthn/server/helpers'
+
+// A synthetic P-256 authenticator, for test only. The private key never enters
+// the app server. Generates real signed WebAuthn responses without a real device.
+function virtualPasskey(origin) {
+  const rpID = new URL(origin).hostname
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const jwk = publicKey.export({ format: 'jwk' })
+  const id = randomBytes(32)
+  let handle, counter = 0
+  const hash = value => createHash('sha256').update(value).digest()
+  const cose = isoCBOR.encode(new Map([[1, 2], [3, -7], [-1, 1],
+    [-2, Buffer.from(jwk.x, 'base64url')], [-3, Buffer.from(jwk.y, 'base64url')]]))
+  const common = () => ({ id: id.toString('base64url'), rawId: id.toString('base64url'),
+    type: 'public-key', clientExtensionResults: {}, authenticatorAttachment: 'platform' })
+  const clientData = (type, challenge, suppliedOrigin = origin) =>
+    Buffer.from(JSON.stringify({ type, challenge, origin: suppliedOrigin, crossOrigin: false }))
+  return {
+    register(options) {
+      handle = options.user.id
+      const header = Buffer.alloc(37)
+      hash(rpID).copy(header)
+      header[32] = 0x45 // presence, verification and attested credential
+      const length = Buffer.alloc(2)
+      length.writeUInt16BE(id.length)
+      const authData = Buffer.concat([header, Buffer.alloc(16), length, id, cose])
+      const attestation = isoCBOR.encode(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]))
+      return { ...common(), response: {
+        clientDataJSON: clientData('webauthn.create', options.challenge).toString('base64url'),
+        attestationObject: Buffer.from(attestation).toString('base64url'), transports: ['internal'],
+      } }
+    },
+    authenticate(options, { verifyUser = true, suppliedOrigin = origin } = {}) {
+      const authData = Buffer.alloc(37)
+      hash(rpID).copy(authData)
+      authData[32] = verifyUser ? 5 : 1
+      authData.writeUInt32BE(++counter, 33)
+      const client = clientData('webauthn.get', options.challenge, suppliedOrigin)
+      const signature = sign('sha256', Buffer.concat([authData, hash(client)]), privateKey)
+      return { ...common(), response: { authenticatorData: authData.toString('base64url'),
+        clientDataJSON: client.toString('base64url'), signature: signature.toString('base64url'), userHandle: handle } }
+    },
+  }
+}
 
 const freePort = () => new Promise((resolve, reject) => {
   const server = createServer().once('error', reject)
@@ -21,7 +64,7 @@ const freePort = () => new Promise((resolve, reject) => {
     server.close(() => resolve(port))
   })
 })
-test('hardened HTTPS: real read-only staff login, replay block, invitation isolation and account revocation', { timeout: 100_000 }, async t => {
+test('hardened HTTPS: persistent WebAuthn registration, signed authentication, replay block, invitations and credential revocation', { timeout: 100_000 }, async t => {
   const bin = process.env.STAGE_POSTGRES_BIN
   assert.ok(bin, 'Set STAGE_POSTGRES_BIN to installed PostgreSQL binaries')
   const dir = mkdtempSync(join(tmpdir(), 'stage-hardened-'))
@@ -44,7 +87,7 @@ test('hardened HTTPS: real read-only staff login, replay block, invitation isola
   const clients = []
   try {
     await pool.query('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role')
-    for (const file of ['003_shared_facilitators.sql', 'preview-reader.sql'])
+    for (const file of ['003_shared_facilitators.sql', 'preview-reader.sql', '005_staff_passkeys.sql'])
       await pool.query(readFileSync(new URL('../../database/' + file, import.meta.url), 'utf8'))
     const readerPass = randomBytes(32).toString('hex')
     await pool.query("ALTER ROLE stage_preview_reader LOGIN PASSWORD '" + readerPass + "'")
@@ -52,14 +95,31 @@ test('hardened HTTPS: real read-only staff login, replay block, invitation isola
     const salt = randomBytes(16)
     await pool.query('INSERT INTO public.stage_facilitators (key_hash,username,password_salt,password_hash) VALUES ($1,$2,$3,$4)',
       [randomBytes(32), username, salt, scryptSync(staffPassword, salt, 64)])
-    const siteKey = randomBytes(32).toString('base64url')
-    const secret = Buffer.from('12345678901234567890')
-    const origin = 'https://127.0.0.1:' + port
+    // Exercise the operator CLI against only this disposable database.
+    const operator = args => execFileSync(process.execPath,
+      [fileURLToPath(new URL('../../scripts/provision-security.mjs', import.meta.url)), ...args], {
+        cwd: dir, env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: cert,
+          STAGE_PASSKEY_ADMIN_DATABASE_URL: 'postgres://fixture:' + password + '@127.0.0.1:' + pgPort + '/postgres?sslmode=verify-full' },
+        stdio: 'pipe',
+      })
+    operator(['site-key'])
+    operator(['enroll', username])
+    const siteKey = JSON.parse(readFileSync(join(dir, '.local/passkey-site-key.json'), 'utf8')).SITE_ACCESS_KEY
+    const enrollmentFile = readdirSync(join(dir, '.local')).find(name => /^passkey-enrollment-/.test(name))
+    const enrollmentCode = JSON.parse(readFileSync(join(dir, '.local', enrollmentFile), 'utf8')).enrollmentCode
+    const origin = 'https://localhost:' + port
+    const authenticator = virtualPasskey(origin)
+    const reader = new pg.Pool({ host: '127.0.0.1', port: pgPort, user: 'stage_preview_reader',
+      password: readerPass, database: 'postgres' })
+    try {
+      await assert.rejects(reader.query('UPDATE stage_security.staff_passkeys SET generation=gen_random_uuid()'), { code: '42501' })
+      await assert.rejects(reader.query('DELETE FROM public.stage_facilitators'), { code: '42501' })
+    } finally { await reader.end() }
     app = spawn(process.execPath, [fileURLToPath(new URL('../dist/main.js', import.meta.url))], {
       env: {
         PATH: process.env.PATH, STAGE_PORT: String(port), PUBLIC_ORIGIN: origin,
         STAGE_TLS_CERT: cert, STAGE_TLS_KEY: key, STAGE_SHARED_DB: 'yes', STAGE_HARDENED: 'yes',
-        SITE_ACCESS_KEY: siteKey, STAFF_TOTP_SEEDS: JSON.stringify({ [username]: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' }),
+        SITE_ACCESS_KEY: siteKey,
         NODE_EXTRA_CA_CERTS: cert,
         DATABASE_URL: 'postgres://stage_preview_reader:' + readerPass + '@127.0.0.1:' + pgPort + '/postgres?sslmode=verify-full',
         LIVEKIT_URL: 'wss://127.0.0.1:1', LIVEKIT_API_KEY: 'test-only', LIVEKIT_API_SECRET: randomBytes(32).toString('hex'),
@@ -89,13 +149,35 @@ test('hardened HTTPS: real read-only staff login, replay block, invitation isola
     const host = await connect(), guest = await connect(), outsider = await connect()
     assert.equal((await outsider.command({ op: 'create', seed: true, name: 'test' })).ok, false)
     assert.equal((await outsider.command({ op: 'issueGuestInvite' })).ok, false)
-    const credential = () => ({ username, password: staffPassword, siteKey, otp: totpCode(secret, Math.floor(Date.now() / 30_000)) })
-    assert.equal((await host.command({ op: 'signIn', credential: { ...credential(), siteKey: 'wrong' } })).ok, false)
-    // The startup counter cannot be used after a restart. Wait for a fresh code.
-    await wait(30_000 - Date.now() % 30_000 + 1200)
-    const current = credential()
-    assert.equal((await host.command({ op: 'signIn', credential: current })).ok, true)
-    assert.equal((await outsider.command({ op: 'signIn', credential: current })).ok, false)
+    const credential = { username, password: staffPassword, siteKey }
+    assert.equal((await host.command({ op: 'signIn', credential })).ok, false)
+    assert.equal((await host.command({ op: 'passkeyBegin', credential: { ...credential, siteKey: 'wrong' } })).ok, false)
+    const enrollment = await host.command({ op: 'passkeyBegin', credential: { ...credential, enrollmentCode } })
+    const concurrent = await outsider.command({ op: 'passkeyBegin', credential: { ...credential, enrollmentCode } })
+    assert.equal(enrollment.data?.kind, 'registration')
+    assert.equal(concurrent.data?.kind, 'registration')
+    const response = authenticator.register(enrollment.data.options)
+    const competingDevice = virtualPasskey(origin)
+    const competingResponse = competingDevice.register(concurrent.data.options)
+    assert.equal((await guest.command({ op: 'passkeyFinish', response })).ok, false) // wrong socket/challenge
+    // The first valid enrollment consumes its operator grant.
+    assert.equal((await host.command({ op: 'passkeyFinish', response })).ok, true)
+    assert.equal((await host.command({ op: 'passkeyFinish', response })).ok, false)
+    assert.equal((await outsider.command({ op: 'passkeyFinish', response: competingResponse })).ok, false)
+    const stored = (await pool.query('SELECT credential_id,enrollment_hash FROM stage_security.staff_passkeys')).rows[0]
+    assert.equal(stored.credential_id, response.id)
+    assert.equal(stored.enrollment_hash, null)
+    assert.ok((await host.command({ op: 'signOut' })).ok)
+    const wrong = await host.command({ op: 'passkeyBegin', credential })
+    assert.equal(wrong.data?.kind, 'authentication')
+    assert.equal((await host.command({ op: 'passkeyFinish',
+      response: authenticator.authenticate(wrong.data.options, { verifyUser: false }) })).ok, false)
+    const login = await host.command({ op: 'passkeyBegin', credential })
+    const assertion = authenticator.authenticate(login.data.options)
+    assert.equal((await outsider.command({ op: 'passkeyFinish', response: assertion })).ok, false)
+    assert.equal((await host.command({ op: 'passkeyFinish', response: assertion })).ok, true)
+    assert.equal((await host.command({ op: 'passkeyFinish', response: assertion })).ok, false)
+    assert.equal((await pool.query('SELECT sign_count FROM stage_security.staff_passkeys')).rows[0].sign_count, '2')
     const room = await host.command({ op: 'create', name: 'מנחה', hosts: 1 })
     assert.equal(room.ok, true)
     assert.equal((await guest.command({ op: 'join', roomId: room.roomId, name: 'משתתף' })).ok, false)
@@ -115,7 +197,9 @@ test('hardened HTTPS: real read-only staff login, replay block, invitation isola
     assert.ok((await host.command({ op: 'approve', id: joined.selfId })).ok)
     assert.ok((await host.command({ op: 'end' })).ok)
     assert.equal((await outsider.command({ op: 'checkInvite', roomId: issued.data.token })).availability, 'invalid')
-    await pool.query('UPDATE public.stage_facilitators SET enabled=false WHERE username=$1', [username])
+    // An operator reset revokes the old credential generation, including the signed-in socket.
+    operator(['replace', username, '--confirm-revoke'])
+    assert.equal((await pool.query('SELECT credential_id FROM stage_security.staff_passkeys')).rows[0].credential_id, null)
     const revoked = new Promise(resolve => host.socket.once('staff:revoked', resolve))
     void host.command({ op: 'create', name: 'מנחה' }).catch(() => {})
     await Promise.race([revoked, wait(8000).then(() => { throw Error('Staff was not revoked') })])

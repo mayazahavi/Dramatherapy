@@ -22,7 +22,6 @@ import { StageMedia } from '@stage/media/server'
 import { Rooms } from './rooms.js'
 import {
   authenticateFacilitator,
-  activeFacilitator,
   db,
   prepareLocalTestAccount,
   registerFacilitator,
@@ -31,12 +30,14 @@ import {
 import { readFileSync } from 'node:fs'
 import { allowSocket, previewHandler, previewSettings } from './secure.js'
 import { hardenedStaff } from './hardenedStaff.js'
+import { PgPasskeyStore } from './passkeyStore.js'
 import { checkPreviewRegistry } from './previewRegistry.js'
 
 @Module({})
 class StageModule {}
 const preview = previewSettings(process.env)
-const hardened = hardenedStaff(process.env, !!preview, managed)
+const passkeyStore = process.env.STAGE_HARDENED === 'yes' && preview ? new PgPasskeyStore(db()) : undefined
+const hardened = hardenedStaff(process.env, preview?.origin, managed, passkeyStore)
 if (managed && !process.env.DATABASE_URL) throw Error('Managed access requires PostgreSQL')
 if (managed) await startRegistry()
 if (preview?.render || hardened) {
@@ -44,6 +45,7 @@ if (preview?.render || hardened) {
   // sign-up, invitation key or database owner privileges on this path.
   await checkPreviewRegistry(db())
 }
+if (hardened) await passkeyStore!.check()
 const localTestEmail = preview || managed ? undefined : await prepareLocalTestAccount()
 const httpsOptions = preview && !preview.render
   ? {
@@ -305,7 +307,7 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   if (
     previous &&
     rooms.roomStatus(previous) === 'ended' &&
-    ['signIn', 'signOut', 'registerStaff', 'resetPassword'].includes(String(c.op))
+    ['signIn', 'signOut', 'registerStaff', 'resetPassword', 'passkeyBegin', 'passkeyFinish'].includes(String(c.op))
   ) {
     rooms.disconnect(s)
   }
@@ -370,18 +372,15 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       return identity.id
     }
     if (c.credential === undefined && typeof socket.data.staff === 'string' && c.op !== 'signIn') {
-      if (hardened && !(await activeFacilitator(socket.data.staff))) {
+      if (hardened && !(await hardened.active(socket.data.staff, socket.data.passkeyGeneration))) {
         revokeAccount(socket.data.staff)
         throw Error('הגישה לחשבון השתנתה. יש להתחבר מחדש')
       }
       return socket.data.staff as string
     }
     delete socket.data.staff
-    if (hardened) {
-      const staff = await hardened.authenticate(c.credential, authenticateFacilitator)
-      if (!staff) throw Error('פרטי הכניסה אינם תקינים או שהחשבון אינו פעיל')
-      return staff
-    }
+    delete socket.data.passkeyGeneration
+    if (hardened) throw Error('נדרש אימות Passkey לפני הכניסה')
     requireBudget(badLogins, 12, 60_000)
     const staff = await authenticateFacilitator(c.credential)
     if (!staff) throw Error('פרטי הכניסה אינם תקינים או שהחשבון אינו פעיל')
@@ -435,6 +434,39 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
         throw Error('לא ניתן להפעיל את החשבון. יש לבדוק את פרטי ההזמנה וההרשמה')
       badLogins.pop()
       return
+    case 'passkeyBegin': {
+      if (!hardened || rooms.roomOf(s)) throw Error('הפעולה אינה זמינה כאן')
+      delete socket.data.staff
+      delete socket.data.passkeyGeneration
+      const data = await hardened.begin(s, c.credential, authenticateFacilitator)
+      if (!socket.connected) { hardened.cancel(s); return }
+      return { data }
+    }
+    case 'passkeyCancel':
+      hardened?.cancel(s)
+      return
+    case 'passkeyFinish': {
+      if (!hardened || rooms.roomOf(s)) throw Error('הפעולה אינה זמינה כאן')
+      const identity = await hardened.finish(s, c.response)
+      if (!await hardened.active(identity.staff, identity.generation)) throw Error('החשבון אינו פעיל')
+      if (!socket.connected) return
+      socket.data.staff = identity.staff
+      socket.data.passkeyGeneration = identity.generation
+      // Optional co-facilitator invitation is handled by the existing authorized join path.
+      if (c.joinHost && typeof c.joinHost === 'object') {
+        const invitation = c.joinHost as Record<string, unknown>
+        try {
+          return await processCommand(socket, {
+            op: 'joinHost', roomId: invitation.roomId, invitation: invitation.invitation, name: invitation.name,
+          })
+        } catch (error) {
+          delete socket.data.staff
+          delete socket.data.passkeyGeneration
+          throw error
+        }
+      }
+      return
+    }
     case 'signIn':
       if (rooms.roomOf(s)) throw Error('חיבור זה כבר נמצא בחדר')
       if (managed) {
@@ -446,6 +478,8 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
     case 'signOut':
       if (previous && rooms.roomStatus(previous) !== 'ended') throw Error('יש לצאת מהמפגש לפני ההתנתקות')
       delete socket.data.staff
+      delete socket.data.passkeyGeneration
+      hardened?.cancel(s)
       delete socket.data.account
       return
     case 'create': {
@@ -535,25 +569,32 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       session = hardened ? rooms.joinGuest(s, c.roomId, String(c.name ?? ''))
         : rooms.join(s, destination, String(c.name ?? ''))
       delete socket.data.staff
+      delete socket.data.passkeyGeneration
+      hardened?.cancel(s)
       delete socket.data.account
       break
     }
     case 'resume': {
       if (hardened) {
         const staff = rooms.staffForResume(c.roomId, c.token)
-        if (staff && !(await activeFacilitator(staff))) {
-          revokeAccount(staff)
+        if (staff && !(await hardened.active(staff.id, staff.generation))) {
+          revokeAccount(staff.id)
           throw Error('הגישה לחשבון השתנתה. יש להתחבר מחדש')
         }
         if (!socket.connected) return
       }
       session = rooms.resume(s, c.roomId, c.token, managed ? excludeParallel : undefined)
-      if (!rooms.isSupervisor(s)) delete socket.data.staff
+      if (!rooms.isSupervisor(s)) {
+        delete socket.data.staff
+        delete socket.data.passkeyGeneration
+      }
       break
     }
     default:
       rooms.act(s, c)
   }
+  if (hardened && session && (c.op === 'create' || c.op === 'joinHost'))
+    rooms.setPasskeyGeneration(s, socket.data.passkeyGeneration)
   const id = session?.roomId ?? previous
   if (previous && !rooms.roomOf(s) && prevPerson) {
     const joined = tickets.has(s)
@@ -668,6 +709,7 @@ io.on('connection', (socket) => {
       mediaLost(s, id)
   })
   socket.on('disconnect', () => {
+    hardened?.cancel(socket.id)
     const s = socket.id,
       id = rooms.roomOf(s),
       person = rooms.identity(s)
@@ -692,13 +734,16 @@ if (hardened) {
     if (checkingStaff) return
     checkingStaff = true
     try {
-      const accounts = rooms.staffAccounts()
+      const accounts = new Map(rooms.staffPasskeys().map(entry => [entry.id + ':' + entry.generation, entry]))
       for (const socket of io.sockets.sockets.values())
-        if (typeof socket.data.staff === 'string') accounts.add(socket.data.staff)
-      // Batch up to 3 checks, matching the read-only pool size. No identifier logs.
-      const ids = [...accounts]
-      for (let i = 0; i < ids.length; i += 3) await Promise.all(ids.slice(i, i + 3).map(async staff => {
-        if (!(await activeFacilitator(staff))) revokeAccount(staff)
+        if (typeof socket.data.staff === 'string') {
+          const entry = { id: socket.data.staff as string, generation: socket.data.passkeyGeneration as string | undefined }
+          accounts.set(entry.id + ':' + entry.generation, entry)
+        }
+      // Batch up to 3 checks, matching the pool size. No identifier logs.
+      const ids = [...accounts.values()]
+      for (let i = 0; i < ids.length; i += 3) await Promise.all(ids.slice(i, i + 3).map(async entry => {
+        if (!(await hardened.active(entry.id, entry.generation))) revokeAccount(entry.id)
       }))
     } finally {
       checkingStaff = false

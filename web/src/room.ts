@@ -3,6 +3,7 @@ import { resetDevices } from './devices';
 import type { WorkshopState } from './Workshop';
 import { io } from 'socket.io-client';
 import { mediaKeys } from './mediaKey';
+import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 export type Scene = 'studio' | 'classroom' | 'garden' | 'home';
 export interface Person {
   id: string;
@@ -312,11 +313,11 @@ export function useRoom() {
             }
           : cmd,
       );
-      if (r.ok && cmd.op === 'signIn') {
+      if (r.ok && (cmd.op === 'signIn' || (cmd.op === 'passkeyFinish' && !cmd.joinHost))) {
         setSignedIn(true);
         setStaff(r.staff);
         const login = cmd.credential as { username?: string } | undefined;
-        setEmail(login?.username || '');
+        setEmail(cmd.op === 'passkeyFinish' ? String(cmd.username ?? '') : login?.username || '');
       }
       if (r.ok && cmd.op === 'signOut') {
         setSignedIn(false);
@@ -331,10 +332,10 @@ export function useRoom() {
           ...(cmd.op === 'join' && typeof cmd.roomId === 'string' && cmd.roomId !== r.roomId
             ? { guestInvite: cmd.roomId }
             : {}),
-          isHost: cmd.op === 'create' || cmd.op === 'joinHost',
+          isHost: cmd.op === 'create' || cmd.op === 'joinHost' || (cmd.op === 'passkeyFinish' && !!cmd.joinHost),
         });
         // Keep invitation secrets out of the URL after successful admission.
-        if (cmd.op === 'joinHost' || (cmd.op === 'join' && cmd.roomId !== r.roomId))
+        if (cmd.op === 'joinHost' || (cmd.op === 'passkeyFinish' && cmd.joinHost) || (cmd.op === 'join' && cmd.roomId !== r.roomId))
           history.replaceState(null, '', location.pathname + location.search);
       }
       // An intentional host exit must not silently restore supervision if Wi-Fi returns.
@@ -344,6 +345,42 @@ export function useRoom() {
         socket.disconnect();
       }
       return r.ok;
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function passkeyLogin(credential: { username: string; password: string; siteKey: string; enrollmentCode?: string },
+    joinHost?: { roomId: string; invitation: string; name: string }) {
+    setBusy(true);
+    setError('');
+    const connection = socket.id;
+    const current = () => socket.connected && socket.id === connection;
+    try {
+      const { browserSupportsWebAuthn, startRegistration, startAuthentication } = await import('@simplewebauthn/browser');
+      if (!browserSupportsWebAuthn()) {
+        setError('המכשיר או הדפדפן אינם תומכים באימות Passkey. יש לפנות למנהל המערכת.');
+        return false;
+      }
+      if (!current()) return false;
+      const begin = await send({ op: 'passkeyBegin', credential });
+      if (!begin.ok) {
+        setError(begin.error || 'לא ניתן להתחיל אימות Passkey');
+        return false;
+      }
+      if (!current()) return false;
+      const ceremony = begin.data as
+        { kind: 'registration'; options: PublicKeyCredentialCreationOptionsJSON } |
+        { kind: 'authentication'; options: PublicKeyCredentialRequestOptionsJSON } | undefined;
+      if (!ceremony || !['registration', 'authentication'].includes(ceremony.kind)) throw Error();
+      const response = ceremony.kind === 'registration'
+        ? await startRegistration({ optionsJSON: ceremony.options })
+        : await startAuthentication({ optionsJSON: ceremony.options });
+      if (!current()) { setError('החיבור השתנה. יש להתחיל את האימות מחדש.'); return false; }
+      return await command({ op: 'passkeyFinish', response, username: credential.username, ...(joinHost ? { joinHost } : {}) });
+    } catch {
+      if (current()) void send({ op: 'passkeyCancel' });
+      setError('אימות Passkey בוטל או לא הצליח. נסו שוב במכשיר תומך.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -403,6 +440,7 @@ export function useRoom() {
     setError,
     ticket,
     command,
+    passkeyLogin,
     home,
     childInvite,
     childLeft,

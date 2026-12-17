@@ -13,6 +13,7 @@ export type Persona = {
   name: string
   isHost: boolean
   staff?: string
+  passkeyGeneration?: string
   media: 'pending' | 'ready' | 'lost'
   online: boolean
   stage: boolean
@@ -133,6 +134,7 @@ export class Rooms {
       p.token = ''
       p.name = ''
       delete p.staff
+      delete p.passkeyGeneration
       p.stage = false
       p.role = ''
       p.size = 1
@@ -360,11 +362,17 @@ export class Rooms {
   staffOf(s: string) {
     return this.sockets.get(s)?.person.staff
   }
-  staffAccounts() {
-    const accounts = new Set<string>()
+  setPasskeyGeneration(s: string, generation: unknown) {
+    const person = this.sockets.get(s)?.person
+    if (!person?.isHost || typeof generation !== 'string') return fail('נדרש אימות Passkey')
+    person.passkeyGeneration = generation
+  }
+  staffPasskeys() {
+    const accounts: { id: string; generation?: string }[] = []
     for (const r of this.rooms.values()) {
       if (this.status(r) === 'ended') continue
-      for (const p of r.members.values()) if (p.isHost && p.staff && p.token) accounts.add(p.staff)
+      for (const p of r.members.values()) if (p.isHost && p.staff && p.token)
+        accounts.push({ id: p.staff, generation: p.passkeyGeneration })
     }
     return accounts
   }
@@ -372,7 +380,8 @@ export class Rooms {
     if (typeof roomId !== 'string' || typeof credential !== 'string' || credential.length !== 43) return
     const room = this.rooms.get(roomId)
     if (!room || this.status(room) === 'ended') return
-    return [...room.members.values()].find(p => p.isHost && !p.online && p.token === credential)?.staff
+    const person = [...room.members.values()].find(p => p.isHost && !p.online && p.token === credential)
+    return person?.staff ? { id: person.staff, generation: person.passkeyGeneration } : undefined
   }
   revokeStaff(staff: string) {
     const changed = new Set<string>()

@@ -1,111 +1,137 @@
-// Optional isolated HTTPS trial: no writes to the existing read-only staff registry.
-// Operator provisions a different RFC 6238 secret for every existing account.
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+// Hardened HTTPS trial: passwords and the team access key are checked before a
+// WebAuthn ceremony. No SMS, app installation, or shared TOTP seed required.
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { generateRegistrationOptions, generateAuthenticationOptions, verifyRegistrationResponse,
+  verifyAuthenticationResponse, type RegistrationResponseJSON, type AuthenticationResponseJSON } from '@simplewebauthn/server'
+import type { PasskeyRepository } from './passkeyStore.js'
 
 type Env = Record<string, string | undefined>
 type Credential = Record<string, unknown>
-const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
-const period = 30_000
-function digest(value: string) {
-  return createHash('sha256').update(value).digest()
+type Pending = {
+  staff: string
+  generation: string
+  challenge: string
+  expiresAt: number
+  enrollmentHash?: Buffer
 }
-function normalized(value: unknown) {
-  return typeof value === 'string' && value.length <= 254
-    ? value.trim().normalize('NFKC').toLowerCase() : ''
-}
-function decodeSeed(seed: string) {
-  if (!/^[A-Z2-7]{32}$/.test(seed)) throw Error('Invalid TOTP seed configuration')
-  let bits = 0, value = 0
-  const bytes: number[] = []
-  for (const char of seed) {
-    value = (value << 5) | alphabet.indexOf(char)
-    bits += 5
-    if (bits >= 8) {
-      bits -= 8
-      bytes.push((value >>> bits) & 255)
-      value &= (1 << bits) - 1
-    }
-  }
-  return Buffer.from(bytes)
-}
-export function totpCode(seed: Buffer, step: number) {
-  const counter = Buffer.alloc(8)
-  counter.writeBigUInt64BE(BigInt(step))
-  const mac = createHmac('sha1', seed).update(counter).digest()
-  return String((mac.readUInt32BE(mac[mac.length - 1] & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0')
-}
-
+const digest = (value: string) => createHash('sha256').update(value).digest()
+const secureKey = (value: unknown): value is string => typeof value === 'string' &&
+  /^[A-Za-z0-9_-]{43}$/.test(value) && Buffer.from(value, 'base64url').toString('base64url') === value
+const normalized = (value: unknown) => typeof value === 'string' && value.length <= 254
+  ? value.trim().normalize('NFKC').toLowerCase() : ''
+const fail = () => Error('פרטי הכניסה אינם תקינים או שהחשבון אינו פעיל')
 export class HardenedStaff {
   private readonly accessDigest: Buffer
-  private readonly seeds = new Map<string, Buffer>()
-  private readonly used = new Map<string, number>()
+  private readonly pending = new Map<string, Pending>()
   private readonly attempts = new Map<string, number[]>()
   private readonly global: number[] = []
-  private readonly startupStep: number
-  constructor(key: string, seedsJson: string, private readonly now = Date.now) {
-    // 32 random bytes encoded as unpadded base64url, not a memorable password.
-    if (!/^[A-Za-z0-9_-]{43}$/.test(key) || Buffer.from(key, 'base64url').toString('base64url') !== key)
-      throw Error('SITE_ACCESS_KEY must be a 32-byte base64url secret')
+  private readonly rpID: string
+  constructor(key: string, readonly origin: string, private readonly store: PasskeyRepository, private readonly now = Date.now) {
+    if (!secureKey(key)) throw Error('SITE_ACCESS_KEY must be a 32-byte base64url secret')
+    const url = new URL(origin)
+    if (url.protocol !== 'https:' || url.origin !== origin) throw Error('HTTPS origin required for Passkeys')
+    this.rpID = url.hostname
     this.accessDigest = digest(key)
-    let values: unknown
-    try { values = JSON.parse(seedsJson) } catch { throw Error('Invalid STAFF_TOTP_SEEDS JSON') }
-    if (!values || typeof values !== 'object' || Array.isArray(values))
-      throw Error('STAFF_TOTP_SEEDS must be a JSON object')
-    const entries = Object.entries(values)
-    if (!entries.length || entries.length > 128) throw Error('Invalid TOTP account count')
-    const seen = new Set<string>()
-    for (const [user, value] of entries) {
-      const name = normalized(user)
-      if (!name || name !== user || this.seeds.has(name) || typeof value !== 'string' || seen.has(value))
-        throw Error('Use distinct TOTP seeds and canonical staff account names')
-      this.seeds.set(name, decodeSeed(value))
-      seen.add(value)
-    }
-    this.startupStep = Math.floor(now() / period)
   }
   private budget(user: string) {
-    const now = this.now()
-    const account = this.seeds.has(user) ? user : ''
+    const now = this.now(), account = digest(user).toString('hex')
+    for (const [key, times] of this.attempts) {
+      while (times.length && times[0] <= now - 60_000) times.shift()
+      if (!times.length) this.attempts.delete(key)
+    }
     const times = this.attempts.get(account) ?? []
-    while (times.length && times[0] <= now - 60_000) times.shift()
     while (this.global.length && this.global[0] <= now - 60_000) this.global.shift()
     if (times.length >= 5 || this.global.length >= 30) throw Error('יותר מדי ניסיונות. נסו שוב בעוד דקה')
     times.push(now)
     this.global.push(now)
     this.attempts.set(account, times)
   }
-  async authenticate(input: unknown, verifyPassword: (input: unknown) => Promise<string | null>) {
+  cancel(socket: string) { this.pending.delete(socket) }
+  async begin(socket: string, input: unknown, verifyPassword: (input: unknown) => Promise<string | null>) {
+    this.cancel(socket)
+    const now = this.now()
+    for (const [id, pending] of this.pending) if (pending.expiresAt <= now) this.pending.delete(id)
     const c: Credential = input && typeof input === 'object' ? input as Credential : {}
     const user = normalized(c.username)
-    this.budget(user) // bounded configured-account buckets; no trust in forwarded IP headers
-    const key = typeof c.siteKey === 'string' && c.siteKey.length === 43 ? c.siteKey : ''
-    if (!timingSafeEqual(this.accessDigest, digest(key))) return null
-    if (typeof c.otp !== 'string' || !/^\d{6}$/.test(c.otp)) return null
-    const seed = this.seeds.get(user)
-    if (!seed) return null
+    this.budget(user)
+    const key = secureKey(c.siteKey) ? c.siteKey : ''
+    if (!timingSafeEqual(this.accessDigest, digest(key))) throw fail()
     const staff = await verifyPassword({ username: user, password: c.password })
-    if (!staff) return null
-    const step = Math.floor(this.now() / period)
-    // The startup floor prevents accepting any code from before a process restart.
-    // Allow the current/previous interval only, never a future interval.
-    for (const candidate of [step, step - 1]) {
-      if (candidate <= this.startupStep || candidate <= (this.used.get(user) ?? -1)) continue
-      if (timingSafeEqual(Buffer.from(c.otp), Buffer.from(totpCode(seed, candidate)))) {
-        // Synchronous consume after password verification closes concurrent replay.
-        this.used.set(user, candidate)
-        return staff
-      }
+    if (!staff) throw fail()
+    const entry = await this.store.read(staff)
+    if (!entry) throw Error('נדרש רישום Passkey על ידי מנהל המערכת')
+    const base = { staff, generation: entry.generation, expiresAt: this.now() + 120_000 }
+    if (entry.credential) {
+      if (c.enrollmentCode) throw Error('המכשיר כבר רשום. לכניסה בחרו אימות רגיל')
+      const options = await generateAuthenticationOptions({
+        rpID: this.rpID, allowCredentials: [{ id: entry.credential.id }],
+        userVerification: 'required', timeout: 120_000,
+      })
+      this.pending.set(socket, { ...base, challenge: options.challenge })
+      return { kind: 'authentication' as const, options }
     }
-    return null
+    if (!secureKey(c.enrollmentCode) || !entry.enrollmentHash ||
+        entry.enrollmentUntil <= this.now() ||
+        !timingSafeEqual(entry.enrollmentHash, digest(c.enrollmentCode)))
+      throw Error('נדרש קוד רישום אישי בתוקף ממנהל המערכת')
+    const options = await generateRegistrationOptions({
+      rpName: 'Dramatherapy', rpID: this.rpID, userName: user,
+      userID: new Uint8Array(Buffer.from(staff, 'hex')),
+      attestationType: 'none', timeout: 120_000,
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+    })
+    this.pending.set(socket, { ...base, challenge: options.challenge, enrollmentHash: entry.enrollmentHash })
+    return { kind: 'registration' as const, options }
+  }
+  async finish(socket: string, input: unknown) {
+    const pending = this.pending.get(socket)
+    this.cancel(socket) // one attempt, even on failure; challenges are socket-specific
+    if (!pending || pending.expiresAt <= this.now()) throw Error('אימות ה-Passkey פג תוקף. יש להתחיל מחדש')
+    try {
+      if (!input || typeof input !== 'object') throw fail()
+      const entry = await this.store.read(pending.staff)
+      if (!entry || entry.generation !== pending.generation) throw fail()
+      const expected = { expectedChallenge: pending.challenge, expectedOrigin: this.origin,
+        expectedRPID: this.rpID, requireUserVerification: true }
+      if (pending.enrollmentHash) {
+        if (entry.credential) throw fail()
+        const result = await verifyRegistrationResponse({
+          ...expected, response: input as RegistrationResponseJSON, requireUserPresence: true,
+        })
+        if (!result.verified || !result.registrationInfo.userVerified || pending.expiresAt <= this.now() ||
+            !(await this.store.register(pending.staff, pending.generation, pending.enrollmentHash,
+              result.registrationInfo.credential))) throw fail()
+      } else {
+        const response = input as AuthenticationResponseJSON
+        if (!entry.credential || response.id !== entry.credential.id) throw fail()
+        const handle = response.response?.userHandle
+        if (handle !== undefined && handle !== null && handle !== Buffer.from(pending.staff, 'hex').toString('base64url')) throw fail()
+        const result = await verifyAuthenticationResponse({
+          ...expected, response, credential: entry.credential,
+        })
+        if (!result.verified || !result.authenticationInfo.userVerified || pending.expiresAt <= this.now() ||
+            !(await this.store.use(pending.staff, pending.generation, entry.credential,
+              result.authenticationInfo.newCounter))) throw fail()
+      }
+      return { staff: pending.staff, generation: pending.generation }
+    } catch {
+      // Do not expose authenticator errors, IDs or cryptographic material.
+      throw Error('אימות ה-Passkey לא הצליח. יש להתחיל מחדש')
+    }
+  }
+  active(staff: string, generation: unknown) {
+    return typeof generation === 'string' && /^[0-9a-f-]{36}$/.test(generation)
+      ? this.store.active(staff, generation) : Promise.resolve(false)
   }
 }
-export function hardenedStaff(env: Env, secure: boolean, managed: boolean) {
+export function hardenedStaff(env: Env, origin: string | undefined, managed: boolean, store?: PasskeyRepository) {
+  if (env.STAFF_TOTP_SEEDS !== undefined)
+    throw Error('Remove obsolete STAFF_TOTP_SEEDS before enabling Passkeys')
   if (env.STAGE_HARDENED === undefined) {
-    if (env.SITE_ACCESS_KEY !== undefined || env.STAFF_TOTP_SEEDS !== undefined)
-      throw Error('Explicit STAGE_HARDENED=yes required for security settings')
+    if (env.SITE_ACCESS_KEY !== undefined) throw Error('Explicit STAGE_HARDENED=yes required for security settings')
     return null
   }
-  if (env.STAGE_HARDENED !== 'yes' || !secure || managed)
-    throw Error('Hardened mode requires the isolated HTTPS staff registry')
-  return new HardenedStaff(env.SITE_ACCESS_KEY ?? '', env.STAFF_TOTP_SEEDS ?? '')
+  if (env.STAGE_HARDENED !== 'yes' || !origin || managed || !store)
+    throw Error('Hardened mode requires the isolated HTTPS staff registry and Passkey store')
+  return new HardenedStaff(env.SITE_ACCESS_KEY ?? '', origin, store)
 }
