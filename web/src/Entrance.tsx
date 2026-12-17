@@ -36,6 +36,7 @@ function Start({
     [username, setUsername] = useState(''),
     [password, setPassword] = useState(''),
     [key, setKey] = useState(''),
+    [otp, setOtp] = useState(''),
     [link, setLink] = useState('');
   const [visible, show] = useState(false),
     [created, setCreated] = useState(false);
@@ -51,6 +52,7 @@ function Start({
   const clear = () => {
     setPassword('');
     setKey('');
+    setOtp('');
     show(false);
     setLink('');
     setCreated(false);
@@ -118,7 +120,10 @@ function Start({
       }
       return;
     }
-    const credential = view === 'key' ? key.trim() : { username: username.trim(), password };
+    const credential = view === 'key' ? key.trim() : {
+      username: username.trim(), password,
+      ...(s.hardened ? { siteKey: key.trim(), otp: otp.trim() } : {}),
+    };
     if (host && !s.managed && !name.trim()) return;
     const ok = await s.command(
       host
@@ -128,6 +133,7 @@ function Start({
     show(false);
     setPassword('');
     setKey('');
+    setOtp('');
     if (ok) {
       clear();
       history.replaceState(null, '', location.pathname);
@@ -254,6 +260,14 @@ function Start({
                       />
                     </label>
                   )}
+                  {s.hardened && !useKey && !activating && (
+                    <label className="foyer-field">
+                      <Icon name="lock" />
+                      <input aria-label="מפתח גישה לצוות" placeholder="מפתח גישה לצוות"
+                        type="password" required dir="ltr" autoComplete="off" maxLength={43}
+                        value={key} onChange={e => setKey(e.target.value)} />
+                    </label>
+                  )}
                   {(useKey || activating) && (
                     <label className="foyer-field">
                       <Icon name="lock" />
@@ -312,6 +326,15 @@ function Start({
                           <SymbolIcon name={visible ? 'hidden' : 'eye'} />
                         </button>
                       </div>
+                      {s.hardened && !activating && (
+                        <label className="foyer-field">
+                          <Icon name="lock" />
+                          <input aria-label="קוד אימות דו שלבי" placeholder="קוד מאפליקציית האימות"
+                            dir="ltr" inputMode="numeric" autoComplete="one-time-code"
+                            required pattern="[0-9]{6}" maxLength={6}
+                            value={otp} onChange={e => setOtp(e.target.value)} />
+                        </label>
+                      )}
                       {activating && <small>יש לבחור סיסמה באורך 12 תווים לפחות.</small>}
                       {!secureDeployment && view === 'login' && s.testEmail && username === s.testEmail && (
                         <small>סיסמת הבדיקה נמצאת בתיקיית הפרויקט בקובץ <bdi dir="ltr">.local/test-facilitator-password</bdi></small>

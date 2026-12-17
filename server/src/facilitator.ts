@@ -178,6 +178,19 @@ export async function authenticateFacilitator(
     return null;
   }
 }
+// Used only by the hardened HTTPS trial with read-only registry access.
+// Check active accounts without returning hashes or writing to the registry.
+export async function activeFacilitator(id: string) {
+  if (!process.env.DATABASE_URL || !/^[a-f0-9]{64}$/.test(id)) return false
+  try {
+    return (await db().query(
+      'SELECT 1 FROM public.stage_facilitators WHERE key_hash=$1 AND enabled AND username IS NOT NULL AND password_hash IS NOT NULL',
+      [Buffer.from(id, 'hex')],
+    )).rowCount === 1
+  } catch {
+    return false
+  }
+}
 export async function authorizeFacilitator(c: unknown) {
   return (await authenticateFacilitator(c)) !== null;
 }

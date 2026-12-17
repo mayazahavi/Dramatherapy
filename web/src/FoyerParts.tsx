@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Art';
+import { PersonalInvites } from './PersonalInvites';
 import { inviteUrl, cohostUrl, type Snapshot, type useRoom } from './room';
 import { direct, type Permission, type Permissions } from './director';
 export type Session = ReturnType<typeof useRoom>;
@@ -135,6 +136,7 @@ export function InvitationActions({
       ? cohostUrl(room.roomId, room.hostInvite)
       : ''
     : inviteUrl(room.guestInvite ?? room.roomId);
+  if (!staff && room.personalInvites) return <PersonalInvites room={room} />;
   if (!url) return <p>מטפלת נוספת כבר הצטרפה למפגש.</p>;
   async function copy() {
     try {

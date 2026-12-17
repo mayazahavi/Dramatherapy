@@ -22,6 +22,7 @@ import { StageMedia } from '@stage/media/server'
 import { Rooms } from './rooms.js'
 import {
   authenticateFacilitator,
+  activeFacilitator,
   db,
   prepareLocalTestAccount,
   registerFacilitator,
@@ -29,14 +30,16 @@ import {
 } from './facilitator.js'
 import { readFileSync } from 'node:fs'
 import { allowSocket, previewHandler, previewSettings } from './secure.js'
+import { hardenedStaff } from './hardenedStaff.js'
 import { checkPreviewRegistry } from './previewRegistry.js'
 
 @Module({})
 class StageModule {}
 const preview = previewSettings(process.env)
+const hardened = hardenedStaff(process.env, !!preview, managed)
 if (managed && !process.env.DATABASE_URL) throw Error('Managed access requires PostgreSQL')
 if (managed) await startRegistry()
-if (preview?.render) {
+if (preview?.render || hardened) {
   // This deployment accepts only pre-activated test accounts. No migration,
   // sign-up, invitation key or database owner privileges on this path.
   await checkPreviewRegistry(db())
@@ -74,7 +77,7 @@ const io = new Server(app.getHttpServer(), {
 const media = new StageMedia()
 const demoMediaAvailable =
   media.enabled && (!!preview || (Number.isInteger(devWebPort) && devWebPort >= 1024 && devWebPort <= 65534))
-const rooms = new Rooms(Date.now, media.enabled)
+const rooms = new Rooms(Date.now, media.enabled, !!hardened)
 const current = new Map<string, string>()
 const activeMedia = new Set<string>()
 const checking = new Set<string>()
@@ -140,6 +143,12 @@ function stop(id: string) {
       console.warn('Unable to verify media shutdown. New tickets for this room remain blocked.')
     },
   )
+}
+function rotateMedia(id: string) {
+  if (!activeMedia.has(id) || rooms.roomStatus(id) !== 'active') return
+  stop(id)
+  rooms.resetMediaForRotation(id)
+  for (const peer of rooms.roomSockets(id)) dropTicket(peer)
 }
 function revoke(roomId: string, personId: string) {
   if (!activeMedia.has(roomId)) return
@@ -231,7 +240,7 @@ async function grant(s: string, id: string) {
 const liveLinks = new Map<string, { guest: string; plan?: string; secondary?: string; until: number }>()
 function revokeAccount(staff: string) {
   for (const peer of io.sockets.sockets.values()) {
-    if (peer.data.account?.id !== staff && rooms.staffOf(peer.id) !== staff) continue
+    if (peer.data.account?.id !== staff && peer.data.staff !== staff && rooms.staffOf(peer.id) !== staff) continue
     peer.emit('staff:revoked')
     peer.disconnect(true)
   }
@@ -263,6 +272,8 @@ function publish(id: string) {
     if (plan) void releaseMeeting(plan).catch(() => console.warn('Could not update meeting status'))
   }
   if (state !== 'active' && activeMedia.has(id)) stop(id)
+  if (hardened && state === 'active' && activeMedia.has(id) &&
+      rooms.roomSockets(id).some(peer => tickets.has(peer) && !rooms.authorized(peer))) rotateMedia(id)
   for (const s of rooms.roomSockets(id)) {
     const sock = online(s)
     if (!sock) continue
@@ -358,9 +369,19 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       socket.data.account = identity
       return identity.id
     }
-    if (c.credential === undefined && typeof socket.data.staff === 'string' && c.op !== 'signIn')
+    if (c.credential === undefined && typeof socket.data.staff === 'string' && c.op !== 'signIn') {
+      if (hardened && !(await activeFacilitator(socket.data.staff))) {
+        revokeAccount(socket.data.staff)
+        throw Error('הגישה לחשבון השתנתה. יש להתחבר מחדש')
+      }
       return socket.data.staff as string
+    }
     delete socket.data.staff
+    if (hardened) {
+      const staff = await hardened.authenticate(c.credential, authenticateFacilitator)
+      if (!staff) throw Error('פרטי הכניסה אינם תקינים או שהחשבון אינו פעיל')
+      return staff
+    }
     requireBudget(badLogins, 12, 60_000)
     const staff = await authenticateFacilitator(c.credential)
     if (!staff) throw Error('פרטי הכניסה אינם תקינים או שהחשבון אינו פעיל')
@@ -382,8 +403,19 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
     case 'getBackdrop':
       return { image: rooms.backdrop(s, c.id) }
     case 'checkInvite': {
+      if (hardened) return { availability: rooms.checkGuestInvite(c.roomId) }
       const destination = await guestDestination(c.roomId)
       return { availability: destination === null ? 'early' : rooms.checkInvite(destination) }
+    }
+    case 'issueGuestInvite': {
+      const invite = rooms.issueGuestInvite(s)
+      if (previous) publish(previous)
+      return { data: invite }
+    }
+    case 'revokeGuestInvite': {
+      rooms.revokeGuestInvite(s, c.id)
+      if (previous) publish(previous)
+      return
     }
     case 'withdraw':
       if (rooms.roomOf(s)) throw Error('חיבור זה כבר נמצא בחדר')
@@ -500,28 +532,41 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
     case 'join': {
       const destination = await guestDestination(c.roomId)
       if (!socket.connected) return
-      session = rooms.join(s, destination, String(c.name ?? ''))
+      session = hardened ? rooms.joinGuest(s, c.roomId, String(c.name ?? ''))
+        : rooms.join(s, destination, String(c.name ?? ''))
       delete socket.data.staff
       delete socket.data.account
       break
     }
-    case 'resume':
+    case 'resume': {
+      if (hardened) {
+        const staff = rooms.staffForResume(c.roomId, c.token)
+        if (staff && !(await activeFacilitator(staff))) {
+          revokeAccount(staff)
+          throw Error('הגישה לחשבון השתנתה. יש להתחבר מחדש')
+        }
+        if (!socket.connected) return
+      }
       session = rooms.resume(s, c.roomId, c.token, managed ? excludeParallel : undefined)
       if (!rooms.isSupervisor(s)) delete socket.data.staff
       break
+    }
     default:
       rooms.act(s, c)
   }
   const id = session?.roomId ?? previous
   if (previous && !rooms.roomOf(s) && prevPerson) {
+    const joined = tickets.has(s)
     dropTicket(s)
-    revoke(previous, prevPerson)
+    if (hardened && joined) rotateMedia(previous)
+    else revoke(previous, prevPerson)
   }
   if (id) publish(id)
   return session
 }
 io.on('connection', (socket) => {
   if (managed) socket.emit('staff:managed', true)
+  socket.emit('staff:hardened', !!hardened)
   if (localTestEmail) socket.emit('staff:testEmail', localTestEmail)
   socket.emit(
     'staff:localRecovery',
@@ -631,8 +676,9 @@ io.on('connection', (socket) => {
     const joined = tickets.delete(s)
     rooms.disconnect(s)
     if (!id) return
+    if (hardened && joined) rotateMedia(id)
     publish(id)
-    if (joined && person && rooms.roomStatus(id) === 'active') revoke(id, person)
+    if (!hardened && joined && person && rooms.roomStatus(id) === 'active') revoke(id, person)
   })
 })
 setInterval(() => {
@@ -640,6 +686,25 @@ setInterval(() => {
     for (const host of rooms.roomSockets(id))
       if (rooms.isSupervisor(host)) void verifySupervisor(id, host)
 }, 3000).unref()
+if (hardened) {
+  let checkingStaff = false
+  setInterval(async () => {
+    if (checkingStaff) return
+    checkingStaff = true
+    try {
+      const accounts = rooms.staffAccounts()
+      for (const socket of io.sockets.sockets.values())
+        if (typeof socket.data.staff === 'string') accounts.add(socket.data.staff)
+      // Batch up to 3 checks, matching the read-only pool size. No identifier logs.
+      const ids = [...accounts]
+      for (let i = 0; i < ids.length; i += 3) await Promise.all(ids.slice(i, i + 3).map(async staff => {
+        if (!(await activeFacilitator(staff))) revokeAccount(staff)
+      }))
+    } finally {
+      checkingStaff = false
+    }
+  }, 30_000).unref()
+}
 if (managed)
   setInterval(() => {
     for (const socket of io.sockets.sockets.values()) {
@@ -650,7 +715,8 @@ if (managed)
 setInterval(() => {
   rooms.sweep()
   for (const [id, last] of current) {
-    if (rooms.roomStatus(id) !== last || rooms.expirePrompts(id)) publish(id)
+    const expiredReconnects = rooms.expireGuestReconnects(id)
+    if (rooms.roomStatus(id) !== last || rooms.expirePrompts(id) || expiredReconnects) publish(id)
     rooms.refreshLiveSummary(id)?.then((updated) => {
       if (updated) publish(id)
     })

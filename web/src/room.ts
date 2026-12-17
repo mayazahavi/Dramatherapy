@@ -25,6 +25,7 @@ export interface Snapshot {
   demoMedia?: boolean;
   hostInvite?: string;
   guestInvite?: string;
+  personalInvites?: { id: string; expiresAt: number }[];
   workshop: WorkshopState;
   mode: 'group' | 'individual';
   started: boolean;
@@ -150,6 +151,7 @@ export function useRoom() {
   const [email, setEmail] = useState('');
   const [staff, setStaff] = useState<Staff>();
   const [managed, setManaged] = useState(false);
+  const [hardened, setHardened] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [mediaProfile, setMediaProfile] = useState<string>('');
   const [demoMediaAvailable, setDemoMediaAvailable] = useState(false);
@@ -264,6 +266,7 @@ export function useRoom() {
     socket.on('draft:error', draftError);
     socket.on('staff:profile', setStaff);
     socket.on('staff:managed', setManaged);
+    socket.on('staff:hardened', setHardened);
     socket.on('staff:revoked', revoked);
     socket.on('connect', connected);
     socket.on('disconnect', disconnected);
@@ -280,6 +283,7 @@ export function useRoom() {
       socket.off('draft:error', draftError);
       socket.off('staff:profile', setStaff);
       socket.off('staff:managed', setManaged);
+      socket.off('staff:hardened', setHardened);
       socket.off('staff:revoked', revoked);
       socket.off('connect', connected);
       socket.off('disconnect', disconnected);
@@ -385,6 +389,7 @@ export function useRoom() {
     email,
     staff,
     managed,
+    hardened,
     signedIn,
     mediaProfile,
     demoMediaAvailable,

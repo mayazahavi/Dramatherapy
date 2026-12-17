@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
+import { GuestInvites } from './guestInvites.js'
 import { SessionTools } from './sessionTools.js'
 import { Workshops } from './workshop.js'
 import { validBackdrop } from './backdrop.js'
@@ -21,6 +22,7 @@ export type Persona = {
   membership: Membership
   token: string
   socket?: string
+  disconnectedAt?: number
 }
 export type Room = {
   tools: SessionTools
@@ -61,11 +63,14 @@ export class Rooms {
   private readonly rooms = new Map<string, Room>()
   private readonly sockets = new Map<string, Ref>()
   private readonly now: () => number
+  private readonly invites: GuestInvites
   constructor(
     now: () => number = Date.now,
     private readonly useMedia = false,
+    private readonly hardened = false,
   ) {
     this.now = now
+    this.invites = new GuestInvites(now)
   }
   private status(r: Room): Status {
     if (r.endedAt === null && r.lostAt !== null && this.now() - r.lostAt >= GRACE) this.finish(r)
@@ -116,6 +121,7 @@ export class Rooms {
   }
   private finish(r: Room) {
     this.workshops.close(r.id)
+    this.invites.end(r.id)
     r.tools.clear()
     r.tools = new SessionTools()
     r.direction = new Direction(r.host)
@@ -151,6 +157,7 @@ export class Rooms {
   }
   private bind(s: string, r: Room, p: Persona) {
     p.socket = s
+    delete p.disconnectedAt
     p.online = true
     this.sockets.set(s, { room: r, person: p })
     return { roomId: r.id, selfId: p.id, token: p.token }
@@ -260,6 +267,37 @@ export class Rooms {
     r.members.set(p.id, p)
     return this.bind(s, r, p)
   }
+  private inviteOwner(s: string) {
+    const ref = this.sockets.get(s)
+    if (!this.hardened || !ref?.person.isHost || !ref.person.online ||
+        ref.person.membership !== 'admitted' || this.status(ref.room) !== 'active')
+      return fail('רק מטפלת בחדר פעיל יכולה לנהל הזמנות')
+    return ref.room.id
+  }
+  issueGuestInvite(s: string) {
+    return this.invites.issue(this.inviteOwner(s))
+  }
+  revokeGuestInvite(s: string, id: unknown) {
+    if (!this.invites.revoke(this.inviteOwner(s), id)) fail('ההזמנה אינה בתוקף')
+  }
+  checkGuestInvite(token: unknown) {
+    return this.checkInvite(this.invites.resolve(token))
+  }
+  joinGuest(s: string, token: unknown, name: string) {
+    const id = this.invites.resolve(token)
+    // join and consume are synchronous, so competing sockets cannot use one link.
+    if (!id) return fail('קישור ההזמנה אינו בתוקף')
+    const result = this.join(s, id, name)
+    this.invites.consume(token)
+    return result
+  }
+  resetMediaForRotation(id: string) {
+    const room = this.rooms.get(id)
+    if (!room || this.status(room) !== 'active') return
+    // The next generation must again establish a verified supervisor before
+    // guests can obtain media tickets.
+    for (const person of room.members.values()) if (person.isHost) person.media = 'pending'
+  }
   withdraw(roomId: unknown, credential: unknown) {
     const r = this.live(roomId)
     if (typeof credential !== 'string' || credential.length !== 43) return fail('הבקשה אינה בתוקף')
@@ -293,7 +331,7 @@ export class Rooms {
     const p = [...r.members.values()].find(
       (p) => !p.simulated && p.membership !== 'removed' && p.token === credential,
     )
-    if (!p || p.online) return fail('לא ניתן לחדש את החיבור')
+    if (!p || p.online || (this.hardened && (p.disconnectedAt === undefined || this.now() - p.disconnectedAt >= GRACE))) return fail('לא ניתן לחדש את החיבור')
     if (p.staff) checkStaff?.(p.staff)
     if (p.isHost) this.returning(r, p)
     p.token = token()
@@ -304,6 +342,7 @@ export class Rooms {
     if (!ref) return
     const { room: r, person: p } = ref
     p.online = false
+    p.disconnectedAt = this.now()
     this.reconcileWorkshop(r)
     if (p.stage) r.swap = null
     r.direction.lost(p)
@@ -320,6 +359,20 @@ export class Rooms {
   }
   staffOf(s: string) {
     return this.sockets.get(s)?.person.staff
+  }
+  staffAccounts() {
+    const accounts = new Set<string>()
+    for (const r of this.rooms.values()) {
+      if (this.status(r) === 'ended') continue
+      for (const p of r.members.values()) if (p.isHost && p.staff && p.token) accounts.add(p.staff)
+    }
+    return accounts
+  }
+  staffForResume(roomId: unknown, credential: unknown) {
+    if (typeof roomId !== 'string' || typeof credential !== 'string' || credential.length !== 43) return
+    const room = this.rooms.get(roomId)
+    if (!room || this.status(room) === 'ended') return
+    return [...room.members.values()].find(p => p.isHost && !p.online && p.token === credential)?.staff
   }
   revokeStaff(staff: string) {
     const changed = new Set<string>()
@@ -342,6 +395,18 @@ export class Rooms {
     const room = this.rooms.get(id)
     if (!room || this.status(room) !== 'active' || room.recovering) return
     return room.tools.refreshLive(this.now())
+  }
+  expireGuestReconnects(id: string) {
+    const room = this.rooms.get(id)
+    if (!this.hardened || !room || this.status(room) === 'ended') return false
+    let removed = false
+    for (const person of room.members.values()) {
+      if (person.isHost || person.simulated || person.online || person.membership === 'removed' ||
+          person.disconnectedAt === undefined || this.now() - person.disconnectedAt < GRACE) continue
+      this.removeParticipant(room, person)
+      removed = true
+    }
+    return removed
   }
   expirePrompts(id: string) {
     return this.rooms.get(id)?.direction.expire(this.now()) ?? false
@@ -396,6 +461,7 @@ export class Rooms {
     return [...this.rooms.keys()]
   }
   sweep() {
+    this.invites.sweep()
     for (const [id, r] of this.rooms) {
       this.status(r)
       if (r.endedAt !== null && this.now() - r.endedAt > 60_000) {
@@ -427,6 +493,7 @@ export class Rooms {
       tools: visible && (r.started || p.isHost) ? r.tools.view(r, p, this.now()) : undefined,
       director: visible ? r.direction.view(r, p, this.now()) : undefined,
       hostInvite: visible && p.isHost ? r.hostInvite : undefined,
+      personalInvites: this.hardened && visible && p.isHost ? this.invites.list(r.id) : undefined,
       mode: visible ? r.mode : 'group',
       started: visible && r.started,
       exercise: visible && r.exercise,
