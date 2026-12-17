@@ -24,7 +24,7 @@ import './cast-actions.css';
 import { StagePopover, PersonTools, ChairTools, ObjectPalette } from './StageDirect';
 import { childActions } from './childActions';
 import { HeadControl, allowAdultTrial } from './HeadControl';
-import { PropTools } from './CreativeProps';
+import { headpiece, propDestination, PropPreview, PropTools, propWidth } from './CreativeProps';
 import { useStageRemoval } from './StageRemoval';
 import { DrawingMode } from './CreativePanel';
 type Media = Parameters<typeof useMediaActivity>[0];
@@ -53,7 +53,7 @@ type StageProps = {
 };
 const bounded = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
 function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, select?: () => void) {
-  const held = useRef<{ id: number; x: number; y: number; startMove?: Move } | null>(null);
+  const held = useRef<{ id: number; x: number; y: number; startMove?: Move; pointer?: Point } | null>(null);
   const [delta, setDelta] = useState<Point>([0, 0]);
   const cancel = () => {
     held.current = null;
@@ -70,6 +70,7 @@ function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, s
         onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
           if (!e.isPrimary || e.button !== 0) return;
           e.stopPropagation();
+          if (e.currentTarget.hasAttribute('data-prop')) e.currentTarget.focus({ preventScroll: true });
           held.current = { id: e.pointerId, x: e.clientX, y: e.clientY, startMove: move };
           e.currentTarget.setPointerCapture(e.pointerId);
         },
@@ -77,6 +78,8 @@ function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, s
           const from = held.current;
           if (!from || from.id !== e.pointerId) return;
           e.stopPropagation();
+          if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > 3)
+            from.pointer = [e.clientX, e.clientY];
           setDelta([limit(0, e.clientX - from.x), limit(1, e.clientY - from.y)]);
         },
         onPointerUp: (e: PointerEvent<HTMLDivElement>) => {
@@ -119,7 +122,10 @@ function useMovement(enabled: boolean, start: Point, span: Point, move?: Move, s
         },
       }
     : {};
-  return { attrs, active, dragging: active && !!held.current, shift: active ? delta : [0, 0] };
+  return {
+    attrs, active, dragging: active && !!held.current, shift: active ? delta : [0, 0],
+    pointer: active ? held.current?.pointer : undefined,
+  };
 }
 function StageObject({
   prop,
@@ -140,16 +146,13 @@ function StageObject({
 }) {
   const p = prop || chair!;
   const attached = !!prop?.target,
-    head = attached && ['crown', 'hat'].includes(prop!.kind);
+    head = attached && headpiece(prop!.kind);
   const name = prop ? prop.label || catalog[prop.kind as Kind] : chair!.name || 'הכיסא הריק';
   const [W, H] = span;
-  const diameter =
-    (attached ? Math.min(W * 0.6, H * 0.74) : chair ? chairWidth(span) : Math.min(W * 0.135, H * 0.3)) *
-    (prop?.scale || 1);
-  const w = head ? Math.min(W * 0.85, diameter) : Math.min(W * 0.98, diameter),
+  const w = prop ? propWidth(W, H, attached, head, prop.scale) : Math.min(W * 0.98, chairWidth(span)),
     h = chair ? w * 1.21 : w;
   const range: Point = [W - w, Math.max(1, (head ? H * 0.74 : H) - h)];
-  const { attrs, active, dragging, shift } = useMovement(!!move, [p.x, p.y], range, move, onProp ?? onChair);
+  const { attrs, active, dragging, shift, pointer } = useMovement(!!move, [p.x, p.y], range, move, onProp ?? onChair);
   const left = w / 2 + (range[0] * p.x) / 100 + shift[0];
   const top = h / 2 + (range[1] * p.y) / 100 + shift[1];
   return (
@@ -169,6 +172,7 @@ function StageObject({
       ].join(' ')}
       style={{ width: w, height: h, left, top }}
     >
+      {prop && pointer && <PropPreview kind={prop.kind} color={prop.color} x={pointer[0]} y={pointer[1]} />}
       <div style={{ opacity: prop?.opacity, transform: 'rotate(' + (prop?.rotation || 0) + 'deg)' }}>
         {prop ? <PropArt kind={prop.kind} color={prop.color} /> : <ChairArt />}
       </div>
@@ -739,7 +743,23 @@ export function Stage(props: StageProps) {
           if (pointer && lid && document.elementsFromPoint(...pointer).includes(lid)) {
             close();
             void send!(direct('removeProp', ref));
-          } else void send!(direct('editProp', { ...ref, x, y }));
+            return;
+          }
+          if (pointer) {
+            const surface = theater.current?.querySelector<HTMLElement>('.scene-inset');
+            const drop = propDestination(surface, item.kind, ...pointer, item.scale);
+            // Release on an unapproved body (or outside the set) cancels the
+            // drag. Never drop a scene prop behind a person by accident.
+            if (!drop) return;
+            if (drop.target !== item.target) {
+              if (drop.target && !room!.isHost && drop.target !== room!.selfId &&
+                (item.owner !== room!.selfId || !directs(d, room!.selfId, drop.target, 'props'))) return;
+              close();
+              void send!(direct('editProp', { ...ref, target: drop.target, x: drop.x, y: drop.y }));
+              return;
+            }
+          }
+          void send!(direct('editProp', { ...ref, x, y }));
         }
       : undefined;
   const look = d?.warmup === 'object' ? d.objectLook : undefined;
@@ -785,10 +805,13 @@ export function Stage(props: StageProps) {
     : canStyle ? () => { close(); openTool('object'); }
     : d?.warmup === 'ball' && actionable && passTo ? () => void send!(direct('turn', {id:passTo})) : undefined;
   const trial = import.meta.env.DEV && actionable && !open && !tool && !focusedItem && d && (room!.seeded || allowAdultTrial);
+  // During a pass the direction starts at the current holder, including
+  // simulated turns controlled by the facilitator. A new round has no holder.
+  const origin = handoff && selected ? selected : { x: W / 2, y: H / 2 };
   const targets = trial ? slots.filter(s => handoff
     ? (room!.isHost || child?.pass) && d.passTargets.includes(s.id)
     : room!.isHost && ['checkin','sharing'].includes(d.phase) && s.id !== d.turn && !online.some(p => p.id === s.id && p.isHost)
-  ).map(s => ({id:s.id, name:online.find(p => p.id === s.id)!.name, x:s.x-W/2, y:s.y-H/2})) : [];
+  ).map(s => ({id:s.id, name:online.find(p => p.id === s.id)!.name, x:s.x-origin.x, y:s.y-origin.y})) : [];
   const passing = handoffPoint(W, H, slots, selected, d?.warmup === 'object', look?.size);
   let turnText = label ? 'התור של ' + label : '';
   if (warmup === 'theatre' && d?.improvPartner && label)

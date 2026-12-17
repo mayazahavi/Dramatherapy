@@ -65,6 +65,26 @@ test('Feedback is opt-in, scoped, rate-limited and transient', () => {
   assert.equal(tools('g').feedback, undefined)
 })
 
+test('The facilitator alone can match current display names to consented live aliases', async () => {
+  const { rooms, act, child, tools } = setup()
+  const alias = (socket: string) => rooms.view(socket)!.people.find(p => p.id === child.selfId)?.summaryAlias
+  act('h', 'summary', { synthetic: true })
+  assert.equal(alias('h'), undefined)
+  act('g', 'consent', { value: true })
+  assert.equal(alias('h'), 'משתתף 4')
+  assert.ok(rooms.view('g')!.people.every(p => p.summaryAlias === undefined))
+  await rooms.draft('h', { version: 0 })
+  for (const value of ['בדיקה', child.selfId, 'צוות'])
+    assert.ok(!JSON.stringify(tools()).includes(value))
+  rooms.disconnect('g')
+  rooms.resume('return', child.roomId, child.token)
+  assert.equal(alias('h'), 'משתתף 4')
+  act('return', 'stopSummary')
+  assert.ok(rooms.view('h')!.people.every(p => p.summaryAlias === undefined))
+  assert.equal(tools().facts, undefined)
+  assert.equal(tools().draft, undefined)
+})
+
 test('I-07/08 summary counts only after consent, excludes pauses, accepts withdrawal while unsupervised', async () => {
   const { rooms, act, child, tools, tick } = setup()
   act('h', 'summary', { synthetic: true })

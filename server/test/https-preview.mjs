@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request } from 'node:https'
@@ -95,6 +95,14 @@ test(
       })
     const index = await get('/')
     assert.equal(index.status, 200)
+    assert.equal(index.headers['strict-transport-security'], 'max-age=31536000')
+    assert.match(index.headers['content-security-policy'], /worker-src 'self'/)
+    const workers = readdirSync(new URL('../../web/dist/assets/', import.meta.url))
+      .filter(name => /^cryptor-[a-zA-Z0-9_-]+[.]js$/.test(name))
+    assert.equal(workers.length, 1)
+    const worker = await get('/assets/' + workers[0])
+    assert.equal(worker.status, 200)
+    assert.match(worker.headers['content-type'], /javascript/)
     assert.match(index.headers['content-security-policy'], /frame-ancestors 'none'/)
     const script = index.text.match(/src="(\/assets\/[^"]+\.js)"/)?.[1]
     assert.ok(script)

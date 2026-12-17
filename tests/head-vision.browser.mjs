@@ -149,7 +149,7 @@ try {
   await click('ביטול הניסוי')
   if (await button('חזרה ללחיצה').isVisible()) await click('חזרה ללחיצה')
   await turn('מנחה')
-  assert.equal(await trial.locator('video').count(), 0)
+  assert.equal(await page.locator('[data-hand-preview]').count(), 0)
   console.log('PASS hand model loaded on device, no hand or cancellation cannot pass')
   if (!combined) {
     // The real model was loaded above. Feed known landmark positions separately
@@ -162,23 +162,49 @@ try {
         return {
           close() {},
           detectForVideo() {
-            const { center, gap } = window.hand
+            const { center, gap, y, side } = window.hand
             const points = []
-            points[4] = { x: center, y: 0.4 }
-            points[8] = { x: center + gap, y: 0.4 }
-            points[5] = { x: center, y: 0.5 }
-            points[17] = { x: center + 0.12, y: 0.5 }
+            points[4] = { x: center, y: y - 0.1 }
+            points[8] = { x: center + side * gap, y: y - 0.1 }
+            points[5] = { x: center, y }
+            points[17] = { x: center + side * 0.12, y }
             return { landmarks: [points] }
           },
         }
       }
     })
-    const move = (center, gap) => page.evaluate(p => { window.hand = p }, { center, gap })
-    await move(0.5, 0.1)
+    const move = (center, gap, y = 0.5, side = 1) =>
+      page.evaluate(p => { window.hand = p }, { center, gap, y, side })
+    const faceCenter = () => page.locator('.demo-camera').evaluate(video => {
+      const { x, y, width, height } = video.getBoundingClientRect()
+      return [x + width / 2, y + height / 2]
+    })
+    // The separate live-media renderer normally supplies an inline crop.
+    await page.locator('.demo-camera').evaluate(video => { video.style.objectFit = 'cover' })
+    const before = await faceCenter()
+    await move(0.14, 0.1, 0.7)
     await click('ניסוי תנועת ראש')
     await click('ניסוי צביטה ביד')
     await click('הסכמה והתחלת כיול')
     await trial.getByText(/כף יד פתוחה/).waitFor()
+    for (const [x, side, y, name] of [[0.14, 1, 0.79, 'גל'], [0.86, -1, 0.61, 'מנחה']]) {
+      await move(x, 0.1, 0.7, side)
+      await page.waitForTimeout(230)
+      await move(x, 0.02, 0.7, side)
+      await trial.getByText(/מזיזים את היד/).waitFor()
+      await move(x, 0.02, y, side)
+      await page.locator('[data-gesture-target]').getByText(name, { exact: true }).waitFor()
+      await page.waitForTimeout(260)
+      const after = await faceCenter()
+      assert.ok(after.every((value, i) => Math.abs(value - before[i]) < 1), 'camera drifted away from the face')
+      assert.equal(await trial.locator('video').count(), 0)
+      await move(x, 0.1, y, side)
+      await turn(name)
+      await trial.getByText(/כף יד פתוחה/).waitFor()
+    }
+    console.log('PASS simulated short pinches beside each shoulder, down and back up with the camera at its original face')
+    await move(0.5, 0.1)
+    await page.waitForTimeout(230)
     await move(0.5, 0.02)
     await trial.getByText(/מזיזים את היד/).waitFor()
     const center = 0.5 + Math.sign(await towardTal()) * 0.2
@@ -186,8 +212,10 @@ try {
     await trial.getByText(/למסירה אל טל/).waitFor()
     await page.waitForTimeout(260)
     await turn('מנחה')
-    assert.ok(await trial.locator('video').evaluate(v => v.videoWidth > 0 &&
-      v.srcObject === document.querySelector('.demo-camera').srcObject))
+    assert.ok(await page.locator('[data-hand-preview] video').evaluate(v =>
+      v === document.querySelector('.demo-camera') && v.videoWidth > 0 &&
+      getComputedStyle(v).objectFit === 'contain'))
+    await page.locator('[data-gesture-target]').getByText('טל', { exact: true }).waitFor()
     await move(center, 0.1)
     await turn('טל')
     await trial.getByText(/כף יד פתוחה/).waitFor()
@@ -202,8 +230,9 @@ try {
     await page.evaluate(() => window.restoreHand())
     await click('ביטול הניסוי')
     if (await button('חזרה ללחיצה').isVisible()) await click('חזרה ללחיצה')
-    await trial.locator('video').waitFor({ state: 'detached' })
-    console.log('PASS two consecutive releases with one consent and one local camera, then cancel')
+    await page.locator('[data-hand-preview]').waitFor({ state: 'detached' })
+    assert.equal(await page.locator('.demo-camera').evaluate(v => getComputedStyle(v).objectFit), 'cover')
+    console.log('PASS four consecutive releases with one consent and one local camera, then cancel')
   }
   await start()
   try {
@@ -344,7 +373,7 @@ try {
     await guestClick('הסכמה והתחלת כיול')
     await guestTrial.getByText(/זזים מעט/).waitFor()
     const vector = await guest.evaluate(() => {
-      const field = document.querySelector('.shared-studio').getBoundingClientRect()
+      const field = document.querySelector('.actor[data-turn]').getBoundingClientRect()
       const tal = [...document.querySelectorAll('.actor')]
         .find((e) => e.innerText.includes('טל'))
         .getBoundingClientRect()

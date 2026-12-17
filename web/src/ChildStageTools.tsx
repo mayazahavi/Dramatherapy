@@ -22,6 +22,7 @@ function PropShelf({ r, send, close }: Base & { close: () => void }) {
   };
   return (
     <div className="child-tray" role="group" aria-label="בחירת אביזר">
+      {drop.preview}
       {!putting && <button className="shelf-arrow" aria-label="אביזרים קודמים" onClick={() => scroll(1)}>→</button>}
       <div className="child-props" ref={row} hidden={!!putting}>
         {(Object.keys(catalog) as Kind[]).map(k => (

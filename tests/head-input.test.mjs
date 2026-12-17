@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { headInput } from '../web/src/headInput.ts'
+import { aimAt, headInput } from '../web/src/headInput.ts'
 import { pinchInput } from '../web/src/pinchInput.ts'
 import { headPose } from '../web/src/headVision.ts'
+import { arrange } from '../web/src/stageLayout.ts'
 
 const left = { id: 'a', name: 'א', x: -100, y: 0 },
   right = { id: 'b', name: 'ב', x: 100, y: 0 }
@@ -42,7 +43,7 @@ test('catch uses an explicit motion after calibration and is single-use', () => 
 })
 
 function handTrial() {
-  const sample = pinchInput([left, right])
+  const sample = pinchInput(aimAt([left, right]))
   let now = 0
   return (x, gap = 50, dt = 100) => {
     const hand = []
@@ -165,4 +166,82 @@ test('a brief nod, an unavailable target or face loss during a nod cannot pass',
   for (let i = 0; i < 5; i++) assert.equal(sample(12).phase, 'hold')
   assert.equal(read(undefined, time += 100).phase, 'stop')
   assert.equal(sample(12).phase, 'stop')
+})
+
+// Grip and release beside the body on either side of a 640x480 frame.
+// Mirror the knuckles too. A side-on hand relies on wrist-to-middle scale.
+function shoulder(targets, side) {
+  const read = pinchInput(aimAt(targets))
+  let time = 0
+  return (dx, dy, open) => {
+    const x = 320 + side * 210 - dx, y = 310 + dy
+    const hand = []
+    hand[0] = { x, y: y + 50 }
+    hand[9] = { x, y }
+    hand[5] = { x: x - side * 7, y }
+    hand[17] = { x: x + side * 7, y }
+    hand[4] = { x, y: y - 20 }
+    hand[8] = { x: x + side * (open ? 35 : 9), y: y - 20 }
+    return read(hand, time += 100)
+  }
+}
+
+test('both hands can pass upward and downward with short travel beside the body', () => {
+  for (const side of [-1, 1]) for (const target of [host, gal]) {
+    const read = shoulder([host, gal, left, right], side)
+    assert.equal(read(0, 0, true).phase, 'ready')
+    assert.equal(read(0, 0, false).phase, 'grip')
+    assert.equal(read(0, 6, false).phase, 'grip')
+    const dy = Math.sign(target.y) * 23
+    read(1, dy, false)
+    assert.equal(read(0, dy, false).target, target)
+    assert.deepEqual(read(0, dy, true), { phase: 'trigger', target })
+  }
+})
+
+test('head and pinch resolve each of the 72 ordered pairs in nine-person circles', () => {
+  for (const [width, height] of [[390, 670], [1024, 570], [1800, 510]]) {
+    const people = Array.from({ length: 9 }, (_, i) => ({ id: String(i), stage: false, body: false, size: 1 }))
+    const positions = arrange(width, height, people, false, '', {})
+    for (const origin of positions) {
+      const targets = positions.filter(slot => slot !== origin).map(({ id, x, y }) =>
+        ({ id, name: id, x: x - origin.x, y: y - origin.y }))
+      for (const target of targets) {
+        const length = Math.hypot(target.x, target.y)
+        const dx = target.x / length, dy = target.y / length
+        const turn = headInput(targets, false)
+        for (let i = 0; i < 13; i++) {
+          const scale = i < 6 ? 0 : 0.14
+          const sample = turn({ x: 320, y: 240, width: 160, turn: -scale * dx, tilt: scale * dy }, i * 100)
+          if (i === 12) assert.deepEqual(sample, { phase: 'trigger', target })
+        }
+        for (const side of [-1, 1]) {
+          const read = shoulder(targets, side)
+          read(0, 0, true)
+          read(0, 0, false)
+          read(24 * dx, 24 * dy, false)
+          read(24 * dx, 24 * dy, false)
+          assert.deepEqual(read(24 * dx, 24 * dy, true), { phase: 'trigger', target })
+        }
+      }
+    }
+  }
+})
+
+test('a release between neighbors, a hand switch or a missing open hand cannot pass', () => {
+  const targets = [{ ...right, y: 12 }, { ...right, id: 'other', y: -12 }]
+  const read = shoulder(targets, 1)
+  read(0, 0, true)
+  read(0, 0, false)
+  read(40, 5, false)
+  read(40, 5, false)
+  assert.equal(read(40, 0, true).phase, 'stop')
+  const switched = shoulder([right], 1)
+  switched(0, 0, true)
+  switched(0, 0, false)
+  assert.equal(switched(420, 0, false).phase, 'stop')
+  const interrupted = handTrial()
+  interrupted(120)
+  interrupted()
+  assert.equal(interrupted(120, 10).phase, 'ready')
 })

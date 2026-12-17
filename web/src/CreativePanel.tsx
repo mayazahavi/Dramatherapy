@@ -247,6 +247,7 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
       );
       setCurrent('');
     },
+    color, size,
   );
   function choose(prop: Prop) {
     drop.cancel();
@@ -278,6 +279,7 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
   };
   return (
     <>
+      {drop.preview}
       <div className="creation-catalog" role="group" aria-label="ארגז האביזרים">
         {(['cloth', 'crown', 'hat', 'wand', 'balloon', 'ball', 'star', 'scarf', 'flower'] as const).map(
           (k) => (

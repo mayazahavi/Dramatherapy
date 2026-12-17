@@ -61,6 +61,9 @@ class Facts {
     }
     return alias
   }
+  existingAlias(p: Persona) {
+    return this.aliases.get(p)
+  }
   update(r: Room, now: number) {
     const d = r.direction.data
     const paused = r.manualPause || r.lostAt !== null || d.activityPaused || d.warmupPaused
@@ -220,6 +223,11 @@ export class SessionTools {
   displayName(r: Room, viewer: Persona, target: Persona) {
     if (!this.hideNames || viewer.isHost || target.isHost || target === viewer) return target.name
     return 'משתתף ' + (guests(r).indexOf(target) + 1)
+  }
+  // Bind only current room members to existing aliases on the facilitator's
+  // live roster. No identifiers or names enter Facts snapshots or model input.
+  summaryAlias(viewer: Persona, target: Persona) {
+    return viewer.isHost ? this.facts?.existingAlias(target) : undefined
   }
   private mayReact(p: Persona) {
     return (

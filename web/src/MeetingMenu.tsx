@@ -303,6 +303,7 @@ export function Detail(
                 המצלמה {media.camera ? 'פועלת' : 'כבויה'} · המיקרופון{' '}
                 {media.microphone ? 'פועל' : 'כבוי'}
               </p>
+              <p>השמע והווידאו מוצפנים מקצה לקצה. פעולות הבמה עוברות דרך שרת המפגש.</p>
               <Devices media={media} />
             </>
           ) : (

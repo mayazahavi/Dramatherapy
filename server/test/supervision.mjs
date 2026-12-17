@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
+import { installEncryptedPeer } from '../../tests/encrypted-peer.mjs'
 import { chromium } from 'playwright'
 import { root, local } from '../../scripts/local.mjs'
 
@@ -46,14 +47,16 @@ try {
       'livekit-client/dist/livekit-client.umd.js',
     ])
       await page.addScriptTag({ path: root + 'node_modules/' + asset })
+    await installEncryptedPeer(page)
     await page.evaluate(() => {
       window.s = io('http://127.0.0.1:4337', { transports: ['websocket'], reconnection: false })
       s.on('state', (v) => (window.state = v))
+      const encrypted = window.encryptedPeer(s)
       s.on('media:ticket', async (ticket) => {
         if (!ticket) return
-        const rtc = (window.rtc = new LivekitClient.Room())
+        const rtc = (window.rtc = await encrypted(ticket))
         await rtc.connect(ticket.url, ticket.token)
-        s.emit('media:connected', { generation: ticket.generation })
+        window.confirmEncrypted(s, rtc, ticket)
       })
     })
     await page.evaluate(

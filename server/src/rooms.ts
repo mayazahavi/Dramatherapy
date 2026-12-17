@@ -441,6 +441,7 @@ export class Rooms {
             .map(({ id, isHost, online, stage, size, role, simulated, media }) => ({
               id,
               name: r.tools.displayName(r, p, r.members.get(id)!),
+              summaryAlias: r.tools.summaryAlias(p, r.members.get(id)!),
               isHost,
               isCoHost: isHost && id !== r.host,
               supervising: isHost && online && (!this.needsMedia(r) || media === 'ready'),

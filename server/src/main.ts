@@ -204,8 +204,12 @@ async function grant(s: string, id: string) {
     }
     const value = await media.ticket(id, person, valid)
     if (valid()) {
+      // One facilitator generates the secret in their browser. Other peers, including
+      // a second facilitator, request it through the authenticated relay below.
+      const first = value && rooms.isSupervisor(s) &&
+        !rooms.roomSockets(id).some(peer => generations.get(peer) === value.generation)
       if (value) generations.set(s, value.generation)
-      online(s)?.emit('media:ticket', value)
+      online(s)?.emit('media:ticket', value && { ...value, first })
       if (rooms.isSupervisor(s)) {
         if (!value) {
           mediaLost(s, id)
@@ -213,7 +217,8 @@ async function grant(s: string, id: string) {
         }
         setTimeout(() => {
           if (valid() && !rooms.verifiedMedia(s)) mediaLost(s, id)
-        }, 20_000).unref()
+        // Concurrent co-hosts may first need to wait for the initial supervisor.
+        }, first ? 20_000 : 40_000).unref()
       }
     }
   } catch {
@@ -531,7 +536,7 @@ io.on('connection', (socket) => {
     'media:profile',
     !endpoint ? 'off' : new URL(endpoint).hostname.endsWith('.livekit.cloud') ? 'cloud' : 'self-hosted',
     demoMediaAvailable,
-    3, // Live timeline, speaker samples and direct double placement.
+    4, // Browser-to-browser media encryption is required before granting publication.
   )
   const times: number[] = []
   let busy = false
@@ -562,7 +567,44 @@ io.on('connection', (socket) => {
       busy = false
     }
   })
+  const keyRequests: number[] = []
+  let wrapping = false
+  let lastHost: string | undefined
+  socket.on('media:key', async (request, reply) => {
+    if (typeof reply !== 'function') return
+    const s = socket.id, id = rooms.roomOf(s), generation = generations.get(s)
+    if (wrapping || !id || !generation || request?.generation !== generation ||
+        !Buffer.isBuffer(request.publicKey) || request.publicKey.length !== 294) return reply(null)
+    const valid = (peer: string) => rooms.roomOf(peer) === id && rooms.authorized(peer) &&
+      generations.get(peer) === generation && media.isCurrent(id, generation)
+    if (!valid(s)) return reply(null)
+    const candidates = rooms.roomSockets(id).filter(peer =>
+      peer !== s && rooms.isSupervisor(peer) && rooms.verifiedMedia(peer) && valid(peer))
+    const host = candidates.find(peer => peer !== lastHost) ?? candidates[0]
+    if (!host) return reply('pending')
+    try {
+      requireBudget(keyRequests, 5, 5000)
+    } catch {
+      return reply(null)
+    }
+    lastHost = host
+    wrapping = true
+    try {
+      const result = await online(host)?.timeout(2400).emitWithAck('media:wrap', {
+        generation, publicKey: request.publicKey,
+      })
+      // Membership and supervision can change while the other browser is working.
+      if (!valid(s)) return reply(null)
+      if (!valid(host) || !rooms.verifiedMedia(host)) return reply('pending')
+      reply(Buffer.isBuffer(result) && result.length === 256 ? result : null)
+    } catch {
+      reply(valid(s) ? 'pending' : null)
+    } finally {
+      wrapping = false
+    }
+  })
   socket.on('media:connected', async (v) => {
+    if (v?.protection !== 'e2ee-v1') return
     const s = socket.id,
       id = rooms.roomOf(s),
       person = rooms.identity(s),

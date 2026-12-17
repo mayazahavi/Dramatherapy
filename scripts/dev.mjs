@@ -27,6 +27,11 @@ if (
 const env = { ...process.env };
 env.VITE_HEAD_ASSETS = (await prepareHeadAssets({offline: env.STAGE_HEAD_OFFLINE === '1'})) ? '1' : '0';
 const mediaEnv = process.argv.includes("--media-env");
+// Offer the consent flow in a local rehearsal. Collection still starts off.
+if (!mediaEnv && !env.DATABASE_URL && !env.LIVEKIT_URL && !env.STAGE_RENDER &&
+    !env.STAGE_SHARED_DB && !process.argv.includes("--cloud") && !process.argv.includes("--shared-db")) {
+  env.STAGE_TRIAL_SUMMARY ??= "yes";
+}
 if (mediaEnv) {
   if (env.DATABASE_URL || process.argv.includes("--cloud") || process.argv.includes("--shared-db")) {
     console.error("dev:env is for media with local accounts only. Use a separate shell without DATABASE_URL.");

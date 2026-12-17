@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { resetDevices } from './devices';
 import type { WorkshopState } from './Workshop';
 import { io } from 'socket.io-client';
+import { mediaKeys } from './mediaKey';
 export type Scene = 'studio' | 'classroom' | 'garden' | 'home';
 export interface Person {
   id: string;
   name: string;
+  summaryAlias?: string;
   isHost: boolean;
   isCoHost: boolean;
   mediaLost: boolean;
@@ -39,6 +41,7 @@ export interface Snapshot {
   swap: string | null;
 }
 export interface Ticket {
+  secret: ArrayBuffer;
   url: string;
   token: string;
   generation: string;
@@ -93,7 +96,7 @@ export const send = (cmd: Cmd): Promise<Reply> =>
 export const lostMedia = (generation: string) => {
   if (socket.connected) socket.emit('media:lost', { generation });
 };
-export const notifyMedia = (generation: string) => socket.emit('media:connected', { generation });
+export const notifyMedia = (generation: string) => socket.emit('media:connected', { generation, protection: 'e2ee-v1' });
 export function useBackdrop(id: string | undefined) {
   const [loaded, setLoaded] = useState<{ id: string; image: string }>();
   useEffect(() => {
@@ -159,6 +162,13 @@ export function useRoom() {
   useEffect(() => {
     let live = true;
     let mediaAllowed = false;
+    const keys = mediaKeys(socket);
+    let pendingKey = 0;
+    function clearMedia() {
+      pendingKey++;
+      keys.clear();
+      setTicket(null);
+    }
     const hashChanged = () => {
       setChildInvite(childLink());
       setChildLeft(false);
@@ -204,7 +214,7 @@ export function useRoom() {
       setOnline(false);
       setStaff(undefined);
       setSignedIn(false);
-      setTicket(null);
+      clearMedia();
       if (reason === 'io server disconnect' && live && !exiting.current) socket.connect();
     };
     const update = (v: Snapshot) => {
@@ -213,23 +223,37 @@ export function useRoom() {
       setState(v);
       if (!v.isHost && v.status !== 'removed' && v.status !== 'ended')
         setChildAdmitted(v.status === 'active' || v.status === 'paused');
-      if (!mediaAllowed) setTicket(null);
+      if (!mediaAllowed) clearMedia();
       if (['removed', 'ended'].includes(v.status)) {
         remember(null);
         if (!v.isHost) resetDevices();
       }
     };
-    const mediaTicket = (value: Ticket | null) =>
-      setTicket(mediaAllowed && !exiting.current ? value : null);
+    const mediaTicket = async (value: (Omit<Ticket, 'secret'> & { first: boolean }) | null) => {
+      clearMedia();
+      if (!value || !mediaAllowed || exiting.current) return;
+      const attempt = pendingKey;
+      try {
+        const secret = await keys.receive(value.generation, value.first === true);
+        if (live && socket.connected && attempt === pendingKey && mediaAllowed && !exiting.current)
+          setTicket({ ...value, secret });
+      } catch {
+        if (live && socket.connected && attempt === pendingKey && !exiting.current) {
+          setError('לא הצלחנו להפעיל הצפנה לשיחה. נסו לרענן את הדף בדפדפן מעודכן.');
+          lostMedia(value.generation);
+        }
+      }
+    };
     const updateMediaProfile = (profile: string, demoMedia: boolean, roomProtocol?: number) => {
       // Vite updates the client even if the previous dev API is still running.
-      setIncompatibleServer(import.meta.env.DEV && roomProtocol !== 3);
+      setIncompatibleServer(import.meta.env.DEV && roomProtocol !== 4);
       setMediaProfile(profile);
       setDemoMediaAvailable(demoMedia === true);
     };
     const revoked = () => {
       remember(null);
-      setTicket(null);
+      mediaAllowed = false;
+      clearMedia();
       setState(null);
       setStaff(undefined);
       setSignedIn(false);
@@ -251,6 +275,7 @@ export function useRoom() {
     socket.connect();
     return () => {
       live = false;
+      keys.dispose();
       window.removeEventListener('hashchange', hashChanged);
       socket.off('draft:error', draftError);
       socket.off('staff:profile', setStaff);

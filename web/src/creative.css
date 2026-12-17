@@ -469,6 +469,18 @@
 .creative-panel .creation-catalog button { touch-action: none; cursor: grab; user-select: none; }
 .creative-panel .creation-catalog button:active { cursor: grabbing; }
 .shared-studio[data-placing] .scene-inset { pointer-events: auto; cursor: copy; }
+.dragging-prop {
+  position: fixed;
+  z-index: 1000;
+  transform: translate(-50%, -50%);
+  width: 54px;
+  height: 54px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px #281b3440);
+}
+.dragging-prop svg { width: 100%; height: 100%; }
+.shared-studio .stage-prop.drag-active,
+.room-chest .prop-shelf[data-dragging] { opacity: .18; }
 .shared-studio [data-drop-ready],
 .shared-studio .set-object[data-editing] {
   outline: 2px dashed #603574;

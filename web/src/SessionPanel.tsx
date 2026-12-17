@@ -140,11 +140,12 @@ export function SummaryButton({ r, open, onClick }: Pick<Base, 'r'> & { open: bo
   const t = r.tools;
   if (!t || !r.isHost) return null;
   const current = t.facts?.timeline.at(-1);
-  const label = t.summary === 'active' ? 'סיכום פעיל' : t.summary === 'asking' ? 'ממתינים להסכמה' : 'סיכום';
+  const label = t.summary === 'active' ? 'סיכום פעיל' : t.summary === 'asking' ? 'סיכום · ממתינים' : 'סיכום';
   return (
     <button type="button" className="session-toggle" aria-label={label} aria-expanded={open}
       aria-controls={open ? 'session-report' : undefined} onClick={onClick}>
       <span>{label}</span>
+      {!t.summaryAvailable && <small>לא זמין כאן</small>}
       {current && <small>{events[current.event]} · {r.people.filter(p => p.online).length} במפגש</small>}
     </button>
   );
@@ -241,6 +242,7 @@ function Draft({ r, send }: Base) {
 export function TemporarySummary({ r, send, review = false }: Base & {review?: boolean}) {
   const t = r.tools;
   const [trial, setTrial] = useState(false);
+  const [names, setNames] = useState(!t?.hideNames);
   const facts = t?.facts;
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -255,12 +257,15 @@ export function TemporarySummary({ r, send, review = false }: Base & {review?: b
   const current = facts?.timeline.at(-1);
   // A facilitator can refresh the web client before the local server restarts.
   const roster = facts?.roster ?? [...new Set(facts?.timeline.flatMap(item => item.present))];
-  if (!t?.summaryAvailable || !r.isHost) return null;
+  if (!t || !r.isHost) return null;
+  if (!t.summaryAvailable)
+    return <p>הסיכום לא זמין בשרת הזה. לא נאספים כאן נתונים לסיכום. אפשר לנסות את הכלי בהדגמה המקומית עם נתונים בדויים.</p>;
+  const byAlias = new Map(r.people.filter(p => p.summaryAlias).map(p => [p.summaryAlias, p.name]));
   if (t.summary === 'off')
     return (
       <>
         <p>
-          הצוות יראה את סדר הפעילויות, משך כל פעילות, נוכחות ותורות בכינויים ממוספרים. הסיכום יימחק בכיבוי או בסיום המפגש.
+          הצוות יוכל לראות את שמות התצוגה ברשימת המשתתפים, מי קיבל תור וכמה זמן נמשכה כל פעילות. הסיכום יימחק בכיבוי או בסיום המפגש.
         </p>
         <p>כשיש שמע, הצוות יראה גם אומדן זמן דיבור. אין הקלטה, תמלול או ניתוח רגשות. הסיכום אינו נשמר בחשבון.</p>
         <label className="dt-check">
@@ -294,9 +299,24 @@ export function TemporarySummary({ r, send, review = false }: Base & {review?: b
               <time dir="ltr">{clock(facts.observedAt - facts.since + elapsed)}</time>
             </div>
             <small>{facts.demoEventsOnly ? 'מתחילת ההדגמה' : 'מרגע ההסכמה של כולם'} · ללא הקלטה או תמלול</small>
+            {t.liveSummary && !review && (
+              <div className="session-live-summary">
+                <small>{t.liveSummary.local ? 'ניסוח חי בעזרת מודל מקומי' : 'נתוני המפגש בתבנית קבועה'}</small>
+                <p>{t.liveSummary.body}</p>
+              </div>
+            )}
             <h3>מי השתתף</h3>
+            {byAlias.size > 0 && <label className="dt-check">
+              הצגת שמות החדר ברשימה
+              <input type="checkbox" checked={names} onChange={event => setNames(event.target.checked)} />
+            </label>}
             <ul className="session-roster">
-              {roster.map(alias => <li key={alias}>{alias}</li>)}
+              {roster.map(alias => (
+                <li key={alias}>
+                  {names && byAlias.has(alias) && <bdi>{byAlias.get(alias)}</bdi>}
+                  <span>{alias}</span>
+                </li>
+              ))}
             </ul>
             <h3>מה עשינו ומתי</h3>
             {facts.omitted > 0 && <small>מוצגים 60 המקטעים האחרונים. הסכומים כוללים את כל המקטעים.</small>}
@@ -327,12 +347,7 @@ export function TemporarySummary({ r, send, review = false }: Base & {review?: b
               <small>לפי זיהוי קול בערך פעם בשנייה. רעש או דיבור חופף עלולים להשפיע על האומדן.</small>
             </> : <small>{facts.demoEventsOnly ? 'בהדגמה עם דמויות מדומות אין מדידת דיבור.' : 'עדיין אין נתוני קול. זמן דיבור אינו מחושב לפי התורות.'}</small>}
           </section>
-          {review ? <Draft r={r} send={send} /> : t.liveSummary && (
-            <div className="session-live-summary">
-              <small>{t.liveSummary.local ? 'ניסוח חי בעזרת מודל מקומי' : 'נתוני המפגש בתבנית קבועה'}</small>
-              <p>{t.liveSummary.body}</p>
-            </div>
-          )}
+          {review && <Draft r={r} send={send} />}
           <button onClick={() => send(session('mark'))}>סימון רגע בציר הזמן</button>
           {facts.marks.length > 0 && (
             <p>סימוני הצוות · <bdi dir="ltr">{facts.marks.map(clock).join(', ')}</bdi></p>
@@ -387,7 +402,7 @@ export function ChildNotice({ r, send }: Base) {
           {t.summary === 'asking' && !t.consented ? (
             <>
               <span>
-                הצוות יראה מי היה בכל משחק ומי קיבל תור, לפי מספרים במקום שמות. נספור גם מסירות
+                רק המנחים יראו בסיכום את השם שבחרת לחדר, באילו משחקים השתתפת ומתי קיבלת תור. נספור גם מסירות
                 וזמני משחק, ונעריך כמה זמן כל אחד דיבר. בלי הקלטה. אפשר לעצור בכל רגע והכול יימחק בסוף. זה בסדר מבחינתך?
               </span>
               <button onClick={() => send(session('consent', { value: true }))}>כן</button>

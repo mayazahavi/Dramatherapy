@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState, useReducer } from 'react'
 import {
   AudioPresets,
+  ExternalE2EEKeyProvider,
+  isE2EESupported,
   Room,
   RoomEvent,
   Track,
@@ -62,7 +64,7 @@ function useDemoPlayback(room: Room | null) {
 
 // Device capture is separate from connecting. Never persist a ticket.
 export function useStageMedia(
-  ticket: MediaTicket | null | undefined,
+  ticket: (MediaTicket & { secret: ArrayBuffer }) | null | undefined,
   active: boolean,
   onConnected: Notify,
   onLost?: Notify,
@@ -83,18 +85,36 @@ export function useStageMedia(
     selected.current = { ...devices }
   }, [devices?.cameraId, devices?.microphoneId, devices?.speakerId])
   handlers.current = { onConnected, onLost }
-  const { generation, url, token } = ticket ?? {}
+  const { generation, url, token, secret } = ticket ?? {}
 
   useEffect(() => {
     setRoom(null)
-    setError(null)
     setBlocked(false)
     if (!active || !token || !url || !generation) {
       setStatus('off')
       return
     }
+    setError(null)
     setStatus('connecting')
+    const unavailable = () => {
+      setStatus('failed')
+      setError('לא ניתן להצפין את השיחה. נסו דפדפן מעודכן.')
+      handlers.current.onLost?.(generation)
+    }
+    if (!isE2EESupported() || secret?.byteLength !== 32 || !window.isSecureContext) {
+      unavailable()
+      return
+    }
+    let worker: Worker
+    try {
+      worker = new Worker(new URL('./cryptor.ts', import.meta.url), { type: 'module' })
+    } catch {
+      unavailable()
+      return
+    }
+    const keyProvider = new ExternalE2EEKeyProvider()
     const instance = new Room({
+      encryption: { keyProvider, worker },
       dynacast: true,
       adaptiveStream: true,
       audioCaptureDefaults: {
@@ -104,7 +124,7 @@ export function useStageMedia(
         autoGainControl: true,
         voiceIsolation: { ideal: true },
       },
-      // Keep quiet syllables in the stream, with Opus redundancy for loss.
+      // Keep quiet syllables. LiveKit disables redundant encoding for encrypted tracks.
       publishDefaults: { audioPreset: AudioPresets.music, dtx: false, red: true },
       ...(selected.current.speakerId
         ? { audioOutput: { deviceId: selected.current.speakerId } }
@@ -119,14 +139,14 @@ export function useStageMedia(
       setError('חיבור השיחה אבד. אפשר לנסות לרענן את הדף.')
       connectedRoom.current = null
       setRoom(null)
-      void instance.disconnect()
+      void instance.dispose().catch(() => worker.terminate())
       handlers.current.onLost?.(generation)
     }
     const deadline = setTimeout(fail, 15000)
     const permissions = () => {
       if (closed) return
       const grants = instance.localParticipant.permissions
-      if (grants?.canPublish && grants.canSubscribe) {
+      if (grants?.canPublish && grants.canSubscribe && instance.isE2EEEnabled) {
         clearTimeout(deadline)
         connectedRoom.current = instance
         setRoom(instance)
@@ -135,6 +155,17 @@ export function useStageMedia(
       }
     }
     instance
+      .on(RoomEvent.EncryptionError, fail)
+      .on(RoomEvent.ParticipantEncryptionStatusChanged, (enabled, who) => {
+        if (!enabled && (!who || who === instance.localParticipant ||
+          [...who.trackPublications.values()].some(pub => !pub.isEncrypted))) fail()
+      })
+      .on(RoomEvent.TrackPublished, publication => {
+        if (!publication.isEncrypted) fail()
+      })
+      .on(RoomEvent.TrackSubscribed, (_track, publication) => {
+        if (!publication.isEncrypted) fail()
+      })
       .on(RoomEvent.ParticipantPermissionsChanged, permissions)
       .on(RoomEvent.Disconnected, fail)
       .on(RoomEvent.Reconnecting, fail)
@@ -150,11 +181,23 @@ export function useStageMedia(
     void Promise.resolve()
       .then(async () => {
         if (closed) return
+        await keyProvider.setKey(secret)
+        if (closed) return
+        // Wait for worker acknowledgement before connecting or requesting any grants.
+        const ready = new Promise<void>(resolve => {
+          instance.on(RoomEvent.ParticipantEncryptionStatusChanged, (enabled, who) => {
+            if (enabled && who === instance.localParticipant) resolve()
+          })
+        })
+        await instance.setE2EEEnabled(true)
+        await ready
+        if (closed) return
         await instance.connect(url, token)
         if (closed) {
           await instance.disconnect()
           return
         }
+        if (!instance.isE2EEEnabled || !instance.localParticipant.isE2EEEnabled) return fail()
         handlers.current.onConnected(generation)
         permissions()
       })
@@ -170,9 +213,9 @@ export function useStageMedia(
         pending.current.delete(source)
       }
       instance.removeAllListeners()
-      void instance.disconnect()
+      void instance.dispose().catch(() => worker.terminate())
     }
-  }, [active, url, token, generation])
+  }, [active, url, token, generation, secret])
 
   const current = active && ticket && status === 'connected' ? room : null
   const playback = useDemoPlayback(demo ? current : null)
@@ -215,7 +258,12 @@ export function useStageMedia(
           return
         }
         try {
-          await local.publishTrack(track, { source })
+          if (!current.isE2EEEnabled || !local.isE2EEEnabled) throw Error('Media encryption required')
+          const publication = await local.publishTrack(track, { source })
+          if (!publication.isEncrypted) {
+            await local.unpublishTrack(track, true)
+            throw Error('Media encryption required')
+          }
         } catch (error) {
           track.stop()
           throw error

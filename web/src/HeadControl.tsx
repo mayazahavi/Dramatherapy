@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
-import { useLayoutEffect, useRef, useState } from 'react';
-import { headInput, type Target } from './headInput';
+import { useLayoutEffect, useState } from 'react';
+import { aimAt, headInput, type Target } from './headInput';
 
 import { pinchInput } from './pinchInput';
 import { loadHeadVision } from './headVision';
@@ -56,8 +56,16 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
   consent: (t: MediaStreamTrack | null) => void;
 }) {
   const again = !!camera && allowPinch && !catching;
-  const preview = useRef<HTMLVideoElement>(null);
   const [state, set] = useState<'idle' | 'intro' | 'active' | 'stopped' | 'missing'>(again ? 'active' : 'idle');
+  const [aimedId, aim] = useState<string>();
+  useLayoutEffect(() => {
+    if (state !== 'active' || !aimedId) return;
+    const stage = local()?.closest('.shared-studio');
+    const actor = stage?.querySelector<HTMLElement>('.studio-person[data-id="' + CSS.escape(aimedId) + '"]');
+    if (!actor) return;
+    actor.dataset.gestureTarget = '';
+    return () => { delete actor.dataset.gestureTarget; };
+  }, [state, aimedId]);
   const [hand, setHand] = useState(again);
   const [hint, show] = useState('');
   const available = import.meta.env.DEV && ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -79,13 +87,31 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
       return;
     }
     const track = source.getVideoTracks()[0];
-    const frame = preview.current;
+    const face = video.closest<HTMLElement>('.face');
     if (hand) {
       if (!track || (camera && camera !== track)) {
         stop();
         return;
       }
-      if (frame) frame.srcObject = source;
+      // Reveal the camera's full field at its existing position rather than
+      // adding a second video in the middle of the playing area.
+      if (face) {
+        const rect = face.getBoundingClientRect();
+        const center = rect.x + rect.width / 2;
+        const stage = face.closest('.shared-studio');
+        if (stage) {
+          const bounds = stage.getBoundingClientRect();
+          let room = Math.min(center - bounds.left, bounds.right - center);
+          for (const other of stage.querySelectorAll('.studio-person .face')) {
+            if (other === face) continue;
+            const box = other.getBoundingClientRect();
+            if (box.top < rect.bottom && box.bottom > rect.top)
+              room = Math.min(room, Math.abs(box.x + box.width / 2 - center) - box.width / 2);
+          }
+          face.style.setProperty('--hand-space', Math.max(rect.width, 2 * (room - 6)) + 'px');
+        }
+        face.dataset.handPreview = '';
+      }
       consent(track);
     }
     let detector: Awaited<ReturnType<typeof loadHeadVision>> | undefined;
@@ -99,7 +125,8 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
       !video.paused &&
       video.readyState >= 2 &&
       source.getVideoTracks().some((t) => t.enabled && !t.muted && t.readyState === 'live');
-    let pinch = pinchInput(targets);
+    const direction = aimAt(targets);
+    let pinch = pinchInput(direction);
     const read = headInput(targets, catching);
     const tick = () => {
       if (!live()) return stop();
@@ -113,16 +140,18 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
         if (!live()) return stop();
         if (!face && !hand) return stop('נדרשות פנים ברורות של אדם אחד מול המצלמה. ' + fallback);
         if (!face) {
-          pinch = pinchInput(targets);
+          pinch = pinchInput(direction);
+          aim(undefined);
           show('מראים יד אחת פתוחה כדי להתחיל מחדש');
           timer = window.setTimeout(tick, 100);
           return;
         }
         const result = Array.isArray(face) ? pinch(face, performance.now()) : read(face, performance.now());
+        aim(result.target?.id);
         const name = result.target?.name ?? '';
         if (result.phase === 'stop') {
           if (!hand) return stop('המסירה נעצרה. ' + fallback);
-          pinch = pinchInput(targets);
+          pinch = pinchInput(direction);
           show('ננסה שוב עם יד פתוחה');
           timer = window.setTimeout(tick, 100);
           return;
@@ -137,7 +166,7 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
           {
             calibrate: 'לכיול, נשארים לרגע במרכז התמונה',
             grip: 'מזיזים את היד לכיוון הדמות כשהאצבעות צמודות',
-            ready: hand ? 'מראים כף יד פתוחה ואז מצמידים אגודל ואצבע' : 'מפנים את הראש או זזים מעט לכיוון הדמות הרצויה',
+            ready: hand ? 'מראים כף יד פתוחה לצד הגוף ואז מצמידים אגודל ואצבע' : 'מפנים את הראש או זזים מעט לכיוון הדמות הרצויה',
             hold: hand ? 'למסירה אל ' + name + ' פותחים את האצבעות' : 'נשארים רגע בכיוון של ' + name,
             locked: 'לתפיסה, מתקרבים מעט למצלמה',
           }[result.phase],
@@ -164,7 +193,10 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
       .catch(() => stop(missing, 'missing'));
     return () => {
       closed = true;
-      if (frame) frame.srcObject = null;
+      if (hand && face) {
+        delete face.dataset.handPreview;
+        face.style.removeProperty('--hand-space');
+      }
       detector?.close();
       clearTimeout(timer);
       clearTimeout(timeout);
@@ -178,8 +210,6 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
   if (!available) return null;
   return (
     <div className="head-trial" data-trial={state}>
-      {state === 'active' && hand && <video className="hand-preview" ref={preview} muted autoPlay playsInline
-        aria-label="תצוגה רחבה של המצלמה שלי לצביטה" />}
       {state === 'idle' ? (
         <button
           onClick={() => {
@@ -207,7 +237,7 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
                     </button>
                   )}
                   <span>
-                    {hand ? 'מצמידים אגודל ואצבע, מזיזים את היד לכיוון הדמות ופותחים את האצבעות למסירה.' :
+                    {hand ? 'מציגים יד אחת לצד הגוף, ימין או שמאל. מצמידים אגודל ואצבע ומזיזים מעט מבעל הכדור לכיוון הדמות. כשמופיע השם הרצוי, פותחים את האצבעות.' :
                       catching ? 'לתפיסה מתקרבים אחרי הכיול.' :
                         'מפנים את הראש לכיוון הדמות ומחזיקים לרגע. למסירה למעלה או למטה מרימים או מורידים מעט את הסנטר.'}
                     {' '}{hand ? 'האישור תקף למשחק הכדור הנוכחי. אפשר לעצור בכל רגע.' : 'האישור לפעולה אחת.'}
@@ -215,6 +245,7 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
                   </span>
                   <button
                     onClick={() => {
+                      aim(undefined);
                       show('טוענים את מודל התנועה המקומי');
                       set('active');
                     }}

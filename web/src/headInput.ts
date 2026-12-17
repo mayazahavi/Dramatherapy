@@ -6,7 +6,26 @@ type Result = { phase: 'calibrate' | 'ready' | 'hold' | 'locked' | 'trigger' | '
 const turnThreshold = 0.1;
 const holdThreshold = 0.075;
 
+// Aim from the holder toward the recipient in stage pixels. Measure angular
+// error directly: cosine differences approach zero near a perfect match, so
+// a fixed cosine margin used to reject even an exact aim at a close neighbor.
+export function aimAt(targets: Target[]) {
+  const directions = targets.filter(t => Math.hypot(t.x, t.y) > 10);
+  return (dx: number, dy: number): Target | undefined => {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !(dx || dy)) return;
+    const [first, second] = directions.map(target => ({
+      target,
+      error: Math.atan2(Math.abs(target.x * dy - target.y * dx), target.x * dx + target.y * dy),
+    })).sort((a, b) => a.error - b.error);
+    if (!first || first.error > Math.PI / 4) return;
+    // Leave a dead band at the bisector, even when the two names are close.
+    if (second && second.error - first.error < 5 * Math.PI / 180) return;
+    return first.target;
+  };
+}
+
 export function headInput(targets: Target[], catching: boolean) {
+  const aim = aimAt(targets);
   let origin: Sample | undefined, baseline: Sample | undefined;
   let samples = 0,
     since = 0,
@@ -75,26 +94,17 @@ export function headInput(targets: Target[], catching: boolean) {
     const dx = rotated ? (origin.turn ?? 0) - (face.turn ?? 0) : origin.x - face.x,
       dy = rotated ? (face.tilt ?? 0) - (origin.tilt ?? 0) : face.y - origin.y;
     const distance = Math.hypot(dx, dy);
-    const eligible = targets
-      .filter((t) => Math.hypot(t.x, t.y) > 10)
-      .map((t) => ({
-        target: t,
-        score: (t.x * dx + t.y * dy) / (Math.hypot(t.x, t.y) * (distance || 1)),
-      }))
-      .sort((a, b) => b.score - a.score);
-    const [best, next] = eligible;
+    const best = aim(dx, dy);
     if (
       (!rotated && distance < origin.width * 0.17) ||
       !best ||
-      (rotated && rotation < turnThreshold && candidate !== best.target) ||
-      best.score < 0.88 ||
-      (next && best.score - next.score < 0.035)
+      (rotated && rotation < turnThreshold && candidate !== best)
     ) {
       candidate = undefined;
       return { phase: 'ready' };
     }
-    if (candidate !== best.target) {
-      candidate = best.target;
+    if (candidate !== best) {
+      candidate = best;
       since = now;
     }
     if (now - since < 600) return { phase: 'hold', target: candidate };

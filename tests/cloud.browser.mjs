@@ -1,4 +1,5 @@
 // Explicit opt-in. Makes a short real WebRTC call using synthetic devices, on the team's configured cloud project.
+import { installEncryptedPeer } from './encrypted-peer.mjs'
 import { chromium } from "playwright";
 import { RoomServiceClient } from "livekit-server-sdk";
 import { spawn } from "node:child_process";
@@ -76,6 +77,7 @@ try {
       "livekit-client/dist/livekit-client.umd.js",
     ])
       await p.addScriptTag({ path: root + "node_modules/" + path });
+    await installEncryptedPeer(p)
     await p.evaluate((port) => {
       const { Room, RoomEvent } = window.LivekitClient;
       const sock = (window.ioClient = window.io("http://127.0.0.1:" + port, {
@@ -83,11 +85,12 @@ try {
         reconnection: false,
       }));
       sock.on("state", (v) => (window.stage = v.status));
+      const encrypted = window.encryptedPeer(sock)
       sock.on("media:ticket", async (t) => {
         if (!t) return;
         window.generation = t.generation;
         try {
-          const r = (window.room = new Room({
+          const r = (window.room = await encrypted(t, {
             videoCaptureDefaults: {
               resolution: { width: 320, height: 180, frameRate: 10 },
             },
@@ -99,7 +102,7 @@ try {
             void el.play().catch(() => {});
           });
           await r.connect(t.url, t.token);
-          sock.emit("media:connected", { generation: t.generation });
+          window.confirmEncrypted(sock, r, t);
           for (
             let i = 0;
             !r.localParticipant.permissions?.canPublish && i < 120;
@@ -146,6 +149,7 @@ try {
       ].flatMap((r) => [...r.trackPublications.values()]);
       const o = { audio: 0, frames: 0 };
       for (const pub of tracks) {
+        if (!pub.isEncrypted) throw Error('Unencrypted publication');
         const stats = await pub.track?.getRTCStatsReport();
         for (const s of stats?.values() ?? []) {
           if (s.type === "inbound-rtp" && s.kind === "audio")

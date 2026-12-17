@@ -5,6 +5,7 @@ import { WarmupPanel } from './Activities';
 import { roundQuestions } from './roundQuestions';
 import { catalog, PropArt, type Kind } from './CreativeArt';
 import { usePropDrop } from './CreativeProps';
+import { choices } from './CreativePanel';
 import './roomChest.css';
 
 const objects = { ball: 'משחק כדור', object: 'העברת חפץ דמיוני', stick: 'מקל דיבור' };
@@ -26,7 +27,7 @@ export function RoomChest({ r, send, go }: Panels) {
   const drag = useRef(false);
   const drop = usePropDrop(
     r,
-    r.people.filter((p) => p.stage).map((p) => p.id),
+    choices(r).map((p) => p.id),
     (kind, { target, x, y }) => {
       void send(direct('prop', { kind, target, x, y, color: '#854aba', scale: 1, rotation: 0, label: '' }));
       show(false);
@@ -83,9 +84,10 @@ export function RoomChest({ r, send, go }: Panels) {
         </svg>
       </button>
       {open && (
-        <div className={'chest-items' + (stage ? ' prop-shelf' : '')}>
+        <div className={'chest-items' + (stage ? ' prop-shelf' : '')} data-dragging={drop.preview ? true : undefined}>
           {stage ? (
             <>
+              {drop.preview}
               {(Object.keys(catalog) as Kind[]).map((k) => (
                 <button key={k} {...drop.bind(k, () => {})} aria-pressed={drop.placing === k}>
                   <PropArt kind={k} color="#854aba" />
@@ -101,7 +103,6 @@ export function RoomChest({ r, send, go }: Panels) {
               >
                 הכיסא הריק
               </button>
-              <button onClick={() => go('props')}>עיצוב אביזר</button>
             </>
           ) : (
             (Object.keys(objects) as Item[])

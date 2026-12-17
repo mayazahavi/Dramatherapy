@@ -1,4 +1,5 @@
 // Full transport test. No external endpoint, real camera, microphone or patient information.
+import { installEncryptedPeer } from './encrypted-peer.mjs'
 import { chromium } from 'playwright'
 import { readFileSync, existsSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -40,6 +41,7 @@ async function participant() {
     'livekit-client/dist/livekit-client.umd.js',
   ])
     await page.addScriptTag({ path: root + 'node_modules/' + asset })
+  await installEncryptedPeer(page)
   await page.evaluate(
     ({ apiPort, rtcPort }) => {
       const { Room, RoomEvent } = window.LivekitClient
@@ -52,6 +54,7 @@ async function participant() {
       window.published = false
       socket.on('state', (v) => (window.snapshot = v))
       window.command = (c) => socket.timeout(5000).emitWithAck('command', c)
+      const encrypted = window.encryptedPeer(socket)
       socket.on('media:ticket', async (ticket) => {
         // Do not voluntarily disconnect when the stage pauses. This tests server enforcement.
         if (!ticket) return
@@ -62,7 +65,7 @@ async function participant() {
         window.lastTicket = ticket
         try {
           window.count++
-          const room = (window.room = new Room({
+          const room = (window.room = await encrypted(ticket, {
             videoCaptureDefaults: { resolution: { width: 320, height: 180, frameRate: 10 } },
             publishDefaults: { simulcast: false },
           }))
@@ -82,7 +85,7 @@ async function participant() {
             window.fault = 'pre-grant'
             return
           }
-          socket.emit('media:connected', { generation: ticket.generation })
+          window.confirmEncrypted(socket, room, ticket)
           for (let i = 0; i < 150 && !canPublish(); i++) await new Promise((ok) => setTimeout(ok, 75))
           if (!canPublish()) {
             window.fault = 'no-publish-permission'
@@ -109,6 +112,7 @@ async function participant() {
         if (room?.state !== 'connected') return result
         for (const remote of room.remoteParticipants.values())
           for (const pub of remote.trackPublications.values()) {
+            if (!pub.isEncrypted) throw Error('Unencrypted publication')
             if (!pub.track) continue
             const report = await pub.track.getRTCStatsReport()
             const stats = Array.from(report?.values() ?? []).find(
@@ -247,8 +251,18 @@ async function singleHost(trial) {
   )
   const started = await host.evaluate(() => window.snapshot?.started)
   if (started === false) await ok(host, { op: 'start' })
+  await host.waitForFunction(() => window.published)
+  const generation = await host.evaluate(() => window.lastTicket.generation)
+  const blockedKey = (peer, id) => peer.evaluate(async generation =>
+    (await window.socket.timeout(3000).emitWithAck('media:key', {
+      generation, publicKey: new ArrayBuffer(294),
+    })) === null, id)
+  assert.ok(await blockedKey(guests[0], generation), 'waiting guest received key relay access')
   for (const member of joins) await ok(host, { op: 'approve', id: member.selfId })
   let previous = await until(peers, ready, 30000)
+  assert.ok(await blockedKey(guests[0], 'unrelated'), 'key relay crossed a generation boundary')
+  assert.ok(await blockedKey(guests[0], generation), 'invalid public key accepted')
+  log('PASS waiting guest, unrelated generation and malformed public key refused')
   const start = performance.now(),
     initialTotals = totals(previous)
   log('SOAK START', seconds, compact(previous))

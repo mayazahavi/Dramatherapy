@@ -245,7 +245,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
             if (section !== 'alerts') mark(true);
           }} />
         )}
-        {host && r.tools?.summaryAvailable && !frozen &&
+        {host && r.tools && !frozen &&
           <SummaryButton r={r} open={!hidden && section === 'summary'} onClick={() =>
             go(!hidden && section === 'summary' ? 'menu' : 'summary')} />}
         <div className="dt-title">
@@ -417,7 +417,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   {!s.online
                     ? 'מנסים לחדש את החיבור.'
                     : host && me?.mediaLost
-                      ? 'החיבור לשמע ולווידאו אבד. בדקו את הרשת ואת הגדרות LiveKit בשרת ונסו להתחבר שוב.'
+                      ? media.error || 'החיבור לשמע ולווידאו אבד. בדקו את הרשת ואת הגדרות LiveKit בשרת ונסו להתחבר שוב.'
                     : host
                       ? 'השיחה נעצרה. אפשר להמשיך כשכולם מוכנים.'
                       : 'ממתינים לחזרת המטפלת.'}
@@ -561,7 +561,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 : 'כדי להיכנס שוב יידרש אישור מטפלת.'}
           </p>
           {confirm === 'end' && r.tools?.summaryAvailable && !r.tools.facts && (
-            <p>אין כרגע נתונים לסיכום. איסוף מתחיל רק אחרי הפעלה בהגדרות והסכמה, ואינו חל על מה שכבר קרה.</p>
+            <p>אין כרגע נתונים לסיכום. האיסוף מתחיל רק אחרי לחיצה על ״סיכום״ בסרגל העליון והסכמת כולם. פעילויות קודמות לא יופיעו בו.</p>
           )}
           {confirm === 'end' && r.tools?.facts && (
             <p>הסיכום הזמני יימחק בסיום. <button onClick={() => {ask(''); go('summary','review')}}>לעיון בסיכום</button></p>

@@ -48,15 +48,20 @@
     font-size: 13px;
   }
 }
-.shared-studio .hand-preview {
-  display: block;
-  width: 100%;
-  max-height: min(23vh, 155px);
-  object-fit: contain;
-  transform: scaleX(-1);
-  border-radius: 10px;
+.shared-studio .figure .face[data-hand-preview] {
+  width: min(calc(1.55 * var(--diam)), var(--hand-space, var(--diam)));
+  border-radius: 14px;
   background: #201629;
-  grid-column: 1 / -1;
+}
+.shared-studio .figure .face[data-hand-preview] video {
+  /* The live media component sets its usual circular crop inline. */
+  object-fit: contain !important;
+  transform: scaleX(-1);
+}
+.shared-studio .studio-person[data-gesture-target] .figure .face {
+  outline: 4px solid #116343;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 8px #ecfff2;
 }
 .shared-studio .head-trial code {
   display: block;

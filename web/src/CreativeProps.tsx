@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { direct, type Prop } from './director';
 import type { Snapshot, useRoom } from './room';
-import { catalog, type Kind } from './CreativeArt';
+import { catalog, PropArt, type Kind } from './CreativeArt';
 
 type Send = ReturnType<typeof useRoom>['command'];
 
@@ -150,6 +150,7 @@ export function PropTools({
       )}
       <button
         aria-label="הקטנת אביזר"
+        title="הקטנה"
         disabled={scale <= 0.5}
         onClick={() => edit({ scale: Math.max(0.5, scale - 0.1) })}
       >
@@ -157,6 +158,7 @@ export function PropTools({
       </button>
       <button
         aria-label="הגדלת אביזר"
+        title="הגדלה"
         disabled={scale >= 2}
         onClick={() => edit({ scale: Math.min(2, scale + 0.1) })}
       >
@@ -164,11 +166,12 @@ export function PropTools({
       </button>
       <button
         aria-label="סיבוב אביזר"
+        title="סיבוב"
         onClick={() => edit({ rotation: ((rotation + 555) % 360) - 180 })}
       >
         ↻
       </button>
-      <button aria-label="צבע הבא לאביזר" onClick={() => edit({ color: next })}>
+      <button aria-label="צבע הבא לאביזר" title="החלפת צבע" onClick={() => edit({ color: next })}>
         <i style={{ background: next }} />
       </button>
       <button
@@ -215,13 +218,66 @@ export function PropTools({
 
 type Destination = { target: string; x: number; y: number; node: HTMLElement };
 
+export const headpiece = (kind: string) => kind === 'crown' || kind === 'hat';
+
+// Use the same inset for rendering and dropping. The artwork stays inside its
+// parent, but the pointer still indicates its centre until it reaches an edge.
+export function propWidth(w: number, h: number, attached: boolean, head: boolean, scale: number) {
+  const diameter = attached ? Math.min(w * 0.6, h * 0.74) : Math.min(w * 0.135, h * 0.3);
+  return Math.min(w * (head ? 0.85 : 0.98), diameter * scale);
+}
+
+export function propDestination(
+  surface: HTMLElement | null | undefined, kind: string, x: number, y: number, scale = 1,
+): Destination | null {
+  const root = surface?.closest('.shared-studio');
+  if (!surface || !root) return null;
+  const inside = (el: Element) => {
+    const b = el.getBoundingClientRect();
+    return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+  };
+  const face = Array.from(root.querySelectorAll<HTMLElement>('.studio-person .face')).find(el => {
+    if (!headpiece(kind)) return inside(el);
+    // Keep small adjustments within the hat region attached to its wearer.
+    const b = el.getBoundingClientRect();
+    return x >= b.left && x <= b.right && y >= b.top - b.height * 0.43 && y <= b.bottom;
+  });
+  const body = Array.from(root.querySelectorAll<HTMLElement>('.studio-person .actor-body')).find(inside);
+  const person = (face ?? body)?.closest<HTMLElement>('.studio-person[data-id]');
+  if (face && !headpiece(kind)) return null;
+  if (person && (!person.matches('.onstage:not(.facilitator)') || !person.querySelector('.actor-body')))
+    return null;
+  const target = person?.dataset.id ?? '';
+  if (person && headpiece(kind))
+    return { node: person.querySelector<HTMLElement>('.face')!, target, x: 50, y: 5 };
+  const node = body ?? surface;
+  if (!inside(node)) return null;
+  const box = node.getBoundingClientRect();
+  const size = propWidth(box.width, box.height, !!target, false, scale);
+  const project = (value: number, length: number) =>
+    Math.max(0, Math.min(100, Math.round(100 * (value - size / 2) / Math.max(1, length - size))));
+  return { node, target, x: project(x - box.left, box.width), y: project(y - box.top, box.height) };
+}
+
+// Outside the scrolling shelf and the clipped hat/scene containers.
+export function PropPreview({ kind, color, x, y }: { kind: string; color: string; x: number; y: number }) {
+  return createPortal(
+    <div className="dragging-prop" aria-hidden="true" style={{ left: x, top: y }}>
+      <PropArt kind={kind} color={color} />
+    </div>, document.body,
+  );
+}
+
 // Pointer capture keeps touch drags usable even when the pointer leaves the palette.
 export function usePropDrop(
   room: Snapshot,
   allowed: string[],
   add: (kind: Kind, spot: Destination) => void,
+  color = '#854aba',
+  scale = 1,
 ) {
   const [placing, setPlacing] = useState<Kind | null>(null);
+  const [preview, setPreview] = useState<{ kind: Kind; x: number; y: number } | null>(null);
   const held = useRef<{ id: number; x: number; y: number } | null>(null);
   const highlighted = useRef<HTMLElement | null>(null);
   const clear = () => {
@@ -232,28 +288,14 @@ export function usePropDrop(
     Array.from(document.querySelectorAll<HTMLElement>('[data-paint-room]')).find(
       (node) => node.dataset.paintRoom === room.roomId,
     );
-  function find(x: number, y: number): Destination | null {
-    const surface = stage();
-    const root = surface?.closest('.shared-studio');
-    if (!surface || !root) return null;
-    const inside = (el: Element) => {
-      const b = el.getBoundingClientRect();
-      return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
-    };
-    if (Array.from(root.querySelectorAll('.face')).some(inside)) return null;
-    const body = Array.from(
-      root.querySelectorAll<HTMLElement>('.studio-person[data-id] .actor-body'),
-    ).find(inside);
-    const node = body ?? surface;
-    const target = body?.closest<HTMLElement>('[data-id]')?.dataset.id ?? '';
-    if ((target && !allowed.includes(target)) || !inside(node)) return null;
-    const box = node.getBoundingClientRect();
-    return {
-      node,
-      target,
-      x: Math.round((100 * (x - box.left)) / box.width),
-      y: Math.round((100 * (y - box.top)) / box.height),
-    };
+  function find(kind: Kind, x: number, y: number) {
+    const spot = propDestination(stage(), kind, x, y, scale);
+    return spot?.target && !allowed.includes(spot.target) ? null : spot;
+  }
+  function stop() {
+    held.current = null;
+    setPreview(null);
+    clear();
   }
   useEffect(() => {
     if (!placing) return;
@@ -265,26 +307,39 @@ export function usePropDrop(
         e.target.closest('button,input,select,[data-prop]')
       )
         return;
-      const destination = find(e.clientX, e.clientY);
+      const destination = find(placing, e.clientX, e.clientY);
       if (destination) {
         e.stopPropagation();
         add(placing, destination);
         setPlacing(null);
       }
     };
-    const cancel = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPlacing(null);
+    const preventActorSelection = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest('.actor') && !e.target.closest('button,input,[data-prop]'))
+        e.stopPropagation();
     };
     root?.setAttribute('data-placing', 'true');
+    root?.addEventListener('pointerdown', preventActorSelection, true);
     root?.addEventListener('click', click, true);
-    document.addEventListener('keydown', cancel);
     return () => {
       root?.removeAttribute('data-placing');
+      root?.removeEventListener('pointerdown', preventActorSelection, true);
       root?.removeEventListener('click', click, true);
-      document.removeEventListener('keydown', cancel);
     };
   });
-  useEffect(() => clear, []);
+  useEffect(() => {
+    function abort(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        stop();
+        setPlacing(null);
+      }
+    }
+    document.addEventListener('keydown', abort);
+    return () => {
+      document.removeEventListener('keydown', abort);
+      clear();
+    };
+  }, []);
   const bind = (kind: Kind, choose: (value: Kind) => void) => ({
     onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
       if (!e.isPrimary || e.button !== 0) return;
@@ -292,8 +347,10 @@ export function usePropDrop(
       held.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
     },
     onPointerMove(e: React.PointerEvent<HTMLButtonElement>) {
-      if (held.current?.id !== e.pointerId) return;
-      const destination = find(e.clientX, e.clientY);
+      const from = held.current;
+      if (from?.id !== e.pointerId || Math.hypot(e.clientX - from.x, e.clientY - from.y) < 6) return;
+      setPreview({ kind, x: e.clientX, y: e.clientY });
+      const destination = find(kind, e.clientX, e.clientY);
       clear();
       if (destination) {
         highlighted.current = destination.node;
@@ -303,17 +360,14 @@ export function usePropDrop(
     onPointerUp(e: React.PointerEvent<HTMLButtonElement>) {
       const from = held.current;
       if (!from || from.id !== e.pointerId) return;
-      held.current = null;
-      clear();
+      stop();
       if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < 6) return;
-      const destination = find(e.clientX, e.clientY);
+      const destination = find(kind, e.clientX, e.clientY);
       if (destination) add(kind, destination);
       setPlacing(null);
     },
-    onLostPointerCapture() {
-      held.current = null;
-      clear();
-    },
+    onPointerCancel: stop,
+    onLostPointerCapture: stop,
     onClick(e: React.MouseEvent<HTMLButtonElement>) {
       choose(kind);
       const b = e.currentTarget.getBoundingClientRect();
@@ -324,5 +378,8 @@ export function usePropDrop(
         setPlacing(placing === kind ? null : kind);
     },
   });
-  return { bind, placing, cancel: () => setPlacing(null) };
+  return {
+    bind, placing, cancel: () => { stop(); setPlacing(null); },
+    preview: preview && <PropPreview {...preview} color={color} />,
+  };
 }

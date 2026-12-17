@@ -107,6 +107,7 @@ export function previewHandler(preview: Preview, ready = () => true) {
   return (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()')
     const apiOrigin = preview.mediaOrigin.replace(/^wss:/, 'https:')

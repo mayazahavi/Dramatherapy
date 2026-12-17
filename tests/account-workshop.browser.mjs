@@ -38,6 +38,7 @@ const backend = spawn(
       STAGE_STAFF_KEY_2: people[1].key,
       STAGE_PORT: String(port),
       STAGE_DEV_WEB_PORT: webPort,
+      STAGE_TRIAL_SUMMARY: 'yes',
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   },
@@ -215,6 +216,33 @@ async function run() {
       await page.locator('.shared-studio').waitFor();
       assert.equal(await page.locator('.dt-side,.dt-time,.dt-menu').count(), 0);
     }
+    step = 'both facilitators can open a live report only after all seven guests agree';
+    for (const staff of [host, co]) await click(staff.locator('.dt-top'), 'סיכום');
+    await host.getByLabel(/המפגש מיועד לבדיקה/).check();
+    await click(host, 'בקשת הסכמה מהקבוצה');
+    for (const guest of guests.slice(1)) await click(guest.locator('.session-notice'), 'כן');
+    for (const staff of [host, co]) {
+      await button(staff, 'סיכום · ממתינים').waitFor();
+      assert.equal(await staff.locator('.session-roster').count(), 0);
+    }
+    await click(lead.locator('.session-notice'), 'כן');
+    for (const staff of [host, co]) {
+      const roster = staff.locator('.session-roster');
+      await roster.waitFor();
+      assert.equal(await roster.locator('li').count(), 9);
+      await staff.getByLabel('הצגת שמות החדר ברשימה').check();
+      for (const person of people)
+        await roster.getByText(person.name, { exact: true }).waitFor();
+      assert.equal(await roster.locator('bdi').count(), 9);
+    }
+    for (const guest of guests)
+      assert.equal(await guest.locator('.session-toggle,.session-report').count(), 0);
+    await click(helper.locator('.session-notice'), 'הפסקת הסיכום');
+    for (const staff of [host, co]) {
+      await staff.locator('.session-roster').waitFor({ state: 'hidden' });
+      await click(staff.locator('.dt-top'), 'סיכום');
+    }
+    console.log('PASS direct summary for two facilitators, seven consents, display names and withdrawal');
     step = 'warm-up and shared ball';
     const ribbon = await panel(host, 'פעילויות חימום');
     const chest = host.locator('.room-chest');

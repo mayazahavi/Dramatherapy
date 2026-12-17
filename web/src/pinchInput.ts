@@ -5,23 +5,30 @@ type Result = { phase: 'ready' | 'grip' | 'hold' | 'trigger' | 'stop'; target?: 
 
 // Distances expressed in palm widths so the gesture tolerates camera distance.
 // Require a visible open hand first. One close, move and release can send once.
-export function pinchInput(targets: Target[]) {
+export function pinchInput(aim: (dx: number, dy: number) => Target | undefined) {
   let opened = false, ended = false, last = -1;
   let start: Point | undefined, width = 0, selected: Target | undefined, since = 0;
   return (hand: Point[], time: number): Result => {
     const stop = (): Result => { ended = true; return { phase: 'stop' }; };
     if (ended || !Number.isFinite(time) || (last >= 0 && (time <= last || time - last > 500))) return stop();
     last = time;
-    if (!hand.length && !start) return { phase: 'ready' };
+    if (!hand.length && !start) {
+      opened = false;
+      return { phase: 'ready' };
+    }
     const [thumb, index, base, edge] = [hand[4], hand[8], hand[5], hand[17]];
     if (![thumb,index,base,edge].every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y))) return stop();
-    const palm = Math.hypot(base.x - edge.x, base.y - edge.y);
-    if (palm < 20) return stop();
+    // An angled hand near the shoulder can be much narrower in the image.
+    // Use the wrist-to-middle-knuckle span as a second measure of scale.
+    const wrist = hand[0], middle = hand[9];
+    const height = wrist && middle ? Math.hypot(wrist.x - middle.x, wrist.y - middle.y) : 0;
+    const palm = Math.max(Math.hypot(base.x - edge.x, base.y - edge.y), height * 0.8);
+    if (!Number.isFinite(palm) || palm < 14) return stop();
     const gap = Math.hypot(thumb.x - index.x, thumb.y - index.y) / palm;
     const center = { x: (base.x + edge.x) / 2, y: (base.y + edge.y) / 2 };
     if (!start) {
       if (gap >= 0.58) opened = true;
-      if (!opened || gap > 0.32) return { phase: 'ready' };
+      if (!opened || gap > 0.36) return { phase: 'ready' };
       start = center;
       width = palm;
       return { phase: 'grip' };
@@ -29,12 +36,10 @@ export function pinchInput(targets: Target[]) {
     if (palm < width * 0.55 || palm > width * 1.75) return stop();
     const dx = start.x - center.x, dy = center.y - start.y;
     const distance = Math.hypot(dx, dy);
-    const [best, next] = targets.filter(t => Math.hypot(t.x,t.y) > 10)
-      .map(target => ({ target, score: (dx * target.x + dy * target.y) /
-        ((distance || 1) * Math.hypot(target.x, target.y)) }))
-      .sort((a,b) => b.score - a.score);
-    const choice = distance > width * 0.75 && best && best.score > 0.87 &&
-      (!next || best.score - next.score > 0.05) ? best.target : undefined;
+    // The grip defines the origin anywhere in the frame, for either hand.
+    // A short movement beside the body suffices. Reject a jump to another hand.
+    if (distance > width * 5) return stop();
+    const choice = distance >= Math.max(9, width * 0.45) ? aim(dx, dy) : undefined;
     if (gap >= 0.58) {
       if (!choice || choice !== selected || time - since < 160) return stop();
       ended = true;

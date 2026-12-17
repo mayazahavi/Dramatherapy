@@ -65,8 +65,8 @@ export async function loadHeadVision(hand = false) {
       baseOptions: { modelAssetPath: base + 'hand_landmarker.task', delegate: 'CPU' },
       runningMode: 'VIDEO',
       numHands: 2,
-      minHandDetectionConfidence: 0.65,
-      minTrackingConfidence: 0.6,
+      minHandDetectionConfidence: 0.5,
+      minTrackingConfidence: 0.5,
     });
     return {
       close: () => tracker.close(),
