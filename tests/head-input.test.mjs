@@ -245,3 +245,35 @@ test('a release between neighbors, a hand switch or a missing open hand cannot p
   interrupted()
   assert.equal(interrupted(120, 10).phase, 'ready')
 })
+
+test('side seats can target top and bottom even on a shallow oval', () => {
+  const top = { ...host, x: 480, y: -150 }
+  const bottom = { ...gal, x: 480, y: 150 }
+  const targets = [top, bottom, right]
+  for (const side of [-1, 1]) for (const sign of [-1, 1]) {
+    const grip = shoulder(targets, side)
+    grip(0, 0, true)
+    grip(0, 0, false)
+    const target = sign === 1 ? bottom : top
+    assert.equal(grip(0, sign * 16, false).target, target)
+    assert.deepEqual(grip(1, sign * 15, true), { phase:'trigger', target })
+    const move = trial(false, targets)
+    for (let i = 0; i < 6; i++) move(300, 200 + sign * 23)
+    assert.deepEqual(move(301, 200 + sign * 20), { phase:'trigger', target })
+  }
+  assert.equal(aimAt(targets)(-1, 0), undefined)
+})
+
+test('catch needs a fresh open hand then a sustained pinch and fires only once', () => {
+  const hand = []
+  hand[5] = { x: 90, y: 100 }
+  hand[17] = { x: 140, y: 100 }
+  hand[4] = { x: 90, y: 70 }
+  const read = pinchInput(aimAt([]), true)
+  let time = 0
+  const sample = gap => {
+    hand[8] = { x: 90 + gap, y: 70 }
+    return read(hand, time += 70).phase
+  }
+  assert.deepEqual([10,10,44,11,10,10].map(sample), ['ready','ready','ready','grip','trigger','stop'])
+})

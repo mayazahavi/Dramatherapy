@@ -9,7 +9,6 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { useMediaActivity } from '@stage/media/react';
-import { BodyHandle } from './BodySize';
 import { Portrait } from './Portrait';
 import { poses } from './Activities';
 import { roundQuestions } from './roundQuestions';
@@ -376,7 +375,7 @@ function Avatar({
       data-chosen={picked || undefined}
       data-selectable={(!active && !!choose && !canReceive) || undefined}
       onClick={e => {
-        if (!active && choose && !canReceive && !(e.target as Element).closest('button,input,.set-object,.body-handle')) choose();
+        if (!active && choose && !canReceive && !(e.target as Element).closest('button,input,.set-object')) choose();
       }}
       data-self={self || undefined}
       data-local={stage.room?.selfId === p.id || undefined}
@@ -515,10 +514,6 @@ function Avatar({
               ))}
           </div>
         )}
-        {box.stage && box.body && stage.send && d && !d.activityPaused && !stage.drawing &&
-          ((self && p.stage && stage.room?.exercise && can(d, p.id, 'size')) ||
-            (p.isHost && stage.room?.selfId === p.id && (d.stageHostIds ?? []).includes(p.id))) &&
-          <BodyHandle person={p} send={stage.send} />}
         {items
           .filter((q) => ['crown', 'hat'].includes(q.kind))
           .map((q) => (
@@ -634,7 +629,8 @@ export function Stage(props: StageProps) {
   const theater = useRef<HTMLDivElement>(null);
   const stageHostIds = d?.stageOpen && !workshop?.enabled ? (d.stageHostIds ?? []) : [];
   const ensemble =
-    (d?.cast.length ?? 0) + Number((d?.double?.approved && d?.double?.accepted) || false) + stageHostIds.length >= 3 ||
+    new Set([...(d?.cast.map(a => a.id) ?? []), ...stageHostIds]).size +
+      Number((d?.double?.approved && d?.double?.accepted) || false) >= 3 ||
     people.filter((q) => q.stage).length >= 3 ||
     !!(workshop?.enabled && workshop.mode === 'scene');
   const [[W, H, offset, theaterHeight], setSize] = useState([1000, 630, 0, 630]);
@@ -707,7 +703,7 @@ export function Stage(props: StageProps) {
       );
   }, [movement?.layout, slots, W, H]);
   const onStage = slots.filter((p) => p.stage);
-  const cast = onStage.filter((p) => !stageHostIds.includes(p.id));
+  const cast = onStage.filter((p) => !stageHostIds.includes(p.id) || d?.cast.some(a => a.id === p.id));
   const count = slots.length - onStage.length;
   // Derive the drop zone from the first audience row, including portrait layouts.
   // Use the pointer at release: an actor's tall body cannot follow it down to a seat.
@@ -799,11 +795,17 @@ export function Stage(props: StageProps) {
     : canStyle ? () => { close(); openTool('object'); }
     : d?.warmup === 'ball' && actionable && passTo ? () => void send!(direct('turn', {id:passTo})) : undefined;
   const trial = actionable && !open && !tool && !focusedItem && d && (room!.seeded || allowAdultTrial);
+  const ballTrial = handoff && d?.warmup === 'ball' &&
+    (room!.isHost || (child?.play && can(d, room!.selfId, 'warmup') && (d.pass !== 'guided' || d.catchEnabled)));
+  // A facilitator can still intervene manually, but their camera should
+  // never make a move on behalf of another connected player in free play.
+  const ownTurn = !d?.turn || d.turn === room?.selfId || d.pass === 'guided' ||
+    online.some(p => p.id === d.turn && p.simulated);
   // During a pass the direction starts at the current holder, including
   // simulated turns controlled by the facilitator. A new round has no holder.
   const origin = handoff && selected ? selected : { x: W / 2, y: H / 2 };
   const targets = trial ? slots.filter(s => handoff
-    ? (room!.isHost || child?.pass) && d.passTargets.includes(s.id)
+    ? ownTurn && (room!.isHost || child?.pass) && d.passTargets.includes(s.id)
     : room!.isHost && ['checkin','sharing'].includes(d.phase) && s.id !== d.turn && !online.some(p => p.id === s.id && p.isHost)
   ).map(s => ({id:s.id, name:online.find(p => p.id === s.id)!.name, x:s.x-origin.x, y:s.y-origin.y})) : [];
   const passing = handoffPoint(W, H, slots, selected, d?.warmup === 'object', look?.size);
@@ -839,11 +841,11 @@ export function Stage(props: StageProps) {
       aria-label={open ? 'במה משותפת בסצנת ' + (backdrop ? 'רקע אישי' : sceneNames[scene]) : 'מעגל שיחה בחדר ניטרלי'}
     >
       {removal.controls}
-      {trial && d && (canCatch || targets.length > 0 || handoff && d.warmup === 'ball') &&
+      {trial && d && (canCatch || targets.length > 0 || ballTrial) &&
         <HeadControl key={JSON.stringify([room!.roomId,room!.selfId,d.phase,d.warmup])}
           turnKey={JSON.stringify([d.turnSeq,canCatch,W,H,targets])}
           local={() => theater.current?.querySelector<HTMLVideoElement>('.studio-person[data-local] .face video, .studio-person .face video.demo-camera') ?? null}
-          targets={targets} catching={canCatch} allowPinch={!!handoff && d.warmup === 'ball'}
+          targets={targets} catching={canCatch} allowPinch={!!ballTrial}
           commit={id => void send!(canCatch ? direct('catch') : direct('turn',{id}))} />}
       {focusedItem && room && send && <PropTools item={focusedItem} room={room} send={send} done={close}/>}
       <div className="floor">
@@ -1030,7 +1032,7 @@ export function Stage(props: StageProps) {
               person={p}
               slot={slot}
               stage={props}
-              order={p.isHost ? cast.length : bodyOrder}
+              order={p.isHost && !inCast ? cast.length : bodyOrder}
               index={colorNumber(p.id, people)}
               size={[W, H]}
               isDouble={p.id === twin?.id}

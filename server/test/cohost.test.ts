@@ -44,6 +44,71 @@ test('facilitators join the stage independently, without occupying child roles',
   assert.equal(rooms.view('child')!.status, 'active')
 })
 
+test('a staged facilitator can play opposite one child, without becoming the lead or losing supervision', () => {
+  for (const staffFirst of [true, false]) {
+    const { rooms, first, peer, child } = pair()
+    const act = (who: string, action: string, fields: Record<string, unknown>) =>
+      rooms.act(who, { op: 'director', action, ...fields })
+    const d = () => rooms.view('child')!.director!
+    const actor = first.selfId, lead = child.selfId
+    act('first', 'stageOpen', { value: true })
+    for (const id of staffFirst ? [actor, lead] : [lead, actor])
+      act('first', 'stageActor', { id, value: true })
+    assert.deepEqual(d().cast.map(q => q.id), [lead, actor])
+    assert.throws(() => act('first', 'stageLead', { id: actor }))
+    assert.throws(() => act('second', 'stageActor', { id: actor, value: false }))
+    assert.throws(() => act('second', 'role', { id: actor, value: 'אחר' }))
+    act('first', 'role', { id: actor, value: 'מורה' })
+    act('first', 'swap', { from: actor, to: lead, immediate: true })
+    assert.equal(d().cast[0].role, 'מורה')
+    assert.equal(d().lead, lead)
+    assert.ok(rooms.view('child')!.people.find(q => q.id === actor)?.supervising)
+    act('first', 'restoreRoles', {})
+    act('child', 'swap', { from: lead, to: actor })
+    const ref = d().swap!.ref
+    assert.throws(() => act('child', 'acceptSwap', { ref }))
+    act('second', 'approveSwap', { ref })
+    assert.deepEqual(d().swap?.pendingIds, [actor])
+    act('first', 'acceptSwap', { ref })
+    assert.equal(d().swap, null)
+    rooms.disconnect('first')
+    assert.equal(rooms.view('child')!.status, 'active')
+    assert.equal(d().activityPaused, false)
+    assert.deepEqual(d().cast.map(q => q.id), [lead])
+    assert.deepEqual(d().originalCast.map(q => q.id), [lead])
+    act('second', 'stageActor', { id: peer.selfId, value: true })
+    act('child', 'stageActor', { id: lead, value: false })
+    assert.deepEqual(d().cast, [])
+    assert.equal(d().lead, '')
+  }
+})
+
+test('only the directing facilitator can opt into their own supporting role at launch', () => {
+  const { rooms, first, peer, child } = pair()
+  const launch = (id: string, lead = child.selfId) => rooms.act('first', {
+    op: 'director', action: 'launch', lead, cast: [
+      { id: child.selfId, role: 'ילד' }, { id, role: 'מורה' },
+    ],
+  })
+  assert.throws(() => launch(peer.selfId))
+  assert.throws(() => launch(first.selfId, first.selfId))
+  launch(first.selfId)
+  const d = () => rooms.view('child')!.director!
+  assert.deepEqual(d().stageHostIds, [first.selfId])
+  assert.equal(d().cast[1].role, 'מורה')
+  rooms.act('first', { op: 'director', action: 'permission', id: child.selfId, key: 'swap', value: false })
+  assert.throws(() => rooms.act('first', {
+    op: 'director', action: 'swap', from: first.selfId, to: child.selfId, immediate: true,
+  }))
+  rooms.act('first', { op: 'director', action: 'permission', id: child.selfId, key: 'swap', value: true })
+  rooms.act('child', { op: 'director', action: 'swap', from: child.selfId, to: first.selfId })
+  rooms.act('first', { op: 'director', action: 'approveSwap', ref: d().swap!.ref })
+  assert.equal(d().swap, null)
+  assert.equal(d().cast[0].role, 'מורה')
+  rooms.act('first', { op: 'director', action: 'stageActor', id: first.selfId, value: false })
+  assert.equal(d().cast[0].role, 'ילד')
+})
+
 test('facilitators customize only their own body, independent of the role roster', () => {
   const { rooms, first, peer, child } = pair()
   const act = (who: string, action: string, fields: Record<string, unknown>) =>

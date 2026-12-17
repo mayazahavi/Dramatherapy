@@ -191,7 +191,9 @@ function EditRole({ entry, r, send, available }: Base & { entry: Role; available
   const [v, set] = useState(entry.role),
     d = r.director,
     offline = !r.people.find((p) => p.id === entry.id)?.online;
-  const simulated = r.people.some(p => p.id === entry.id && p.simulated);
+  const actor = r.people.find(p => p.id === entry.id);
+  const ownRole = entry.id === r.selfId;
+  const otherStaff = actor?.isHost && !ownRole;
   return (
     <details className="dt-player" open={offline || undefined}>
       <summary aria-label={'פעולות עבור ' + getName(r, entry.id)}>
@@ -220,7 +222,9 @@ function EditRole({ entry, r, send, available }: Base & { entry: Role; available
         <Glyph name="more" />
       </summary>
       <div className="dt-stack">
-        {offline ? (
+        {otherStaff ? (
+          <small>כל מטפלת בוחרת את התפקיד שלה.</small>
+        ) : offline ? (
           <>
             <p>השחקן התנתק. אפשר להמתין לחזרה או לבחור מחליף.</p>
             {available.map((q) => (
@@ -243,14 +247,16 @@ function EditRole({ entry, r, send, available }: Base & { entry: Role; available
             {v !== entry.role && (
               <button
                 disabled={!v.trim() || d.activityPaused || !!d.swap || d.roleInvites.some(i => i.id === entry.id)}
-                onClick={() => send(direct('offerRole', { id: entry.id, role: v }))}
+                onClick={() => send(ownRole
+                  ? direct('role', { id: entry.id, value: v })
+                  : direct('offerRole', { id: entry.id, role: v }))}
               >
-                {simulated ? 'שמירת תפקיד' : 'הצעת שינוי תפקיד'}
+                {actor?.simulated || ownRole ? 'שמירת תפקיד' : 'הצעת שינוי תפקיד'}
               </button>
             )}
           </>
         )}
-        {entry.id !== d.lead && (
+        {!otherStaff && entry.id !== d.lead && (
           <button onClick={() => send(direct('removeActor', { id: entry.id }))}>החזרה לקהל</button>
         )}
       </div>
@@ -264,11 +270,12 @@ export function Roles({ r, send, go, chosen }: Panels) {
       .sort(
         (a, b) => Number(b.id === chosen) - Number(a.id === chosen) || Number(b.stage) - Number(a.stage),
       );
+  const players = [...kids, ...r.people.filter(p => p.online && p.isHost && p.id === r.selfId)];
   const [draft, set] = useState<Role[]>(() => kids.slice(0, 2).map((p) => ({ id: p.id, role: '' }))),
     [extra, setExtra] = useState(''),
     [role, edit] = useState(''),
     [scene, select] = useState<Scene | ''>(r.backdropId ? '' : r.scene);
-  const cast = draft.filter((a) => kids.some((p) => p.id === a.id));
+  const cast = draft.filter((a) => players.some((p) => p.id === a.id));
   const leadMissing = !!draft.length && cast[0]?.id !== draft[0].id;
   const available = kids.filter((p) => !d.cast.some((a) => a.id === p.id) && d.double?.id !== p.id && !d.roleInvites.some(i => i.id === p.id));
   const next = available.find((p) => p.id === extra)?.id || available[0]?.id;
@@ -298,6 +305,12 @@ export function Roles({ r, send, go, chosen }: Panels) {
           {d.cast.map((a) => (
             <EditRole key={a.id + a.role} entry={a} r={r} send={send} available={available} />
           ))}
+          {!d.cast.some(a => a.id === r.selfId) && (
+            <button disabled={d.activityPaused || d.swapBusy}
+              onClick={() => send(direct('stageActor', { id: r.selfId, value: true }))}>
+              הצטרפות שלי למשחק
+            </button>
+          )}
         </details>
         <details className="dt-act" open>
           <summary>
@@ -449,10 +462,10 @@ export function Roles({ r, send, go, chosen }: Panels) {
         </button>
       </>
     );
-  const unused = kids.filter((p) => !cast.some((a) => a.id === p.id));
+  const unused = (cast.length ? players : kids).filter((p) => !cast.some((a) => a.id === p.id));
   return (
     <>
-      <p>בחרו את בעל הסיפור ואת השחקנים. התפקיד יכול להשתנות במהלך המשחק.</p>
+      <p>בחרי את בעל הסיפור ואת השחקנים. כדי לשחק לצד הילד, בחרי את שמך ברשימת האגו המסייע.</p>
       {!kids.length && <p>נדרש לפחות משתתף אחד עם הרשאה למשחק תפקידים.</p>}
       {leadMissing && (
         <div className="dt-block" role="status">
@@ -467,7 +480,7 @@ export function Roles({ r, send, go, chosen }: Panels) {
           <div key={i} className="dt-block">
             <Pick
               title={i ? 'אגו מסייע ' + i : 'פרוטגוניסט · בעל הסיפור'}
-              people={kids}
+              people={!i ? kids : players.filter(p => a.id !== r.selfId || p.id !== cast[0].id)}
               value={a.id}
               change={(id) =>
                 set(cast.map((q, j) => (j === i ? { ...q, id } : q.id === id ? { ...q, id: a.id } : q)))
@@ -504,7 +517,8 @@ export function Roles({ r, send, go, chosen }: Panels) {
         disabled={
           leadMissing ||
           !cast.length ||
-          cast.some((a) => !a.role.trim() || !kids.some((p) => p.id === a.id))
+          cast[0]?.id === r.selfId ||
+          cast.some((a) => !a.role.trim() || !players.some((p) => p.id === a.id))
         }
         onClick={async () => {
           if ((await send(direct('launch', { lead: cast[0].id, cast }))) && scene && (scene !== r.scene || r.backdropId))

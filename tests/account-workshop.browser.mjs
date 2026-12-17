@@ -160,8 +160,8 @@ async function run() {
     await click(host, 'שתי מטפלות');
     await click(host, 'המשך להרשאות');
     assert.ok(await host.getByRole('switch', { name: 'פעילויות חימום' }).isChecked());
-    const art = host.getByRole('switch', { name: 'יצירת רקעים וציור' });
-    if (!await art.isChecked()) await art.click();
+    assert.ok(await host.getByRole('switch', { name: 'יצירת רקעים וציור' }).isChecked());
+    assert.ok(await host.getByRole('switch', { name: 'שימוש באביזרים' }).isChecked());
     await click(host, 'יצירת מפגש');
     await click(host, 'שיתוף קישור');
     const guestLink = await host.getByRole('link', { name: 'פתיחת חלון משתתף' }).getAttribute('href');
@@ -190,6 +190,7 @@ async function run() {
     await host.getByLabel('שם המפגש').fill('טיוטה מקומית');
     await co.getByLabel('שם המפגש').fill('מפגש משותף');
     await click(co, 'המשך להרשאות');
+    assert.equal(await co.getByRole('switch', { checked: true }).count(), 8);
     await click(co, 'שמירת השינויים');
     await click(host, 'חזרה למפגש המעודכן');
     await host.getByRole('button', { name: /חזרה לעריכה/ }).click();
@@ -281,9 +282,24 @@ async function run() {
       await click(chest, 'החזרה לארגז');
       await co.locator('.passing-item').waitFor({ state: 'hidden' });
     }
-    step = 'real volunteers can withdraw and cannot cast through the practice tools';
+    step = 'the facilitator can still revoke and restore default props for just one child';
     const practice = await panel(host, 'מעבר לבמה');
     await host.locator('.theater.performing').waitFor();
+    const kit = (p) => button(p.locator('.child-stage-tools'), 'ארגז אביזרים');
+    await kit(lead).waitFor();
+    await kit(helper).waitFor();
+    for (const enabled of [true, false]) {
+      await click(host, 'פעולות מהירות עבור משתתף 1');
+      const quick = host.locator('.stage-direct');
+      await quick.getByText('הרשאות לבחירה').click();
+      const props = quick.getByLabel('שימוש באביזרים', { exact: true });
+      assert.equal(await props.isChecked(), enabled);
+      await props.click();
+      await quick.waitFor({ state: 'hidden' });
+      await kit(lead).waitFor({ state: enabled ? 'hidden' : 'visible' });
+      assert.ok(await kit(helper).isVisible());
+    }
+    step = 'real volunteers can withdraw and cannot cast through the practice tools';
     await openStageTool(host, 'התנדבות לסיפור וכלי תרגול');
     await click(practice, 'פתיחת כלי המפגש');
     await practice.locator('.workshop-panel select').first().selectOption('scene');

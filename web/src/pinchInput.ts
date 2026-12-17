@@ -5,7 +5,7 @@ type Result = { phase: 'ready' | 'grip' | 'hold' | 'trigger' | 'stop'; target?: 
 
 // Distances expressed in palm widths so the gesture tolerates camera distance.
 // Require a visible open hand first. One close, move and release can send once.
-export function pinchInput(aim: (dx: number, dy: number) => Target | undefined) {
+export function pinchInput(aim: (dx: number, dy: number) => Target | undefined, catching = false) {
   let opened = false, ended = false, last = -1;
   let start: Point | undefined, width = 0, selected: Target | undefined, since = 0;
   return (hand: Point[], time: number): Result => {
@@ -27,8 +27,8 @@ export function pinchInput(aim: (dx: number, dy: number) => Target | undefined) 
     const gap = Math.hypot(thumb.x - index.x, thumb.y - index.y) / palm;
     const center = { x: (base.x + edge.x) / 2, y: (base.y + edge.y) / 2 };
     if (!start) {
-      if (gap >= 0.58) opened = true;
-      if (!opened || gap > 0.36) return { phase: 'ready' };
+      if (gap >= 0.53) opened = true;
+      if (!opened || gap > 0.37) return { phase: 'ready' };
       start = center;
       width = palm;
       return { phase: 'grip' };
@@ -39,9 +39,16 @@ export function pinchInput(aim: (dx: number, dy: number) => Target | undefined) 
     // The grip defines the origin anywhere in the frame, for either hand.
     // A short movement beside the body suffices. Reject a jump to another hand.
     if (distance > width * 5) return stop();
-    const choice = distance >= Math.max(9, width * 0.45) ? aim(dx, dy) : undefined;
-    if (gap >= 0.58) {
-      if (!choice || choice !== selected || time - since < 160) return stop();
+    if (catching) {
+      // Two consecutive closed samples after an open hand. Discard the
+      // grip on catch so the same movement cannot send the ball back.
+      if (gap > 0.42 || distance > width * 1.5) return stop();
+      ended = true;
+      return { phase: 'trigger' };
+    }
+    const choice = distance >= Math.max(7, width * (selected ? 0.24 : 0.34)) ? aim(dx, dy) : undefined;
+    if (gap >= 0.53) {
+      if (!choice || choice !== selected || time - since < 75) return stop();
       ended = true;
       return { phase: 'trigger', target: choice };
     }

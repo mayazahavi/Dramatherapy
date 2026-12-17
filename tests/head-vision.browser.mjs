@@ -251,12 +251,13 @@ try {
   }
   console.log('PASS MediaPipe WASM: calibrated, passed on a sustained head movement without leaning forward on stage')
   await pose(0)
-  await start()
   await trial.getByText(/זזים מעט/).waitFor()
   await pose(0, 1, true)
   await trial.getByText(/נדרשות פנים/).waitFor()
   await turn('טל')
-  await click('חזרה ללחיצה')
+  await pose(0)
+  await trial.getByText(/זזים מעט/).waitFor()
+  await click('ביטול הניסוי')
   console.log('PASS face loss blocked pass')
   await pose(0)
   await startGame('העברת חפץ דמיוני')
@@ -304,15 +305,17 @@ try {
     console.log('PASS local model reported exactly four accepted transfers')
   }
   if (!combined) {
+    await click('ביטול הניסוי')
     const catchControl = page.getByLabel(/תפיסה בלחיצה/)
     if (!await catchControl.isVisible()) await click('אפשרויות מסירה')
     if (await catchControl.isChecked()) await catchControl.click()
     await catchControl.and(page.locator(':not(:checked)')).waitFor()
     // The current holder sits at the top, opposite Gal at the bottom.
     // Exercise the actual model, server permissions and both directions.
+    await pose(0)
+    await start()
     for (const [vertical, name] of [[42, 'גל'], [-42, 'מנחה']]) {
       await pose(0)
-      await start()
       await trial.getByText(/זזים מעט/).waitFor()
       await page.evaluate(vertical => {
         window.pose = { offset: 0, scale: 1, vertical }
@@ -395,6 +398,92 @@ try {
     console.log('PASS local participant camera, consent, transfer, synchronized turn and camera shutdown')
     await guestClick('הפעלת מצלמה')
     await guest.waitForFunction(() => document.querySelector('.actor[data-local] video')?.currentTime > 0)
+    // A second camera holder can opt in before the pass. Check actual
+    // signaling and ownership in both directions with deterministic hands.
+    await startGame('משחק כדור')
+    await turn('מנחה')
+    if (!await catchToggle.isVisible()) await click('אפשרויות מסירה')
+    if (!await catchToggle.isChecked()) await catchToggle.click()
+    await catchToggle.and(page.locator(':checked')).waitFor()
+    for (const client of [guest, page]) {
+      await client.evaluate(async () => {
+        const { HandLandmarker } = await import('/gesture-trial/vision_bundle.mjs')
+        window.fingers = { x: 0.5, y: 0.5, gap: 0.1 }
+        HandLandmarker.createFromOptions = async () => ({
+          close() {},
+          detectForVideo() {
+            const {x,y,gap} = window.fingers
+            const points = []
+            points[4] = { x, y }
+            points[8] = { x: x + gap, y }
+            points[5] = { x: x - 0.06, y }
+            points[17] = { x: x + 0.06, y }
+            return { landmarks: [points] }
+          },
+        })
+      })
+      await client.getByRole('button',{name:'ניסוי צביטה ביד',exact:true}).click()
+      await client.getByRole('button',{name:'הסכמה והתחלת כיול'}).click()
+    }
+    const fingers = (client, gap, x=0.5, y=0.5) =>
+      client.evaluate(p => { window.fingers = p }, {gap,x,y})
+    for (const [from, to, name] of [[page, guest, 'דנה'], [guest, page, 'מנחה']]) {
+      await to.getByText(/צביטה בתור הבא/).waitFor()
+      assert.equal(await to.locator('[data-hand-preview]').count(), 0)
+      await fingers(from, 0.1)
+      await from.locator('.head-trial').getByText(/כף יד פתוחה/).waitFor()
+      await from.waitForTimeout(180)
+      await fingers(from, 0.02)
+      await from.locator('.head-trial').getByText(/מזיזים את היד/).waitFor()
+      const a = await from.locator('.actor[data-turn]').boundingBox()
+      const b = await from.locator('.actor').filter({hasText:name}).boundingBox()
+      const dx = b.x+b.width/2-a.x-a.width/2, dy = b.y+b.height/2-a.y-a.height/2
+      const length = Math.hypot(dx, dy)
+      const x = 0.5 - dx/length*0.12, y = 0.5 + dy/length*0.16
+      await fingers(from, 0.02, x, y)
+      await from.locator('[data-gesture-target]').filter({hasText:name}).waitFor()
+      await from.waitForTimeout(160)
+      const started = Date.now()
+      await fingers(from, 0.1, x, y)
+      await turn(name)
+      await to.locator('.head-trial').getByText(/לתפיסה מראים/).waitFor()
+      await fingers(to, 0.02)
+      await to.getByRole('button',{name:'תפיסה',exact:true}).waitFor({state:'hidden'})
+      assert.ok(Date.now()-started < 3600, 'Pinch must beat automatic catch')
+      await to.locator('.head-trial').getByText(/כף יד פתוחה/).waitFor()
+      await to.waitForTimeout(160)
+      await turn(name)
+    }
+    await click('ביטול הניסוי')
+    await guest.getByText(/צביטה בתור הבא/).click()
+    console.log('PASS opt-in while waiting and bidirectional hand pass/catch before timeout, one consent each')
+    const centerFace = client => client.evaluate(() => { window.pose = {offset:0, scale:1} })
+    for (const client of [guest, page]) {
+      await centerFace(client)
+      await client.getByRole('button',{name:'ניסוי תנועת ראש',exact:true}).click()
+      await client.getByRole('button',{name:'הסכמה והתחלת כיול'}).click()
+    }
+    for (const [from, to, name] of [[page, guest, 'דנה'], [guest, page, 'מנחה']]) {
+      await to.getByText(/תנועת ראש בתור הבא/).waitFor()
+      await from.locator('.head-trial').getByText(/זזים מעט/).waitFor()
+      const a = await from.locator('.actor[data-turn]').boundingBox()
+      const b = await from.locator('.actor').filter({hasText:name}).boundingBox()
+      const dx = b.x+b.width/2-a.x-a.width/2, dy = b.y+b.height/2-a.y-a.height/2
+      const length = Math.hypot(dx,dy)
+      await from.evaluate(p=>{window.pose=p},{offset:-dx/length*46,vertical:dy/length*46,scale:1})
+      await from.locator('[data-gesture-target]').filter({hasText:name}).waitFor()
+      await turn(name)
+      const started = Date.now()
+      await centerFace(from)
+      await to.locator('.head-trial').getByText(/לתפיסה, מתקרבים/).waitFor()
+      await to.evaluate(()=>{window.pose={offset:0,scale:1.18}})
+      await to.getByRole('button',{name:'תפיסה',exact:true}).waitFor({state:'hidden'})
+      assert.ok(Date.now()-started < 3600, 'Head catch must beat automatic catch')
+      await centerFace(to)
+    }
+    await click('ביטול הניסוי')
+    await guest.getByText(/תנועת ראש בתור הבא/).click()
+    console.log('PASS two-way MediaPipe face movement and catch with simulated video, one consent each')
     await click('משתתפים במפגש')
     await side.getByRole('button', { name: 'פעולות עבור דנה', exact: true }).click()
     await click('כיבוי המצלמה של דנה')

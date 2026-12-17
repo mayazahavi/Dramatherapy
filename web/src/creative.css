@@ -586,7 +586,7 @@
   width: clamp(28px, 8vw, 32px);
   height: clamp(28px, 8vw, 32px);
 }
-.dt-workspace:has(> .direct-art) :is(.body-handle, .stage-removal) { display: none; }
+.dt-workspace:has(> .direct-art) .stage-removal { display: none; }
 @media (max-width: 760px) {
   .dt-workspace > .direct-art { gap: 6px; }
   .direct-art .creation-swatches { order: 1; }

@@ -358,9 +358,9 @@ export function defaults(room?: Snapshot | null): Settings {
           swap: true,
           double: true,
           size: true,
-          props: false,
-          draw: false,
-          background: false,
+          props: true,
+          draw: true,
+          background: true,
           warmup: true,
         },
   };

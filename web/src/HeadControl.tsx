@@ -12,6 +12,11 @@ type Props = {
   allowPinch: boolean;
   commit: (id?: string) => void;
 };
+type Approval = {
+  track: MediaStreamTrack;
+  hand: boolean;
+  model: ReturnType<typeof loadHeadVision>;
+};
 
 // The team trial still requires active camera and individual consent.
 export const allowAdultTrial = hostedTrial || (import.meta.env.DEV && import.meta.env.VITE_STAGE_GESTURES === '1');
@@ -20,9 +25,15 @@ const unavailable = 'הניסוי לא זמין בדפדפן הזה. ' + fallbac
 const missing = 'מודל התנועה המקומי לא נטען. במחשב שמריץ את ההדגמה, הריצו בתיקיית הפרויקט';
 
 // Consent belongs to one ball activity and one camera. A waiting participant
-// keeps only the track reference, never a running detector or a pending grip.
+// can load the model before the four-second catch window. No frames are
+// processed while waiting and a grip never carries across turns.
 export function HeadControl({ turnKey, ...props }: Props & { turnKey: string }) {
-  const [camera, consent] = useState<MediaStreamTrack | null>(null);
+  const [approval, consent] = useState<Approval | null>(null);
+  const camera = approval?.track;
+  useLayoutEffect(() => {
+    if (!approval) return;
+    return () => { void approval.model.then(model => model.close(), () => {}); };
+  }, [approval]);
   useLayoutEffect(() => {
     if (!camera) return;
     const revoke = () => consent(null);
@@ -43,20 +54,15 @@ export function HeadControl({ turnKey, ...props }: Props & { turnKey: string }) 
       camera.removeEventListener('mute', revoke);
     };
   }, [camera]);
-  if (!props.catching && !props.targets.length) {
-    return camera ? <div className="head-trial" data-trial="idle">
-      <button onClick={() => consent(null)}>ביטול צביטה בתור הבא</button>
-    </div> : null;
-  }
-  return <GestureTurn key={turnKey} {...props} camera={camera} consent={consent} />;
+  return <GestureTurn key={turnKey} {...props} approval={approval} consent={consent} />;
 }
 
-function GestureTurn({ local, targets, catching, allowPinch, commit, camera, consent }: Props & {
-  camera: MediaStreamTrack | null;
-  consent: (t: MediaStreamTrack | null) => void;
+function GestureTurn({ local, targets, catching, allowPinch, commit, approval, consent }: Props & {
+  approval: Approval | null;
+  consent: (t: Approval | null) => void;
 }) {
-  const again = !!camera && allowPinch && !catching;
-  const [state, set] = useState<'idle' | 'intro' | 'active' | 'stopped' | 'missing'>(again ? 'active' : 'idle');
+  const waiting = !catching && !targets.length;
+  const [state, set] = useState<'idle' | 'intro' | 'active' | 'stopped' | 'missing'>(approval ? 'active' : 'idle');
   const [aimedId, aim] = useState<string>();
   useLayoutEffect(() => {
     if (state !== 'active' || !aimedId) return;
@@ -66,11 +72,16 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
     actor.dataset.gestureTarget = '';
     return () => { delete actor.dataset.gestureTarget; };
   }, [state, aimedId]);
-  const [hand, setHand] = useState(again);
+  const [hand, setHand] = useState(approval?.hand ?? false);
   const [hint, show] = useState('');
   const available = gestureEnvironment;
   useLayoutEffect(() => {
     if (state !== 'active') return;
+    if (allowPinch && !approval) {
+      set('idle');
+      return;
+    }
+    if (waiting) return;
     let timer = 0,
       closed = false;
     const stop = (reason = fallback, next: 'stopped' | 'missing' = 'stopped') => {
@@ -88,11 +99,11 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
     }
     const track = source.getVideoTracks()[0];
     const face = video.closest<HTMLElement>('.face');
+    if (!track || (approval && approval.track !== track)) {
+      stop();
+      return;
+    }
     if (hand) {
-      if (!track || (camera && camera !== track)) {
-        stop();
-        return;
-      }
       // Reveal the camera's full field at its existing position rather than
       // adding a second video in the middle of the playing area.
       if (face) {
@@ -112,22 +123,21 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
         }
         face.dataset.handPreview = '';
       }
-      consent(track);
     }
     let detector: Awaited<ReturnType<typeof loadHeadVision>> | undefined;
     let lastFrame = -1;
     const live = () =>
       !closed &&
       !document.hidden &&
-      (!hand || (track.enabled && !track.muted && track.readyState === 'live')) &&
+      track.enabled && !track.muted && track.readyState === 'live' &&
       video === local() &&
       video.srcObject === source &&
       !video.paused &&
       video.readyState >= 2 &&
       source.getVideoTracks().some((t) => t.enabled && !t.muted && t.readyState === 'live');
     const direction = aimAt(targets);
-    let pinch = pinchInput(direction);
-    const read = headInput(targets, catching);
+    let pinch = pinchInput(direction, catching);
+    let read = headInput(targets, catching);
     const tick = () => {
       if (!live()) return stop();
       try {
@@ -138,11 +148,13 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
         lastFrame = video.currentTime;
         const face = detector?.detect(video);
         if (!live()) return stop();
-        if (!face && !hand) return stop('נדרשות פנים ברורות של אדם אחד מול המצלמה. ' + fallback);
         if (!face) {
-          pinch = pinchInput(direction);
+          // Loss, occlusion or multiple people cancel the candidate, not
+          // the whole activity. Always recalibrate from scratch.
+          pinch = pinchInput(direction, catching);
+          read = headInput(targets, catching);
           aim(undefined);
-          show('מראים יד אחת פתוחה כדי להתחיל מחדש');
+          show(hand ? 'מראים יד אחת פתוחה כדי להתחיל מחדש' : 'נדרשות פנים ברורות של אדם אחד מול המצלמה.');
           timer = window.setTimeout(tick, 100);
           return;
         }
@@ -150,9 +162,9 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
         aim(result.target?.id);
         const name = result.target?.name ?? '';
         if (result.phase === 'stop') {
-          if (!hand) return stop('המסירה נעצרה. ' + fallback);
-          pinch = pinchInput(direction);
-          show('ננסה שוב עם יד פתוחה');
+          pinch = pinchInput(direction, catching);
+          read = headInput(targets, catching);
+          show(hand ? 'ננסה שוב עם יד פתוחה' : 'חוזרים למרכז התמונה לכיול מחדש');
           timer = window.setTimeout(tick, 100);
           return;
         }
@@ -165,13 +177,13 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
         show(
           {
             calibrate: 'לכיול, נשארים לרגע במרכז התמונה',
-            grip: 'מזיזים את היד לכיוון הדמות כשהאצבעות צמודות',
-            ready: hand ? 'מראים כף יד פתוחה לצד הגוף ואז מצמידים אגודל ואצבע' : 'מפנים את הראש או זזים מעט לכיוון הדמות הרצויה',
+            grip: catching ? 'מחזיקים לרגע את הצביטה' : 'מזיזים את היד לכיוון הדמות כשהאצבעות צמודות',
+            ready: hand ? (catching ? 'לתפיסה מראים כף יד פתוחה ומצמידים אגודל ואצבע' : 'מראים כף יד פתוחה ואז מצמידים אגודל ואצבע') : 'מפנים את הראש או זזים מעט לכיוון הדמות הרצויה',
             hold: hand ? 'למסירה אל ' + name + ' פותחים את האצבעות' : 'נשארים רגע בכיוון של ' + name,
             locked: 'לתפיסה, מתקרבים מעט למצלמה',
           }[result.phase],
         );
-        timer = window.setTimeout(tick, 100);
+        timer = window.setTimeout(tick, hand ? 60 : 100);
       } catch {
         stop(unavailable);
       }
@@ -182,11 +194,14 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
     document.addEventListener('pointerdown', cancel, true);
     document.addEventListener('keydown', cancel, true);
     window.addEventListener('blur', cancel);
-    void loadHeadVision(hand)
+    void (approval?.model ?? loadHeadVision(hand))
       .then((loaded) => {
-        if (closed) return loaded.close();
+        if (closed) {
+          if (!approval) loaded.close();
+          return;
+        }
         clearTimeout(timeout);
-        if (!hand) timeout = window.setTimeout(() => stop('הזמן לניסיון הסתיים. ' + fallback), 15000);
+        if (!hand && !allowPinch) timeout = window.setTimeout(() => stop('הזמן לניסיון הסתיים. ' + fallback), 15000);
         detector = loaded;
         tick();
       })
@@ -197,7 +212,7 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
         delete face.dataset.handPreview;
         face.style.removeProperty('--hand-space');
       }
-      detector?.close();
+      if (!approval) detector?.close();
       clearTimeout(timer);
       clearTimeout(timeout);
       document.removeEventListener('visibilitychange', cancel);
@@ -205,23 +220,27 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
       document.removeEventListener('keydown', cancel, true);
       window.removeEventListener('blur', cancel);
     };
-  }, [state, hand]);
+  }, [state, hand, approval]);
 
   if (!available) return null;
+  const begin = (useHand: boolean) => {
+    setHand(useHand);
+    if (import.meta.env.VITE_HEAD_ASSETS === '0') {
+      show(missing);
+      set('missing');
+    } else set('intro');
+  };
+  if (state === 'active' && waiting && approval)
+    return <div className="head-trial" data-trial="idle">
+      <button onClick={() => consent(null)}>{hand ? 'צביטה' : 'תנועת ראש'} בתור הבא · ביטול</button>
+    </div>;
   return (
     <div className="head-trial" data-trial={state}>
       {state === 'idle' ? (
-        <button
-          onClick={() => {
-            setHand(false);
-            if (import.meta.env.VITE_HEAD_ASSETS === '0') {
-              show(missing);
-              set('missing');
-            } else set('intro');
-          }}
-        >
-          ניסוי תנועת ראש
-        </button>
+        <>
+          <button onClick={() => begin(false)}>ניסוי תנועת ראש</button>
+          {allowPinch && <button onClick={() => begin(true)}>ניסוי צביטה ביד</button>}
+        </>
       ) : (
         <>
           {state === 'intro' ? (
@@ -231,20 +250,33 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
                 <span>נדרשת מצלמה פעילה. {fallback}</span>
               ) : (
                 <>
-                  {allowPinch && !catching && (
+                  {allowPinch && (
                     <button aria-pressed={hand} onClick={() => setHand(!hand)}>
                       {hand ? 'חזרה לתנועת ראש' : 'ניסוי צביטה ביד'}
                     </button>
                   )}
                   <span>
-                    {hand ? 'מציגים יד אחת לצד הגוף, ימין או שמאל. מצמידים אגודל ואצבע ומזיזים מעט מבעל הכדור לכיוון הדמות. כשמופיע השם הרצוי, פותחים את האצבעות.' :
+                    {hand ? 'מציגים כף יד פתוחה, ימין או שמאל. לתפיסה מצמידים אגודל ואצבע. למסירה צובטים מחדש, מזיזים לכיוון הדמות ופותחים כשהשם שלה מופיע.' :
                       catching ? 'לתפיסה מתקרבים אחרי הכיול.' :
                         'מפנים את הראש לכיוון הדמות ומחזיקים לרגע. למסירה למעלה או למטה מרימים או מורידים מעט את הסנטר.'}
-                    {' '}{hand ? 'האישור תקף למשחק הכדור הנוכחי. אפשר לעצור בכל רגע.' : 'האישור לפעולה אחת.'}
+                    {' '}{allowPinch ? 'האישור לתורות שלך במשחק הכדור הנוכחי בלבד. אפשר לעצור בכל רגע.' : 'האישור לפעולה אחת.'}
                     {' '}העיבוד מקומי ונתוני התנועה אינם נשמרים.
                   </span>
                   <button
                     onClick={() => {
+                      if (allowPinch) {
+                        const source = local()?.srcObject;
+                        const track = source instanceof MediaStream && source.getVideoTracks()[0];
+                        if (!track || !track.enabled || track.muted || track.readyState !== 'live') {
+                          show('אין מצלמה פעילה. ' + fallback);
+                          set('stopped');
+                          return;
+                        }
+                        const model = loadHeadVision(hand);
+                        // An early failure must be handled even while waiting.
+                        void model.catch(() => {});
+                        consent({ track, hand, model });
+                      }
                       aim(undefined);
                       show('טוענים את מודל התנועה המקומי');
                       set('active');

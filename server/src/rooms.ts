@@ -277,7 +277,7 @@ export class Rooms {
     return r.id
   }
   private removeParticipant(r: Room, p: Persona) {
-    r.direction.lost(p)
+    r.direction.lost(r, p)
     if (p.stage && !r.direction.data.cast.length) this.resetCast(r)
     r.tools.remove(p)
     p.membership = 'removed'
@@ -306,7 +306,7 @@ export class Rooms {
     p.online = false
     this.reconcileWorkshop(r)
     if (p.stage) r.swap = null
-    r.direction.lost(p)
+    r.direction.lost(r, p)
     delete p.socket
     this.sockets.delete(s)
     if (p.isHost) this.checkDeparture(r)

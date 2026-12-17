@@ -17,7 +17,10 @@ export function aimAt(targets: Target[]) {
       target,
       error: Math.atan2(Math.abs(target.x * dy - target.y * dx), target.x * dx + target.y * dy),
     })).sort((a, b) => a.error - b.error);
-    if (!first || first.error > Math.PI / 4) return;
+    // The wide oval can put the highest/lowest person almost horizontally
+    // from a side seat. Allow pointing straight up/down to that neighbor
+    // when there is a clear winner. Never choose someone behind the motion.
+    if (!first || first.error > Math.PI * 0.44) return;
     // Leave a dead band at the bisector, even when the two names are close.
     if (second && second.error - first.error < 5 * Math.PI / 180) return;
     return first.target;
@@ -70,7 +73,7 @@ export function headInput(targets: Target[], catching: boolean) {
       const delta = Math.hypot(baseline.x - face.x, baseline.y - face.y) / baseline.width;
       if (
         now - since > 3000 ||
-        delta > 0.16 ||
+        delta > 0.2 ||
         // Turning back to the camera also increases apparent face width.
         // Reject that change instead of treating it as a forward confirmation.
         rotationFrom(baseline) > 0.07 ||
@@ -78,7 +81,7 @@ export function headInput(targets: Target[], catching: boolean) {
         face.width > baseline.width * 1.36
       )
         return stop();
-      if (now - since >= 200 && face.width >= baseline.width * 1.13) {
+      if (now - since >= 200 && face.width >= baseline.width * 1.10) {
         stopped = true;
         return { phase: 'trigger', target: candidate };
       }
@@ -96,7 +99,7 @@ export function headInput(targets: Target[], catching: boolean) {
     const distance = Math.hypot(dx, dy);
     const best = aim(dx, dy);
     if (
-      (!rotated && distance < origin.width * 0.17) ||
+      (!rotated && distance < origin.width * (candidate === best && best ? 0.09 : 0.13)) ||
       !best ||
       (rotated && rotation < turnThreshold && candidate !== best)
     ) {

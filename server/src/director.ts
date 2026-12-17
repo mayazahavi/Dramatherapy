@@ -147,8 +147,9 @@ function removeDecor(d: Director, id: string) {
   d.props = d.props.filter((p) => p.target !== id)
   d.drawings = d.drawings.filter((p) => p.target !== id)
 }
-function leaveHostStage(d: Director, p: Persona) {
+function leaveHostStage(r: Room, d: Director, p: Persona) {
   d.stageHostIds = d.stageHostIds.filter(id => id !== p.id)
+  if (d.cast.some(a => a.id === p.id)) return seatActor(r, d, p.id)
   delete d.positions[p.id]
   delete d.poses[p.id]
   p.size = 1
@@ -232,15 +233,24 @@ function releaseActor(d: Director, id: string) {
 }
 function seatActor(r: Room, d: Director, id: string) {
   const person = r.members.get(id)
+  // Close the gap in the role permutation. If a facilitator steps down
+  // mid-swap, the child recovers their part, including its name and body.
+  const removed = d.originalCast.findIndex(a => a.id === id)
+  const departing = d.cast.find(a => a.id === id)
+  const roleSlot = departing?.slot
+  if (departing && roleSlot != null && roleSlot !== removed) {
+    const counterpart = d.cast.find(a => a.slot === removed)
+    if (counterpart) {
+      counterpart.role = departing.role
+      if (person && r.members.has(counterpart.id))
+        transferRoleState(r, new Map([[id, counterpart.id], [counterpart.id, id]]))
+    }
+  }
   if (person) {
     person.stage = false
     person.role = ''
     person.size = 1
   }
-  // Close the gap in the role permutation. If the departing actor was
-  // playing someone else's part, hand that slot back to their counterpart.
-  const removed = d.originalCast.findIndex(a => a.id === id)
-  const roleSlot = d.cast.find(a => a.id === id)?.slot
   d.cast = d.cast.filter((a) => a.id !== id)
   d.originalCast = d.originalCast.filter((a) => a.id !== id)
   for (const actor of d.cast) {
@@ -460,9 +470,9 @@ export class Direction {
     d.original = { ...settings.permissions }
     r.movement = d.permissions.move
   }
-  lost(p: Persona) {
+  lost(r: Room, p: Persona) {
     const d = this.data
-    if (p.isHost && d.stageHostIds.includes(p.id)) leaveHostStage(d, p)
+    if (p.isHost && d.stageHostIds.includes(p.id)) leaveHostStage(r, d, p)
     this.prompts.delete(p.id)
     this.stops.delete(p.id)
     d.artOffers = d.artOffers.filter((q) => q.author !== p.id)
@@ -1016,8 +1026,9 @@ export class Direction {
           (theatre &&
             (p.isHost || actor.id === d.turn || actor.id === d.improvPartner) &&
             (actor.isHost || permitted(d, actor.id, 'warmup'))) ||
-          (d.stageOpen && !d.activityPaused && (actor.stage || body(d, actor.id) ||
-            (actor.isHost && actor.id === p.id && d.stageHostIds.includes(actor.id)))),
+          (d.stageOpen && !d.activityPaused && (actor.isHost
+            ? actor.id === p.id && d.stageHostIds.includes(actor.id)
+            : actor.stage || body(d, actor.id))),
         'תנוחה זמינה בחימום או לדמות על הבמה',
       )
       if (motion || theatre) check(!d.warmupPaused)
@@ -1147,10 +1158,18 @@ export class Direction {
       return entry
     }
     const sync = () => {
+      // Being on stage is voluntary for each facilitator. A supporting role exists
+      // only while a participant owns the story. Staff never occupy a child seat.
+      if (!d.cast.length) return
+      for (const id of d.stageHostIds) {
+        if (d.cast.some(a => a.id === id)) continue
+        d.cast.push({ id, role: '' })
+        d.originalCast.push({ id, role: '' })
+      }
       for (const entry of d.cast) {
-        const q = child(r, entry.id, true)
+        const q = get(r, entry.id, true)
         q.role = roleLabel(d, entry)
-        q.stage = true
+        q.stage = !q.isHost
       }
     }
     if (action === 'stageLead') {
@@ -1171,10 +1190,11 @@ export class Direction {
       // Presence on stage never transfers supervision or story leadership.
       if (p.isHost && c.id === p.id) {
         check(!d.activityPaused)
-        if (!entering) return leaveHostStage(d, p)
+        if (!entering) return leaveHostStage(r, d, p)
         if (!d.stageHostIds.includes(p.id)) d.stageHostIds.push(p.id)
         delete d.positions[p.id]
         delete d.poses[p.id]
+        sync()
         return
       }
       if (entering) {
@@ -1203,10 +1223,11 @@ export class Direction {
       // A participant may always return to the audience, even after permission
       // to move was revoked. A change of lead must invalidate delegated access.
       const id = assigned(c.id).id
+      check(!d.stageHostIds.includes(id))
       if (id === d.lead) {
         const next = d.cast.find((a) => {
           const member = r.members.get(a.id)
-          return a.id !== id && member?.online && member.membership === 'admitted' && permitted(d, a.id, 'role')
+          return a.id !== id && member?.online && !member.isHost && member.membership === 'admitted' && permitted(d, a.id, 'role')
         })
         if (!next) {
           clearActivity(r)
@@ -1225,13 +1246,13 @@ export class Direction {
       check(Array.isArray(c.cast) && c.cast.length >= 1 && c.cast.length <= 30, 'יש לבחור משתתפים')
       const cast: Role[] = c.cast.map((entry) => {
         check(obj(entry))
-        const q = child(r, entry.id)
-        check(permitted(d, q.id, 'role'), 'השתתפות בתפקידים חסומה עבור אחד המשתתפים')
+        const q = entry.id === p.id ? p : child(r, entry.id)
+        check(q.isHost || permitted(d, q.id, 'role'), 'השתתפות בתפקידים חסומה עבור אחד המשתתפים')
         return { id: q.id, role: role(entry.role) }
       })
       const ids = new Set(cast.map((q) => q.id))
       check(
-        ids.size === cast.length && typeof c.lead === 'string' && ids.has(c.lead),
+        ids.size === cast.length && typeof c.lead === 'string' && ids.has(c.lead) && c.lead !== p.id,
         'יש לבחור משתתף ראשי ותפקיד אחד בכל דמות',
       )
       clearActivity(r)
@@ -1241,6 +1262,7 @@ export class Direction {
       d.stageOpen = true
       d.centerId = ''
       d.lead = c.lead
+      if (ids.has(p.id) && !d.stageHostIds.includes(p.id)) d.stageHostIds.push(p.id)
       d.cast = cast
       d.originalCast = cast.map((q) => ({ ...q }))
       d.poses = {}
@@ -1434,6 +1456,7 @@ export class Direction {
       const slot = assigned(c.id),
         previous = slot.id,
         next = child(r, c.next)
+      check(!d.stageHostIds.includes(previous))
       check(
         !d.cast.some((x) => x.id === next.id) &&
           next.id !== d.double?.id &&
@@ -1477,6 +1500,8 @@ export class Direction {
       }
       const q = assigned(action === 'removeActor' ? c.id : p.id)
       check(q.id !== d.lead, 'להחלפת מספר הסיפור יש לסיים את הפעילות')
+      if (q.id === p.id && p.isHost) return leaveHostStage(r, d, p)
+      check(!d.stageHostIds.includes(q.id))
       seatActor(r, d, q.id)
       return
     }
@@ -1511,6 +1536,7 @@ export class Direction {
     if (action === 'role') {
       host(p)
       const q = assigned(c.id)
+      if (q.id !== p.id) child(r, q.id, true)
       q.role = role(c.value)
       d.roleInvites = d.roleInvites.filter((a) => a.id !== q.id)
       d.swap = null
@@ -1538,8 +1564,10 @@ export class Direction {
       host(p)
       check((action === 'swap' || action === 'double') && c.asRequest !== true && d.stageOpen)
     }
-    const pendingFor = (ids: string[]) => immediate ? [] :
-      ids.filter((id) => id !== p.id && !child(r, id).simulated)
+    const pendingFor = (ids: string[]) => ids.filter((id) => {
+      const actor = get(r, id)
+      return id !== p.id && !actor.simulated && (!immediate || actor.isHost)
+    })
     const accept = (offer: Director['swap'] | Director['double']) => {
       check(offer && offer.pendingIds.includes(p.id))
       offer.pendingIds = offer.pendingIds.filter((id) => id !== p.id)
@@ -1563,6 +1591,7 @@ export class Direction {
     } else if (action === 'approveSwap') {
       host(p)
       check(d.swap && !d.swap.approved, 'בקשת ההחלפה כבר אושרה או שאינה פעילה')
+      if (d.swap.pendingIds.includes(p.id)) accept(d.swap)
       d.swap.approved = true
     } else if (action === 'acceptSwap') {
       accept(d.swap)
@@ -1608,6 +1637,7 @@ export class Direction {
     } else if (action === 'approveDouble') {
       host(p)
       check(d.double && !d.double.approved, 'בקשת הכפיל כבר אושרה או שאינה פעילה')
+      if (d.double.pendingIds.includes(p.id)) accept(d.double)
       d.double.approved = true
       return
     } else if (action === 'acceptDouble') {

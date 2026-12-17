@@ -228,7 +228,7 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
                 <button onClick={() => act('stageActor', {id, value: !stage})}>
                   {stage ? 'חזרה לקהל' : 'העלאה לבמה'}
                 </button>}
-              {cast && d.lead !== id && can(d,id,'role') && !d.swapBusy &&
+              {cast && !person.isHost && d.lead !== id && can(d,id,'role') && !d.swapBusy &&
                 <button onClick={() => act('stageLead',{id})}>בחירה כבעל הסיפור</button>}
             </>
           )}
@@ -236,7 +236,7 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
             <button onClick={() => { close(); openArt({ target: id }); }}>ציור על הדמות</button>
           )}
           <CostumePicker room={r} send={send} target={id} close={close} />
-          {stage && (hostSelf || (r.exercise && r.isHost && can(d,id,'size'))) && (
+          {stage && (hostSelf || (self && a.size) || (r.exercise && r.isHost && can(d,id,'size'))) && (
             <BodySize person={person} send={send} />
           )}
           {mayPose && (

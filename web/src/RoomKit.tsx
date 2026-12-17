@@ -57,7 +57,7 @@ export const names: Record<Permission, string> = {
 };
 export const active = (r: Snapshot) => r.people.filter((p) => !p.isHost && p.online);
 export const swapActors = (r: Snapshot) =>
-  active(r).filter(p => r.director.cast.some(a => a.id === p.id) && can(r.director, p.id, 'swap'));
+  r.people.filter(p => p.online && r.director.cast.some(a => a.id === p.id) && can(r.director, p.id, 'swap'));
 export const getName = (r: Snapshot, id: string) =>
   r.people.find((p) => p.id === id)?.name || 'משתתף שיצא';
 export function Pick({
@@ -290,7 +290,11 @@ export function Requests({ r, send }: Base) {
           <p>
             {actorName(a.from)} עם {actorName(a.to)}
           </p>
-          {a.approved ? (
+          {a.approved && a.pendingIds.includes(r.selfId) ? (
+            <button className="primary" onClick={() => send(direct('acceptSwap', { ref: a.ref }))}>
+              השתתפות בחילוף
+            </button>
+          ) : a.approved ? (
             <small>ממתינים להסכמה של {a.pendingIds.map(id => getName(r,id)).join(', ')}</small>
           ) : (
             <button className="primary" onClick={() => send(direct('approveSwap', { ref: a.ref }))}>
@@ -309,7 +313,11 @@ export function Requests({ r, send }: Base) {
               ? <><bdi>{getName(r, b.target)}</bdi> רוצה להזמין את <bdi>{getName(r, b.id)}</bdi> ככפיל</>
               : <><bdi>{getName(r, b.id)}</bdi> רוצה להצטרף ככפיל של <bdi>{getName(r, b.target)}</bdi></>}
           </strong>
-          {b.approved ? (
+          {b.approved && b.pendingIds.includes(r.selfId) ? (
+            <button className="primary" onClick={() => send(direct('acceptDouble', { ref: b.ref }))}>
+              הסכמה לכפיל
+            </button>
+          ) : b.approved ? (
             <small>ממתינים להסכמה של {b.pendingIds.map(id => getName(r,id)).join(', ')}</small>
           ) : (
             <button className="primary" onClick={() => send(direct('approveDouble', { ref: b.ref }))}>

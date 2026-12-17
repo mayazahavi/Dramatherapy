@@ -110,6 +110,7 @@ try {
   await dragHost(0.36)
   await waitCast(host, 1)
   await facilitator.locator('.actor-body svg.body').waitFor()
+  assert.equal(await facilitator.locator('.body-handle').count(), 0)
   assert.equal(await facilitator.locator('.audience-cushion').count(), 0)
   assert.equal(await host.locator('.actor.lead-player').count(), 0)
   await quick.click()
@@ -136,6 +137,15 @@ try {
   await host.getByLabel('מיקום האביזר', { exact: true }).selectOption({ label: 'על הדמות שלי' })
   await facilitator.locator('.actor-body [title="צעיף"]').waitFor()
   console.log('PASS facilitator self menu, costume, drawing, chest drag, pose and body size')
+  await drag(host, 'אור', 0.36)
+  await waitCast(host, 2, 'אור')
+  await button(host, 'החלפת תפקידים על הבמה').click()
+  await facilitator.locator('.actor-name').getByText('בעל הסיפור', {exact:true}).waitFor()
+  await button(host, 'חילופי תפקידים').click()
+  await actor(host, 'אור').locator('.actor-name').getByText('בעל הסיפור', {exact:true}).waitFor()
+  await drag(host, 'אור', 0.90)
+  await waitCast(host, 1)
+  console.log('PASS facilitator and child play both roles and retain the child as lead')
   await dragHost(0.90)
   await waitCast(host, 0)
   await facilitator.locator('.audience-cushion').waitFor()
@@ -242,7 +252,11 @@ try {
       assert.equal(await host.locator('.dt-detail').count(), 0)
       await facilitator.press('Enter')
       await waitCast(host, 3, 'אור')
-      await button(host, 'החלפת תפקידים על הבמה').click()
+      // Three actors now include the facilitator. Require an explicit pair.
+      assert.equal(await button(host, 'החלפת תפקידים על הבמה').count(), 0)
+      await button(host, 'חילופי תפקידים').click()
+      await button(host.locator('.cast-action'), 'אור').click()
+      await button(host.locator('.cast-action'), 'גל').click()
       await actor(host, 'אור').getByText('בעל הסיפור', {exact:true}).waitFor()
       await facilitator.press('Enter')
       await waitCast(host, 2, 'אור')
@@ -279,7 +293,7 @@ try {
   await participant.locator('.actor.facilitator .actor-body svg.body').waitFor()
   await dragHost(0.90)
   await waitCast(participant, 1, 'טל')
-  console.log('PASS demo facilitator drag, body, seat, keyboard, swap isolation and mobile observer')
+  console.log('PASS demo facilitator drag, body, seat, keyboard, explicit pair selection and mobile observer')
   const enter = button(participant, 'עלייה לבמה')
   const panel = host.locator('.stage-direct')
   const toggleMove = async () => {
@@ -316,15 +330,12 @@ try {
   for (const page of [host, participant]) await waitCast(page, 2, 'טל')
   await button(host, 'פעולות מהירות עבור דנה').click()
   await button(panel, 'הגדלת הגוף').click()
-  await button(participant, 'התאמת גודל הגוף').click()
-  const slider = participant.locator('.actor[data-self] .body-handle input')
-  await participant.waitForFunction(
-    () => document.querySelector('.actor[data-self] .body-handle input')?.value === '2',
-    null,
-    { timeout: 5000 },
-  )
-  await slider.press('ArrowLeft')
+  assert.equal(await participant.locator('.body-handle').count(), 0)
+  await participant.locator('.actor[data-self] .sd-trigger').click()
+  const selfSize = participant.locator('.stage-direct .body-size[data-size="1.25"]')
+  await button(selfSize, 'הקטנת הגוף').click()
   await panel.locator('.body-size[data-size="1"]').waitFor()
+  await button(participant, 'סגירת פעולות מהירות').click()
   await button(participant, 'חזרה לקהל').click()
   for (const page of [host, participant]) {
     await waitCast(page, 1, 'טל')
@@ -352,6 +363,27 @@ try {
     if (process.env.STAGE_SCREENSHOTS === 'yes')
       await page.screenshot({path:'test-results/ensemble-'+page.viewportSize().width+'.jpg',animations:'disabled'})
   }
+  await button(host, 'משחקי תפקידים').click()
+  await button(host, 'סיום וחזרה למעגל').click()
+  await host.locator('.shared-studio.circle').waitFor()
+  await button(host, 'מעבר לבמה').click()
+  await button(host, 'משחקי תפקידים').click()
+  const roles = host.locator('.dt-side')
+  await roles.getByLabel('פרוטגוניסט · בעל הסיפור').selectOption({label:'דנה'})
+  await roles.getByLabel('אגו מסייע 1').selectOption({label:'מנחה'})
+  await roles.getByLabel('תפקיד בסצנה 1').fill('תלמידה')
+  await roles.getByLabel('תפקיד בסצנה 2').fill('מורה')
+  await button(roles, 'התחלת משחק ופתיחת במה').click()
+  for (const page of [host, participant]) {
+    await waitCast(page, 2, 'דנה')
+    await page.locator('.actor.facilitator').getByText('מורה', {exact:true}).waitFor()
+  }
+  await button(roles, 'חילופי תפקידים').click()
+  for (const page of [host, participant]) {
+    await page.locator('.actor.facilitator').getByText('תלמידה', {exact:true}).waitFor()
+    await page.locator('.actor.lead-player').getByText('מורה', {exact:true}).waitFor()
+  }
+  console.log('PASS assigned facilitator supporting role and live child exchange across two browsers')
   assert.deepEqual(errors, [])
   console.log(
     'PASS circle drag, prop return, swap, host and mobile doubles, consent, role-free entry, lead succession, size sync, 5 actors on one line',
