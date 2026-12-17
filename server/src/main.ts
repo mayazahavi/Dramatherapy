@@ -73,7 +73,7 @@ const io = new Server(app.getHttpServer(), {
 })
 const media = new StageMedia()
 const demoMediaAvailable =
-  !preview && media.enabled && Number.isInteger(devWebPort) && devWebPort >= 1024 && devWebPort <= 65534
+  media.enabled && (!!preview || (Number.isInteger(devWebPort) && devWebPort >= 1024 && devWebPort <= 65534))
 const rooms = new Rooms(Date.now, media.enabled)
 const current = new Map<string, string>()
 const activeMedia = new Set<string>()
@@ -418,10 +418,11 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       return
     case 'create': {
       if (draining) throw Error('תחזוקה מתוכננת. לא ניתן לפתוח מפגש חדש כעת')
-      if (preview && c.seed === true) throw Error('חדר הדגמה זמין בפיתוח מקומי בלבד')
+      if (preview && c.seed === true && typeof socket.data.staff !== 'string')
+        throw Error('יש להתחבר כמנחה לפני פתיחת הדגמה')
       if (c.seed === true && c.demoMedia === true && !demoMediaAvailable)
         throw Error('הדגמה עם שמע ווידאו אינה זמינה בשרת הזה')
-      const staff = c.seed === true ? undefined : await login()
+      const staff = c.seed === true && !preview ? undefined : await login()
       if (!socket.connected) return
       if (draining) throw Error('תחזוקה מתוכננת. לא ניתן לפתוח מפגש חדש כעת')
       if (managed && staff) {

@@ -12,7 +12,7 @@ import { io } from 'socket.io-client'
 import { fileURLToPath } from 'node:url'
 
 test(
-  'TLS serves only the client build, checks Host and Origin, authenticates WebSockets and rejects visual rehearsal',
+  'TLS serves only the client build, checks Host and Origin, authenticates WebSockets and rejects anonymous rehearsal',
   { timeout: 18000 },
   async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'stage-test-'))
@@ -150,6 +150,12 @@ test(
       .timeout(2000)
       .emitWithAck('command', { op: 'create', seed: true, name: 'fixture' })
     assert.equal(result.ok, false)
+    assert.match(result.error, /להתחבר כמנחה/)
+    const video = await client.timeout(2000).emitWithAck('command', {
+      op: 'create', seed: true, demoMedia: true, staff: 'fixture', name: 'fixture',
+    })
+    assert.equal(video.ok, false)
+    assert.match(video.error, /להתחבר כמנחה/)
     for (const path of ['/healthz','/readyz']) {
       const probe = await get(path)
       assert.equal(probe.status, 204)

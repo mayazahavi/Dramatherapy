@@ -547,6 +547,12 @@ export function Entrance({ session: s }: { session: Session }) {
                 <Icon name="plus" />
                 {processing ? 'עריכת מפגש' : 'יצירת מפגש חדש'}
               </button>
+              {secureDeployment && !s.managed && s.signedIn && !room && view === 'dashboard' && (
+                <button disabled={!s.online || s.busy} onClick={() => open('demo')}>
+                  <Icon name="play" />
+                  פתיחת הדגמה
+                </button>
+              )}
               {processing && (
                 <button
                   aria-current={view === 'invitation' || view === 'equipment' ? 'page' : undefined}
@@ -638,6 +644,7 @@ export function Entrance({ session: s }: { session: Session }) {
             <>
               <form className="foyer-demo-options" onSubmit={e => e.preventDefault()}>
                 <DurationField demo minutes={demoDuration} change={setDemoDuration} />
+                {s.demoMediaAvailable && <>
                 <button className="foyer-primary" aria-describedby="call-hint" disabled={!s.online || s.busy} type="button" onClick={e => {
                   if (e.currentTarget.form?.reportValidity()) void beginDemo(true);
                 }}>
@@ -647,6 +654,7 @@ export function Entrance({ session: s }: { session: Session }) {
                   {s.mediaProfile === 'cloud' ? 'השיחה עוברת דרך LiveKit Cloud. ' : 'השיחה עוברת דרך שרת מקומי. '}
                   כדי למנוע הד, השמע בין חלונות באותו דפדפן מושתק. אפשר להפעיל אותו בהגדרות השיחה עם אוזניות.
                 </p>
+                </>}
                 <button className="foyer-secondary" aria-describedby="quiet-hint" disabled={!s.online || s.busy} type="button" onClick={e => {
                   if (e.currentTarget.form?.reportValidity()) void beginDemo(false);
                 }}>
