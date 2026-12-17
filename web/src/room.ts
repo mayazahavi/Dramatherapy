@@ -60,6 +60,7 @@ export type Staff = {
 type Reply = {
   data?: unknown;
   staff?: Staff;
+  securityAdmin?: boolean;
   ok: boolean;
   error?: string;
   roomId?: string;
@@ -153,6 +154,7 @@ export function useRoom() {
   const [staff, setStaff] = useState<Staff>();
   const [managed, setManaged] = useState(false);
   const [hardened, setHardened] = useState(false);
+  const [securityAdmin, setSecurityAdmin] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [mediaProfile, setMediaProfile] = useState<string>('');
   const [demoMediaAvailable, setDemoMediaAvailable] = useState(false);
@@ -216,6 +218,7 @@ export function useRoom() {
       setEmail('');
       setOnline(false);
       setStaff(undefined);
+      setSecurityAdmin(false);
       setSignedIn(false);
       clearMedia();
       if (reason === 'io server disconnect' && live && !exiting.current) socket.connect();
@@ -259,6 +262,7 @@ export function useRoom() {
       clearMedia();
       setState(null);
       setStaff(undefined);
+      setSecurityAdmin(false);
       setSignedIn(false);
       resetDevices();
       setError('הגישה לחשבון השתנתה. יש להתחבר מחדש.');
@@ -316,12 +320,14 @@ export function useRoom() {
       if (r.ok && (cmd.op === 'signIn' || (cmd.op === 'passkeyFinish' && !cmd.joinHost))) {
         setSignedIn(true);
         setStaff(r.staff);
+        setSecurityAdmin(r.securityAdmin === true);
         const login = cmd.credential as { username?: string } | undefined;
         setEmail(cmd.op === 'passkeyFinish' ? String(cmd.username ?? '') : login?.username || '');
       }
       if (r.ok && cmd.op === 'signOut') {
         setSignedIn(false);
         setStaff(undefined);
+        setSecurityAdmin(false);
         setEmail('');
       }
       if (!r.ok) setError(r.error || 'הפעולה לא התבצעה.');
@@ -427,6 +433,7 @@ export function useRoom() {
     staff,
     managed,
     hardened,
+    securityAdmin,
     signedIn,
     mediaProfile,
     demoMediaAvailable,

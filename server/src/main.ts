@@ -31,12 +31,14 @@ import { readFileSync } from 'node:fs'
 import { allowSocket, previewHandler, previewSettings } from './secure.js'
 import { hardenedStaff } from './hardenedStaff.js'
 import { PgPasskeyStore } from './passkeyStore.js'
+import { SecurityAdmin } from './securityAdmin.js'
 import { checkPreviewRegistry } from './previewRegistry.js'
 
 @Module({})
 class StageModule {}
 const preview = previewSettings(process.env)
 const passkeyStore = process.env.STAGE_HARDENED === 'yes' && preview ? new PgPasskeyStore(db()) : undefined
+const securityAdmin = passkeyStore ? new SecurityAdmin(db()) : undefined
 const hardened = hardenedStaff(process.env, preview?.origin, managed, passkeyStore)
 if (managed && !process.env.DATABASE_URL) throw Error('Managed access requires PostgreSQL')
 if (managed) await startRegistry()
@@ -311,6 +313,23 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
   ) {
     rooms.disconnect(s)
   }
+  if (socket.data.securityAdminUntil && !['securityAdmin','signOut','passkeyBegin','passkeyFinish','passkeyCancel'].includes(String(c.op)))
+    throw Error('חשבון מנהל מיועד לניהול אבטחה בלבד')
+  if (c.op === 'securityAdmin') {
+    if (!securityAdmin || !hardened || rooms.roomOf(s) || !socket.data.securityAdminUntil ||
+        typeof socket.data.staff !== 'string' || !socket.data.passkeyGeneration)
+      throw Error('אין הרשאה לניהול חשבונות')
+    if (socket.data.securityAdminUntil <= Date.now() ||
+        !await hardened.active(socket.data.staff, socket.data.passkeyGeneration)) {
+      revokeAccount(socket.data.staff)
+      throw Error('פג תוקף הכניסה. יש להתחבר מחדש')
+    }
+    const attempts = socket.data.securityAdminAttempts ??= []
+    requireBudget(attempts, 30, 60_000)
+    const result = await securityAdmin.run(socket.data.staff, socket.data.passkeyGeneration, c)
+    if ('revokedStaff' in result && result.revokedStaff) revokeAccount(result.revokedStaff)
+    return { data: 'accounts' in result ? result : result.data }
+  }
   const user = socket.data.account as Staff | undefined
   if (managed) {
     if (
@@ -376,6 +395,8 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
         revokeAccount(socket.data.staff)
         throw Error('הגישה לחשבון השתנתה. יש להתחבר מחדש')
       }
+      if (securityAdmin && await securityAdmin.isAdmin(socket.data.staff, socket.data.passkeyGeneration))
+        throw Error('חשבון מנהל אינו מורשה להנחות מפגש')
       return socket.data.staff as string
     }
     delete socket.data.staff
@@ -438,6 +459,7 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       if (!hardened || rooms.roomOf(s)) throw Error('הפעולה אינה זמינה כאן')
       delete socket.data.staff
       delete socket.data.passkeyGeneration
+      delete socket.data.securityAdminUntil
       const data = await hardened.begin(s, c.credential, authenticateFacilitator)
       if (!socket.connected) { hardened.cancel(s); return }
       return { data }
@@ -449,9 +471,15 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       if (!hardened || rooms.roomOf(s)) throw Error('הפעולה אינה זמינה כאן')
       const identity = await hardened.finish(s, c.response)
       if (!await hardened.active(identity.staff, identity.generation)) throw Error('החשבון אינו פעיל')
+      const admin = await securityAdmin!.isAdmin(identity.staff, identity.generation)
       if (!socket.connected) return
+      if (admin && c.joinHost) throw Error('חשבון מנהל אינו מורשה להנחות מפגש')
       socket.data.staff = identity.staff
       socket.data.passkeyGeneration = identity.generation
+      if (admin) {
+        socket.data.securityAdminUntil = Date.now() + 15 * 60_000
+        return { securityAdmin: true }
+      }
       // Optional co-facilitator invitation is handled by the existing authorized join path.
       if (c.joinHost && typeof c.joinHost === 'object') {
         const invitation = c.joinHost as Record<string, unknown>
@@ -479,6 +507,7 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       if (previous && rooms.roomStatus(previous) !== 'ended') throw Error('יש לצאת מהמפגש לפני ההתנתקות')
       delete socket.data.staff
       delete socket.data.passkeyGeneration
+      delete socket.data.securityAdminUntil
       hardened?.cancel(s)
       delete socket.data.account
       return
@@ -577,7 +606,8 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
     case 'resume': {
       if (hardened) {
         const staff = rooms.staffForResume(c.roomId, c.token)
-        if (staff && !(await hardened.active(staff.id, staff.generation))) {
+        if (staff && (!(await hardened.active(staff.id, staff.generation)) ||
+            await securityAdmin!.isAdmin(staff.id, staff.generation!))) {
           revokeAccount(staff.id)
           throw Error('הגישה לחשבון השתנתה. יש להתחבר מחדש')
         }
@@ -737,6 +767,11 @@ if (hardened) {
       const accounts = new Map(rooms.staffPasskeys().map(entry => [entry.id + ':' + entry.generation, entry]))
       for (const socket of io.sockets.sockets.values())
         if (typeof socket.data.staff === 'string') {
+          if (socket.data.securityAdminUntil && (socket.data.securityAdminUntil <= Date.now() ||
+              !await securityAdmin!.isAdmin(socket.data.staff, socket.data.passkeyGeneration).catch(() => false))) {
+            revokeAccount(socket.data.staff)
+            continue
+          }
           const entry = { id: socket.data.staff as string, generation: socket.data.passkeyGeneration as string | undefined }
           accounts.set(entry.id + ':' + entry.generation, entry)
         }

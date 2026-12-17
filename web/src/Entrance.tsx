@@ -5,6 +5,7 @@ import { DramaLogo, SymbolIcon, Profile, Popup, type Session } from './FoyerPart
 import { DurationField, MeetingSetup, type Screen } from './MeetingSetup';
 import { resetDevices } from './devices';
 import './entrance.css';
+import { SecurityAdminWorkspace } from './SecurityAdmin';
 import { AdminWorkspace, AccountLink, Calendar, PasswordChange } from './Operations';
 const Preview = lazy(() =>
   import('./Preview').catch(() => ({
@@ -154,7 +155,7 @@ function Start({
         ? 'הצטרפות כמטפלת נוספת'
         : useKey
           ? 'כניסה עם מפתח'
-          : s.managed ? 'כניסת צוות' : 'כניסת מטפלת';
+          : s.managed || s.hardened ? 'כניסת צוות' : 'כניסת מטפלת';
   const action = isInvite
     ? 'המשך לבחירת כינוי'
     : s.hardened ? (enroll ? 'רישום Passkey וכניסה' : 'אימות באמצעות Passkey')
@@ -188,7 +189,7 @@ function Start({
               >
                 <SymbolIcon name="user" />
                 <span>
-                  <span id="staff-entry">{s.managed ? 'כניסת צוות' : 'כניסת מטפלות'}</span>
+                  <span id="staff-entry">{s.managed || s.hardened ? 'כניסת צוות' : 'כניסת מטפלות'}</span>
                   <small id="staff-action">{s.managed ? 'ניהול חשבונות ומפגשים' : 'פתיחת חדר והזמנת הקבוצה'}</small>
                 </span>
                 <Icon name="left" />
@@ -340,6 +341,7 @@ function Start({
                             }} />
                             רישום Passkey לראשונה או לאחר החלפת מכשיר
                           </label>
+                          {enroll && <small>לחשבון חדש או לאחר איפוס מלא: בחרו סיסמה חדשה (לפחות 12 תווים). לחשבון קיים: הזינו את הסיסמה הקיימת.</small>}
                           {enroll && (
                             <label className="foyer-field">
                               <Icon name="lock" />
@@ -548,6 +550,7 @@ export function Entrance({ session: s }: { session: Session }) {
     }
   }, [allowed]);
   useEffect(() => { if (s.staff) setAlias(s.staff.name); }, [s.staff]);
+  if (s.securityAdmin && s.signedIn) return <SecurityAdminWorkspace s={s} />;
   if (s.staff?.role === 'admin') return <AdminWorkspace s={s} staff={s.staff} />;
   if (accountLink && !allowed) return <AccountLink s={s} link={accountLink} done={() => {
     // The login form reads the hash on mount. A deferred hashchange can

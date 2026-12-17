@@ -1,9 +1,10 @@
 // Hardened HTTPS trial: passwords and the team access key are checked before a
 // WebAuthn ceremony. No SMS, app installation, or shared TOTP seed required.
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual, randomBytes, scrypt } from 'node:crypto'
 import { generateRegistrationOptions, generateAuthenticationOptions, verifyRegistrationResponse,
   verifyAuthenticationResponse, type RegistrationResponseJSON, type AuthenticationResponseJSON } from '@simplewebauthn/server'
-import type { PasskeyRepository } from './passkeyStore.js'
+import { promisify } from 'node:util'
+import type { PasskeyRepository, SetupPassword } from './passkeyStore.js'
 
 type Env = Record<string, string | undefined>
 type Credential = Record<string, unknown>
@@ -13,7 +14,9 @@ type Pending = {
   challenge: string
   expiresAt: number
   enrollmentHash?: Buffer
+  password?: SetupPassword
 }
+const derive = promisify(scrypt)
 const digest = (value: string) => createHash('sha256').update(value).digest()
 const secureKey = (value: unknown): value is string => typeof value === 'string' &&
   /^[A-Za-z0-9_-]{43}$/.test(value) && Buffer.from(value, 'base64url').toString('base64url') === value
@@ -56,10 +59,22 @@ export class HardenedStaff {
     this.budget(user)
     const key = secureKey(c.siteKey) ? c.siteKey : ''
     if (!timingSafeEqual(this.accessDigest, digest(key))) throw fail()
-    const staff = await verifyPassword({ username: user, password: c.password })
+    // A newly created/recovered account has no usable password yet. Its
+    // private enrollment grant allows choosing one, committed with the Passkey.
+    let staff = await verifyPassword({ username: user, password: c.password })
+    let password: SetupPassword | undefined
+    if (!staff && this.store.setup && secureKey(c.enrollmentCode) &&
+        typeof c.password === 'string' && c.password.length >= 12 && c.password.length <= 128) {
+      staff = await this.store.setup(user, digest(c.enrollmentCode))
+      if (staff) {
+        const salt = randomBytes(16)
+        password = { salt, hash: (await derive(c.password, salt, 64)) as Buffer }
+      }
+    }
     if (!staff) throw fail()
     const entry = await this.store.read(staff)
     if (!entry) throw Error('נדרש רישום Passkey על ידי מנהל המערכת')
+    if (!!entry.setupPassword !== !!password) throw fail()
     const base = { staff, generation: entry.generation, expiresAt: this.now() + 120_000 }
     if (entry.credential) {
       if (c.enrollmentCode) throw Error('המכשיר כבר רשום. לכניסה בחרו אימות רגיל')
@@ -80,7 +95,7 @@ export class HardenedStaff {
       attestationType: 'none', timeout: 120_000,
       authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
     })
-    this.pending.set(socket, { ...base, challenge: options.challenge, enrollmentHash: entry.enrollmentHash })
+    this.pending.set(socket, { ...base, challenge: options.challenge, enrollmentHash: entry.enrollmentHash, password })
     return { kind: 'registration' as const, options }
   }
   async finish(socket: string, input: unknown) {
@@ -100,7 +115,7 @@ export class HardenedStaff {
         })
         if (!result.verified || !result.registrationInfo.userVerified || pending.expiresAt <= this.now() ||
             !(await this.store.register(pending.staff, pending.generation, pending.enrollmentHash,
-              result.registrationInfo.credential))) throw fail()
+              result.registrationInfo.credential, pending.password))) throw fail()
       } else {
         const response = input as AuthenticationResponseJSON
         if (!entry.credential || response.id !== entry.credential.id) throw fail()
