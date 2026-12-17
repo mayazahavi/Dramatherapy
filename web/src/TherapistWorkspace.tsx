@@ -232,7 +232,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
           {!s.online
             ? 'מתחברים מחדש'
             : sim
-              ? 'הדגמה מקומית'
+              ? 'הדגמה שקטה'
               : connected
                 ? 'השיחה מחוברת'
                 : media.status === 'connecting'

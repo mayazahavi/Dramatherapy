@@ -404,8 +404,8 @@ export function Preflight({ online, busy, back, start, alias, cloud, child = fal
         </div>
       </div>
       <p className="foyer-explainer">
-        הבדיקה מקומית בלבד. בכניסה לחדר המצלמה והמיקרופון יישארו כבויים עד שתפעילי אותם.
-        {cloud ? ' בחדר, השמע והתמונה עוברים דרך LiveKit Cloud.' : ''}
+        בזמן הבדיקה רק את רואה את התמונה. המשתתפים לא שומעים אותך ולא רואים אותך עד שתפעילי את המיקרופון והמצלמה בחדר.
+        {cloud ? ' השיחה במפגש עוברת דרך LiveKit Cloud.' : ''}
       </p>
       <div className="foyer-actions">
         <button onClick={back} className="foyer-quiet">
