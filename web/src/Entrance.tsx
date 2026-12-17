@@ -547,7 +547,7 @@ export function Entrance({ session: s }: { session: Session }) {
                 <Icon name="plus" />
                 {processing ? 'עריכת מפגש' : 'יצירת מפגש חדש'}
               </button>
-              {secureDeployment && !s.managed && s.signedIn && !room && view === 'dashboard' && (
+              {(secureDeployment || s.managed) && s.signedIn && !room && view === 'dashboard' && (
                 <button disabled={!s.online || s.busy} onClick={() => open('demo')}>
                   <Icon name="play" />
                   פתיחת הדגמה

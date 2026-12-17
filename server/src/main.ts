@@ -29,18 +29,18 @@ import {
 } from './facilitator.js'
 import { readFileSync } from 'node:fs'
 import { allowSocket, previewHandler, previewSettings } from './secure.js'
-import { checkPreviewRegistry } from './previewRegistry.js'
+import { checkManagedRegistry, checkPreviewRegistry } from './previewRegistry.js'
 
 @Module({})
 class StageModule {}
 const preview = previewSettings(process.env)
 if (managed && !process.env.DATABASE_URL) throw Error('Managed access requires PostgreSQL')
-if (managed) await startRegistry()
 if (preview?.render) {
-  // This deployment accepts only pre-activated test accounts. No migration,
-  // sign-up, invitation key or database owner privileges on this path.
-  await checkPreviewRegistry(db())
+  // Validate grants before startRegistry can update interrupted meetings.
+  if (managed) await checkManagedRegistry(db())
+  else await checkPreviewRegistry(db())
 }
+if (managed) await startRegistry()
 const localTestEmail = preview || managed ? undefined : await prepareLocalTestAccount()
 const httpsOptions = preview && !preview.render
   ? {
@@ -310,7 +310,7 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       throw Error('אין הרשאה לפעולה זו')
     if (
       ['registerStaff', 'resetPassword'].includes(String(c.op)) ||
-      (c.op === 'create' && c.seed === true)
+      (c.op === 'create' && c.seed === true && (user?.role !== 'therapist' || c.plan || c.credential !== undefined))
     )
       throw Error('הפעולה אינה זמינה כאן')
     if (c.op === 'ops') {
@@ -418,11 +418,11 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
       return
     case 'create': {
       if (draining) throw Error('תחזוקה מתוכננת. לא ניתן לפתוח מפגש חדש כעת')
-      if (preview && c.seed === true && typeof socket.data.staff !== 'string')
+      if (preview && !managed && c.seed === true && typeof socket.data.staff !== 'string')
         throw Error('יש להתחבר כמנחה לפני פתיחת הדגמה')
       if (c.seed === true && c.demoMedia === true && !demoMediaAvailable)
         throw Error('הדגמה עם שמע ווידאו אינה זמינה בשרת הזה')
-      const staff = c.seed === true && !preview ? undefined : await login()
+      const staff = c.seed === true && !preview && !managed ? undefined : await login()
       if (!socket.connected) return
       if (draining) throw Error('תחזוקה מתוכננת. לא ניתן לפתוח מפגש חדש כעת')
       if (managed && staff) {
@@ -446,7 +446,7 @@ async function processCommand(socket: Socket, c: Record<string, unknown>) {
           session = rooms.create(
             s,
             socket.data.account.name,
-            false,
+            c.seed === true,
             plan?.mode ?? c.mode,
             staff,
             settings,

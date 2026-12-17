@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import pg from 'pg'
 import { joinChild } from './join-child.mjs'
 import { localTrial } from '../scripts/managed-local.mjs'
+import { checkManagedRegistry, checkPreviewRegistry } from '../server/dist/previewRegistry.js'
 
 const test = await localTrial()
 const db = new pg.Client({ connectionString: test.dbUrl })
@@ -93,6 +94,9 @@ async function login(p, account) {
 const errors = []
 try {
   await db.connect()
+  await checkManagedRegistry(db)
+  await assert.rejects(checkPreviewRegistry(db), /read-only staff/)
+  console.log('PASS managed registry accepts a dedicated runtime and refuses legacy login mode')
   browser = await chromium.launch({
     executablePath:
       process.env.STAGE_BROWSER_BIN ||
@@ -143,6 +147,17 @@ try {
   await host.no('ops', { action: 'create', role: 'admin' })
   await other.no('ops', { action: 'home' })
   await root.no('create', { seed: true })
+  await other.no('create', { seed: true, credential: person })
+  await host.no('create', { seed: true, plan: 'invalid' })
+  const rehearsal = await client()
+  await rehearsal.ok('signIn', { credential: person })
+  await rehearsal.ok('create', { seed: true })
+  assert.ok(rehearsal.state.seeded)
+  assert.equal(rehearsal.state.people.filter(p => p.simulated).length, 3)
+  await host.no('create', { seed: true })
+  await rehearsal.ok('end')
+  rehearsal.s.disconnect()
+  console.log('PASS managed rehearsal restricted to a signed-in therapist and isolated from plans')
   await root.no('create', { name: 'מנחה', credential: person })
   await root.no('join', { roomId: identity.id, name: 'א' })
   await root.no('ops', { action: 'create', role: 'admin' })

@@ -58,13 +58,24 @@ export function previewSettings(env: Config): Preview | null {
     // Only the explicit platform mode uses upstream TLS and an external bind.
     // Never derive the public origin from untrusted request headers.
     const port = Number(env.PORT)
+    // The managed registry holds a session lock. Never fall back to the
+    // legacy registry with these credentials or use a transaction pooler.
+    const managed = env.STAGE_MANAGED_STAFF === 'yes'
+    const user = decodeURIComponent(database.username)
+    const runtime = /^stage_runtime(?:\.[a-z0-9-]+)?$/.test(user)
+    if (managed !== runtime || managed !== (env.STAGE_ADMIN_SCHEDULING === 'yes') ||
+        (managed && database.port !== '5432') ||
+        [env.STAGE_MANAGED_STAFF, env.STAGE_ADMIN_SCHEDULING].some(
+          flag => flag !== undefined && flag !== 'yes' && flag !== 'no',
+        ))
+      throw Error('Render managed staff requires explicit scheduling and a dedicated session connection')
     if (env.RENDER !== 'true' || origin.host !== env.RENDER_EXTERNAL_HOSTNAME ||
         (env.RENDER_EXTERNAL_URL !== undefined && origin.origin !== env.RENDER_EXTERNAL_URL) ||
-        /^(postgres|supabase_admin)(\.|$)/i.test(decodeURIComponent(database.username)) ||
+        /^(postgres|supabase_admin)(\.|$)/i.test(user) ||
         !/^[a-z0-9-]+\.onrender\.com$/.test(origin.host) ||
         !Number.isInteger(port) || port < 1024 || port > 65535 ||
         certPath || keyPath || env.STAGE_SHARED_DB !== 'yes' ||
-        env.STAGE_MANAGED_STAFF === 'yes' || env.STAGE_LOOPBACK_MEDIA === 'yes' ||
+        env.STAGE_LOOPBACK_MEDIA === 'yes' ||
         env.STAGE_STAFF_KEY || env.STAGE_STAFF_KEY_2 || env.STAGE_LOCAL_TEST_PASSWORD)
       throw Error('Render requires a matching service hostname, PORT and shared test registry')
     return { ...shared, render: true, port }

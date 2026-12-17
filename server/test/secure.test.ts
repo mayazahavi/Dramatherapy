@@ -39,6 +39,25 @@ test('Render requires an explicit trusted origin, isolated registry mode and pla
   }
   const cfg = previewSettings(env)
   assert.ok(cfg?.render)
+  const runtime = {
+    ...env, STAGE_MANAGED_STAFF: 'yes', STAGE_ADMIN_SCHEDULING: 'yes',
+    DATABASE_URL: 'postgres://stage_runtime.project:test@db.invalid:5432/test?sslmode=verify-full',
+  }
+  assert.deepEqual(previewSettings(runtime), cfg)
+  assert.deepEqual(previewSettings({
+    ...runtime, DATABASE_URL: runtime.DATABASE_URL.replace('.project:', ':'),
+  }), cfg)
+  for (const invalid of [
+    { STAGE_MANAGED_STAFF: undefined }, { STAGE_MANAGED_STAFF: 'true' },
+    { STAGE_ADMIN_SCHEDULING: undefined }, { STAGE_ADMIN_SCHEDULING: 'no' },
+    { STAGE_MANAGED_STAFF: 'no', STAGE_ADMIN_SCHEDULING: 'no' },
+    { DATABASE_URL: runtime.DATABASE_URL.replace(':5432', ':6543') },
+    { DATABASE_URL: runtime.DATABASE_URL.replace(':5432', '') },
+    { DATABASE_URL: runtime.DATABASE_URL.replace('stage_runtime', 'stage_preview_reader') },
+    { DATABASE_URL: runtime.DATABASE_URL.replace('stage_runtime', 'postgres') },
+    { DATABASE_URL: runtime.DATABASE_URL.replace('verify-full', 'require') },
+    { STAGE_STAFF_KEY: 'fixture' },
+  ]) assert.throws(() => previewSettings({ ...runtime, ...invalid }))
   const platform = { ...env, PUBLIC_ORIGIN: undefined, RENDER_EXTERNAL_URL: env.PUBLIC_ORIGIN }
   assert.deepEqual(previewSettings(platform), cfg)
   assert.throws(() => previewSettings({ ...platform, RENDER_EXTERNAL_URL: undefined }))
