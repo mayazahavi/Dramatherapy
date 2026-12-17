@@ -22,6 +22,28 @@ function pair(media = false) {
     },
   }
 }
+test('facilitators join the stage independently, without occupying child roles', () => {
+  const { rooms, first, peer, child } = pair()
+  const enter = (socket: string, id: string, value = true) =>
+    rooms.act(socket, { op: 'director', action: 'stageActor', id, value })
+  const stage = () => rooms.view('child')!.director!
+  rooms.act('first', { op: 'director', action: 'stageOpen', value: true })
+  assert.throws(() => enter('child', first.selfId))
+  assert.throws(() => enter('first', peer.selfId))
+  enter('first', first.selfId)
+  enter('second', peer.selfId)
+  assert.deepEqual(stage().stageHostIds, [first.selfId, peer.selfId])
+  assert.deepEqual(stage().cast, [])
+  enter('first', child.selfId)
+  assert.equal(stage().lead, child.selfId)
+  enter('first', first.selfId, false)
+  assert.deepEqual(stage().stageHostIds, [peer.selfId])
+  rooms.disconnect('second')
+  assert.deepEqual(stage().stageHostIds, [])
+  assert.equal(stage().lead, child.selfId)
+  assert.equal(rooms.view('child')!.status, 'active')
+})
+
 test('separate staff key + private invitation, never a child link, never a third facilitator', () => {
   const rooms = new Rooms()
   const h = rooms.create('a', 'א', false, 'group', 'primary-id')

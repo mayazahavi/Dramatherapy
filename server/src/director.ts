@@ -69,7 +69,7 @@ const defaults = (primaryId: string): Director => ({
   overrides: {},
   phase: 'open',
   stageOpen: false,
-  demoHostOnStage: false,
+  stageHostIds: [],
   centerId: '',
   movement: 'guided',
   question: '',
@@ -337,7 +337,7 @@ export function clearActivity(r: Room, close = false) {
     r.scene = 'studio'
     delete r.backdrop
     d.stageOpen = false
-    d.demoHostOnStage = false
+    d.stageHostIds = []
     d.centerId = ''
     d.positions = {}
     d.props = []
@@ -455,8 +455,8 @@ export class Direction {
   }
   lost(p: Persona) {
     const d = this.data
-    if (p.isHost && d.demoHostOnStage) {
-      d.demoHostOnStage = false
+    if (p.isHost && d.stageHostIds.includes(p.id)) {
+      d.stageHostIds = d.stageHostIds.filter(id => id !== p.id)
       delete d.positions[p.id]
     }
     this.prompts.delete(p.id)
@@ -1162,11 +1162,12 @@ export class Direction {
     if (action === 'stageActor') {
       const entering = bool(c.value)
       check(d.stageOpen && d.phase === 'stage' && (p.isHost || p.id === c.id))
-      // The single demo facilitator can demonstrate on stage without taking
-      // a child's role, becoming the lead or affecting supervision.
-      if (r.seeded && p.isHost && c.id === p.id) {
+      // Each facilitator can join independently of the children's roles.
+      // Presence on stage never transfers supervision or story leadership.
+      if (p.isHost && c.id === p.id) {
         check(!d.activityPaused)
-        d.demoHostOnStage = entering
+        d.stageHostIds = d.stageHostIds.filter(id => id !== p.id)
+        if (entering) d.stageHostIds.push(p.id)
         delete d.positions[p.id]
         delete d.poses[p.id]
         return

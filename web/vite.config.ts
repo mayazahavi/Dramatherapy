@@ -4,6 +4,7 @@ const local=(p:string)=>fileURLToPath(new URL(p,import.meta.url));
 const apiPort = Number(process.env.STAGE_DEV_API_PORT) || 4311;
 export default defineConfig({
   ...(process.env.STAGE_TRIAL === 'yes' ? { cacheDir: local('../node_modules/.vite-managed') } : {}),
+  define: { 'import.meta.env.RENDER_TRIAL': JSON.stringify(process.env.STAGE_RENDER === 'yes') },
   // Avoid a Vite reload when the first encrypted call starts.
   optimizeDeps:{include:['livekit-client/e2ee-worker']},
   server:{

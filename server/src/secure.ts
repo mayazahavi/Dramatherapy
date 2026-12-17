@@ -107,6 +107,17 @@ export function previewHandler(preview: Preview, ready = () => true) {
     const match = /^[a-zA-Z0-9_-]+-[-a-zA-Z0-9_]{6,}\.(js|css|woff2|svg|png|webp)$/.exec(name)
     if (match) add('/assets/' + name, join(assets, name), types[match[1]])
   }
+  // Serve only the seven verified MediaPipe assets in the hosted team build.
+  if (preview.render) {
+    const gesture = (name: string, type: string) =>
+      add('/gesture-trial/' + name, join(dist, 'gesture-trial', name), type)
+    gesture('vision_bundle.mjs', types.js)
+    for (const model of ['face', 'hand']) gesture(model + '_landmarker.task', 'application/octet-stream')
+    for (const variant of ['internal', 'nosimd_internal']) {
+      gesture('wasm/vision_wasm_' + variant + '.js', types.js)
+      gesture('wasm/vision_wasm_' + variant + '.wasm', 'application/wasm')
+    }
+  }
   return (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Referrer-Policy', 'no-referrer')
@@ -119,7 +130,7 @@ export function previewHandler(preview: Preview, ready = () => true) {
       'Content-Security-Policy',
       [
         "default-src 'none'",
-        "script-src 'self'",
+        preview.render ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob:",
         "media-src 'self' blob:",
@@ -151,6 +162,8 @@ export function previewHandler(preview: Preview, ready = () => true) {
       res.writeHead(404)
       return res.end()
     }
+    if (req.url?.startsWith('/gesture-trial/'))
+      res.setHeader('Cache-Control', 'private, max-age=3600')
     res.setHeader('Content-Type', file.type)
     res.setHeader('Content-Length', file.data.length)
     res.writeHead(200)

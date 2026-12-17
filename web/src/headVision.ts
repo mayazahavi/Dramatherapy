@@ -1,5 +1,8 @@
 // Dynamic import keeps the optional trial independent of the production bundle.
-// Only the development installer supplies these version-pinned, same-origin files.
+// Both environments serve version-pinned files from the app origin.
+export const hostedTrial = import.meta.env?.RENDER_TRIAL === true && location.protocol === 'https:';
+export const gestureEnvironment = hostedTrial ||
+  (import.meta.env?.DEV && ['localhost', '127.0.0.1'].includes(location.hostname));
 type Landmark = { x: number; y: number };
 type Matrix = { data: number[] };
 type Landmarker = {
@@ -51,11 +54,9 @@ export function headPose(face: Landmark[], videoWidth: number, videoHeight: numb
 
 export async function loadHeadVision(hand = false) {
   if (
-    !import.meta.env.DEV ||
-    import.meta.env.VITE_HEAD_ASSETS === '0' ||
-    !['localhost', '127.0.0.1'].includes(location.hostname)
+    !gestureEnvironment || import.meta.env.VITE_HEAD_ASSETS === '0'
   )
-    throw Error('Local trials only');
+    throw Error('Gesture trial unavailable');
   const base = '/gesture-trial/';
   const path = location.origin + base + 'vision_bundle.mjs';
   const { FilesetResolver, FaceLandmarker, HandLandmarker } = (await import(/* @vite-ignore */ path)) as Vision;

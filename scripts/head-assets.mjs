@@ -1,4 +1,4 @@
-// Development only. Run before starting Vite, never during a session.
+// Fetch and verify model files before development or packaging, never in a session.
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile, mkdtemp, rm } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const target = fileURLToPath(new URL('../web/public/gesture-trial/', import.meta.url))
+const devTarget = fileURLToPath(new URL('../web/public/gesture-trial/', import.meta.url))
 const model =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
 const handModel =
@@ -24,7 +24,7 @@ function verify(name, data) {
   if (createHash('sha256').update(data).digest('hex') !== hashes[name])
     throw Error('Unexpected local asset or download: ' + name)
 }
-export async function installHeadAssets({ offline = false, handOnly = false } = {}) {
+export async function installHeadAssets({ offline = false, handOnly = false, target = devTarget } = {}) {
   const cache = await mkdtemp(join(tmpdir(), 'head-vision-'))
   try {
     let unpacked = false

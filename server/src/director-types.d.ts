@@ -59,7 +59,7 @@ export type Director = {
   overrides: Record<string, Partial<Permissions>>
   phase: Phase
   stageOpen: boolean
-  demoHostOnStage: boolean
+  stageHostIds: string[]
   centerId: string
   movement: Movement
   question: string

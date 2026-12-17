@@ -3,7 +3,7 @@ import { useLayoutEffect, useState } from 'react';
 import { aimAt, headInput, type Target } from './headInput';
 
 import { pinchInput } from './pinchInput';
-import { loadHeadVision } from './headVision';
+import { loadHeadVision, gestureEnvironment, hostedTrial } from './headVision';
 import './headTrial.css';
 type Props = {
   local: () => HTMLVideoElement | null;
@@ -13,8 +13,8 @@ type Props = {
   commit: (id?: string) => void;
 };
 
-// Non-demo trials must be deliberately enabled on a local development server.
-export const allowAdultTrial = import.meta.env.DEV && import.meta.env.VITE_STAGE_GESTURES === '1';
+// The team trial still requires active camera and individual consent.
+export const allowAdultTrial = hostedTrial || (import.meta.env.DEV && import.meta.env.VITE_STAGE_GESTURES === '1');
 const fallback = 'אפשר להמשיך בלחיצה או במקלדת.';
 const unavailable = 'הניסוי לא זמין בדפדפן הזה. ' + fallback;
 const missing = 'מודל התנועה המקומי לא נטען. במחשב שמריץ את ההדגמה, הריצו בתיקיית הפרויקט';
@@ -68,7 +68,7 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
   }, [state, aimedId]);
   const [hand, setHand] = useState(again);
   const [hint, show] = useState('');
-  const available = import.meta.env.DEV && ['localhost', '127.0.0.1'].includes(location.hostname);
+  const available = gestureEnvironment;
   useLayoutEffect(() => {
     if (state !== 'active') return;
     let timer = 0,
@@ -177,7 +177,7 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
       }
     };
     const cancel = () => stop();
-    let timeout = window.setTimeout(() => stop(missing, 'missing'), 15000);
+    let timeout = window.setTimeout(() => stop(missing, 'missing'), hostedTrial ? 60000 : 15000);
     document.addEventListener('visibilitychange', cancel);
     document.addEventListener('pointerdown', cancel, true);
     document.addEventListener('keydown', cancel, true);
@@ -257,7 +257,8 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, camera, con
             </>
           ) : state === 'missing' ? (
             <span role="alert">
-              {hint} <code dir="ltr">node scripts/setup-head.mjs</code> והפעילו מחדש את השרת. {fallback}
+              {hostedTrial ? 'מודל התנועה לא נטען. בדקו את החיבור ונסו שוב.' :
+                <>{hint} <code dir="ltr">node scripts/setup-head.mjs</code> והפעילו מחדש את השרת.</>} {fallback}
             </span>
           ) : (
             <span role="status">{hint}</span>

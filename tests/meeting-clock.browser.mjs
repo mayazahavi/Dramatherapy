@@ -54,6 +54,27 @@ try {
   await click(host, 'אישור כניסה');
   await click(host, 'התחלת המפגש');
   await child.locator('.child-room').waitFor();
+  // Both facilitators can step on and off the live stage without taking a child's role.
+  await click(host, 'מעבר לבמה');
+  const place = async (page, fraction, expected) => {
+    const face = page.locator('.actor.facilitator[data-local] .face');
+    await face.hover();
+    const field = await page.locator('.studio-field').boundingBox();
+    await page.mouse.down();
+    await page.mouse.move(field.x + field.width / 2, field.y + field.height * fraction, {steps:12});
+    await page.mouse.up();
+    for (const client of [host, second, child]) {
+      await client.waitForFunction(n =>
+        document.querySelectorAll('.facilitator.onstage .actor-body').length === n &&
+        document.querySelectorAll('.facilitator .audience-cushion').length === 2 - n &&
+        document.querySelectorAll('.actor.seated:not(.facilitator)').length === 1, expected);
+    }
+  };
+  await place(host, 0.36, 1);
+  await place(second, 0.36, 2);
+  await place(host, 0.90, 1);
+  await place(second, 0.90, 0);
+  console.log('PASS independent facilitator drag, bodies and audience seats in all three views');
   await second.setViewportSize({width:390,height:844});
   for (const page of [host, second]) {
     await page.locator('.dt-time').getByText('נותרו 45 דק׳').waitFor();

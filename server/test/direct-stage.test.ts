@@ -66,7 +66,7 @@ test('stage entry follows move and role permissions, never accepts an invitation
   const { ids: [a,b], h, host, act, state } = fixture()
   const join = (id: string = a) => act('guest0', 'stageActor', { id, value: true })
   host('stageOpen', { value: true })
-  assert.throws(() => host('stageActor', { id: h.selfId, value: true }))
+  assert.throws(() => join(h.selfId))
   assert.throws(() => join())
   host('permission', { id: a, key: 'move', value: true })
   assert.throws(() => join(b))

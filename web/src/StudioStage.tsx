@@ -399,7 +399,7 @@ function Avatar({
       aria-label={
         doubleSource && stage.room?.isHost
           ? 'בחירת ' + p.name + ' ככפיל בלחיצה, בגרירה לבמה או במקש Enter'
-          : active && p.isHost && stage.room?.seeded && d?.stageOpen && choose
+          : active && p.isHost && stage.room?.selfId === p.id && d?.stageOpen && choose
           ? p.name + ' · ' + (box.stage ? 'חזרה לקהל' : 'עלייה לבמה') + ' בגרירה או בלחיצה על Enter'
           : active
           ? 'הזזת ' + p.name + ' בגרירה או במקשי החצים' + (select ? ' · Enter לפעולות' : '')
@@ -636,9 +636,9 @@ export function Stage(props: StageProps) {
   const d = room?.director;
   const backdrop = useBackdrop(room?.backdropId);
   const theater = useRef<HTMLDivElement>(null);
-  const demoHostOnStage = !!(d?.stageOpen && d.demoHostOnStage && !workshop?.enabled);
+  const stageHostIds = d?.stageOpen && !workshop?.enabled ? (d.stageHostIds ?? []) : [];
   const ensemble =
-    (d?.cast.length ?? 0) + Number((d?.double?.approved && d?.double?.accepted) || false) + Number(demoHostOnStage) >= 3 ||
+    (d?.cast.length ?? 0) + Number((d?.double?.approved && d?.double?.accepted) || false) + stageHostIds.length >= 3 ||
     people.filter((q) => q.stage).length >= 3 ||
     !!(workshop?.enabled && workshop.mode === 'scene');
   const [[W, H, offset], setSize] = useState([1000, 630, 0]);
@@ -687,7 +687,7 @@ export function Stage(props: StageProps) {
     size: p.size,
     stage: !!(
       open &&
-      (p.stage || (p.isHost && demoHostOnStage) || d?.cast.some((q) => q.id === p.id) ||
+      (p.stage || (p.isHost && stageHostIds.includes(p.id)) || d?.cast.some((q) => q.id === p.id) ||
         legacyCast.includes(p.id) || p.id === twin?.id)
     ),
     body: p.id !== twin?.id || !!twin.body,
@@ -711,7 +711,7 @@ export function Stage(props: StageProps) {
       );
   }, [movement?.layout, slots, W, H]);
   const onStage = slots.filter((p) => p.stage);
-  const cast = onStage.filter((p) => !demoHostOnStage || p.id !== d?.primaryId);
+  const cast = onStage.filter((p) => !stageHostIds.includes(p.id));
   const count = slots.length - onStage.length;
   // Derive the drop zone from the first audience row, including portrait layouts.
   // Use the pointer at release: an actor's tall body cannot follow it down to a seat.
@@ -804,7 +804,7 @@ export function Stage(props: StageProps) {
   const itemAction = canCatch ? () => void send!(direct('catch'))
     : canStyle ? () => { close(); openTool('object'); }
     : d?.warmup === 'ball' && actionable && passTo ? () => void send!(direct('turn', {id:passTo})) : undefined;
-  const trial = import.meta.env.DEV && actionable && !open && !tool && !focusedItem && d && (room!.seeded || allowAdultTrial);
+  const trial = actionable && !open && !tool && !focusedItem && d && (room!.seeded || allowAdultTrial);
   // During a pass the direction starts at the current holder, including
   // simulated turns controlled by the facilitator. A new round has no holder.
   const origin = handoff && selected ? selected : { x: W / 2, y: H / 2 };
@@ -936,9 +936,9 @@ export function Stage(props: StageProps) {
           const inCast = castIndex >= 0;
           const bodyOrder = inCast ? d?.cast[castIndex].slot ?? castIndex :
             d?.rehearsalOrder?.indexOf(p.id) ?? cast.indexOf(slot);
-          const demoSelf = p.isHost && room?.seeded && room.selfId === p.id;
+          const hostSelf = p.isHost && room?.isHost && room.selfId === p.id;
           const directStage = actionable && d?.stageOpen && !s && !p.isHost && !slot.pairedWith;
-          const hostStage = actionable && d?.stageOpen && !s && demoSelf;
+          const hostStage = actionable && d?.stageOpen && !s && hostSelf;
           const canEnter = directStage && !props.placingDouble && !slot.stage && (room!.isHost
             ? can(d, p.id, 'role') && !d.swapBusy && !d.roleInvites.some(i => i.id === p.id) &&
               d.double?.id !== p.id && (d.cast.length > 0 || !cast.length)
@@ -957,7 +957,7 @@ export function Stage(props: StageProps) {
           const canPosition =
             actionable &&
             d &&
-            (!(directStage || hostStage) || slot.stage) &&
+            (!(directStage || (p.isHost && d.stageOpen && !s)) || slot.stage) &&
             (room!.isHost ||
               directs(d, room!.selfId, p.id, 'move') ||
               (p.id === room!.selfId &&

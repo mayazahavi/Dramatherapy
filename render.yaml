@@ -16,6 +16,9 @@ services:
         value: "yes"
       - key: STAGE_SHARED_DB
         value: "yes"
+      # Enables the consent prompt only. No collection by default in real rooms.
+      - key: STAGE_TRIAL_SUMMARY
+        value: "yes"
       - key: DATABASE_URL
         sync: false
       - key: LIVEKIT_URL
