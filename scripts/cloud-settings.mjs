@@ -1,7 +1,7 @@
 import { readFileSync, statSync, lstatSync } from "node:fs";
-import { local } from "./local.mjs";
+import { teamFile } from "./local.mjs";
 export function cloudSettings() {
-  const file = local + "livekit-cloud.json",
+  const file = teamFile("livekit-cloud.json"),
     info = lstatSync(file);
   if (!info.isFile() || (info.mode & 0o077) !== 0)
     throw Error("Use a regular owner-only local credential file.");

@@ -39,10 +39,17 @@ test('Render requires an explicit trusted origin, isolated registry mode and pla
   }
   const cfg = previewSettings(env)
   assert.ok(cfg?.render)
+  const platform = { ...env, PUBLIC_ORIGIN: undefined, RENDER_EXTERNAL_URL: env.PUBLIC_ORIGIN }
+  assert.deepEqual(previewSettings(platform), cfg)
+  assert.throws(() => previewSettings({ ...platform, RENDER_EXTERNAL_URL: undefined }))
+  assert.throws(() => previewSettings({ ...platform, RENDER_EXTERNAL_URL: 'https://other.onrender.com' }))
   assert.equal(cfg.port, 10000)
   assert.ok(allowSocket(cfg, cfg.port, cfg.host, cfg.origin))
   assert.equal(allowSocket(cfg, cfg.port, cfg.host, 'http://' + cfg.host), false)
   for (const invalid of [
+    { RENDER_EXTERNAL_URL: 'https://other.onrender.com' },
+    { DATABASE_URL: 'postgres://postgres.project:test@db.invalid/test?sslmode=verify-full' },
+    { DATABASE_URL: 'postgres://%70ostgres:test@db.invalid/test?sslmode=verify-full' },
     { RENDER: undefined }, { STAGE_RENDER: undefined }, { STAGE_SHARED_DB: undefined },
     { PORT: '0' }, { PORT: '' }, { PORT: '65536' }, { STAGE_TLS_KEY: '/tmp/key' },
     { RENDER_EXTERNAL_HOSTNAME: 'other.onrender.com' }, { PUBLIC_ORIGIN: 'https://other.onrender.com' },

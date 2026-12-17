@@ -29,6 +29,7 @@ import {
 } from './facilitator.js'
 import { readFileSync } from 'node:fs'
 import { allowSocket, previewHandler, previewSettings } from './secure.js'
+import { checkPreviewRegistry } from './previewRegistry.js'
 
 @Module({})
 class StageModule {}
@@ -38,10 +39,7 @@ if (managed) await startRegistry()
 if (preview?.render) {
   // This deployment accepts only pre-activated test accounts. No migration,
   // sign-up, invitation key or database owner privileges on this path.
-  const ready = await db().query(
-    'SELECT 1 FROM public.stage_facilitators WHERE enabled AND username IS NOT NULL AND password_hash IS NOT NULL AND password_salt IS NOT NULL AND key_hash IS NOT NULL LIMIT 1',
-  ).catch(() => null)
-  if (!ready?.rowCount) throw Error('Check TLS, registry access and activated test accounts')
+  await checkPreviewRegistry(db())
 }
 const localTestEmail = preview || managed ? undefined : await prepareLocalTestAccount()
 const httpsOptions = preview && !preview.render

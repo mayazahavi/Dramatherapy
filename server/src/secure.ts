@@ -21,8 +21,9 @@ export function previewSettings(env: Config): Preview | null {
   if (env.RENDER === 'true' && !render) throw Error('Explicit Render mode required')
   if (!render && [env.PUBLIC_ORIGIN, env.STAGE_TLS_CERT, env.STAGE_TLS_KEY].every((v) => v === undefined))
     return null
-  const origin = checkedUrl(env.PUBLIC_ORIGIN)
-  if (origin.protocol !== 'https:' || env.PUBLIC_ORIGIN !== origin.origin)
+  const configuredOrigin = env.PUBLIC_ORIGIN ?? (render ? env.RENDER_EXTERNAL_URL : undefined)
+  const origin = checkedUrl(configuredOrigin)
+  if (origin.protocol !== 'https:' || configuredOrigin !== origin.origin)
     throw new Error('PUBLIC_ORIGIN must be the exact HTTPS origin without a path or trailing slash')
   const certPath = env.STAGE_TLS_CERT,
     keyPath = env.STAGE_TLS_KEY
@@ -58,6 +59,8 @@ export function previewSettings(env: Config): Preview | null {
     // Never derive the public origin from untrusted request headers.
     const port = Number(env.PORT)
     if (env.RENDER !== 'true' || origin.host !== env.RENDER_EXTERNAL_HOSTNAME ||
+        (env.RENDER_EXTERNAL_URL !== undefined && origin.origin !== env.RENDER_EXTERNAL_URL) ||
+        /^(postgres|supabase_admin)(\.|$)/i.test(decodeURIComponent(database.username)) ||
         !/^[a-z0-9-]+\.onrender\.com$/.test(origin.host) ||
         !Number.isInteger(port) || port < 1024 || port > 65535 ||
         certPath || keyPath || env.STAGE_SHARED_DB !== 'yes' ||

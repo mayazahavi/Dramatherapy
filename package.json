@@ -16,7 +16,7 @@
     "dev:env": "node scripts/dev.mjs --media-env",
     "build": "npm run build --workspace @stage/media --if-present && npm run build --workspace @stage/server && npm run build --workspace @stage/web",
     "test": "npm run test --workspace @stage/server && npm run test --workspace @stage/media && node --experimental-strip-types --test tests/facilitator.test.mjs tests/child-actions.test.mjs tests/head-input.test.mjs tests/head-assets.test.mjs tests/media-env.test.mjs",
-    "test:integration": "node --test tests/room.integration.mjs",
+    "test:integration": "npm run build && node scripts/test-therapist.mjs --integration-only",
     "test:browser": "node tests/browser.mjs",
     "facilitator:key": "node scripts/staff-key.mjs",
     "db:register": "node scripts/db-register.mjs",

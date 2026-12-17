@@ -66,25 +66,7 @@ try {
       }
     });
   });
-  web = await createServer({
-    root: root + 'web',
-    configFile: root + 'web/vite.config.ts',
-    cacheDir: root + 'node_modules/.vite-qa',
-    server: {
-      port: 4312,
-      host: '127.0.0.1',
-      strictPort: true,
-      hmr: false,
-      proxy: { '/socket.io': { target: 'http://127.0.0.1:' + port, ws: true } },
-    },
-  });
-  await web.listen();
-  if (selected.length) {
-    for (const name of selected) {
-      if (!/^[a-z-]+$/.test(name)) throw Error('Invalid browser test name');
-      await run(name);
-    }
-  } else {
+  if (selected.length === 0 || selected[0] === '--integration-only') {
     await run(
       'isolated session integration',
       { STAGE_ISOLATED_PORT: String(port), STAGE_ISOLATED_KEY: keys[0] },
@@ -96,34 +78,56 @@ try {
         'server/test/https-preview.mjs',
       ],
     );
-    await run('controller and observer', {}, ['tests/browser.mjs']);
-    for (const name of [
-      'entrance',
-      'child-entry',
-      'child-states',
-      'account-workshop',
-      'direct-stage',
-      'direct-art',
-      'cast-drag',
-      'room-sync',
-      'creative-live',
-      'session-tools',
-      'therapist',
-      'meeting-clock',
-      'button-focus',
-      'ball-pass',
-      'audience',
-      'actions',
-      'direction',
-      'scenery',
-      'creative',
-      'demo-video',
-      'design',
-      'therapist-states',
-      'checklist',
-    ])
-      await run(name);
-    await run('entrance', { STAGE_TEST_MOBILE: 'yes' });
+  }
+  if (selected[0] !== '--integration-only') {
+    web = await createServer({
+      root: root + 'web',
+      configFile: root + 'web/vite.config.ts',
+      cacheDir: root + 'node_modules/.vite-qa',
+      server: {
+        port: 4312,
+        host: '127.0.0.1',
+        strictPort: true,
+        hmr: false,
+        proxy: { '/socket.io': { target: 'http://127.0.0.1:' + port, ws: true } },
+      },
+    });
+    await web.listen();
+    if (selected.length) {
+      for (const name of selected) {
+        if (!/^[a-z-]+$/.test(name)) throw Error('Invalid browser test name');
+        await run(name);
+      }
+    } else {
+      await run('controller and observer', {}, ['tests/browser.mjs']);
+      for (const name of [
+        'entrance',
+        'child-entry',
+        'child-states',
+        'account-workshop',
+        'direct-stage',
+        'direct-art',
+        'cast-drag',
+        'room-sync',
+        'creative-live',
+        'session-tools',
+        'therapist',
+        'meeting-clock',
+        'button-focus',
+        'ball-pass',
+        'audience',
+        'actions',
+        'direction',
+        'scenery',
+        'creative',
+        'demo-video',
+        'design',
+        'therapist-states',
+        'checklist',
+      ])
+        await run(name);
+      await run('entrance', { STAGE_TEST_MOBILE: 'yes' });
+    }
   }
 } finally {
   stop();

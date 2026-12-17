@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: dramatherapy-team-poc
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: poc-review-14-12
+    autoDeployTrigger: "off"
+    healthCheckPath: /readyz
+    buildCommand: npm ci --include=dev && npm run build && node scripts/render-ca.mjs
+    startCommand: NODE_EXTRA_CA_CERTS=server/dist/supabase-ca.crt node server/dist/main.js
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: STAGE_RENDER
+        value: "yes"
+      - key: STAGE_SHARED_DB
+        value: "yes"
+      - key: DATABASE_URL
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
