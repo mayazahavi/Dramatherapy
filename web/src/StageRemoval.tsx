@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { type KeyboardEvent as Key, type MouseEvent, useEffect, useLayoutEffect, useState } from 'react'
 import { can, direct } from './director'
 import { drawingKey, inkMatrices, type Mark } from './inkGeometry'
 import type { Snapshot, useRoom } from './room'
@@ -73,18 +73,34 @@ function useRemoval(items: Target[], pencilActive = false) {
       </svg>
     )
   }
-  const controls = items.length > 0 && (
+  // Start a single removal deliberately. Keep the drawing surface clear at rest.
+  const bind = items.length ? {
+    tabIndex: 0,
+    'aria-keyshortcuts': 'Delete',
+    onKeyDown: (event: Key<HTMLDivElement>) => {
+      if (event.key === 'Delete' && event.target === event.currentTarget) {
+        event.preventDefault()
+        setErasing(true)
+      }
+    },
+    onContextMenu: (event: MouseEvent<HTMLDivElement>) => {
+      if ((event.target as Element).closest('button, input, select, textarea, video, [role="dialog"]')) return
+      event.preventDefault()
+      setErasing(true)
+    },
+  } : undefined
+  const controls = active && (
     <div className="stage-removal" role="group" aria-label="הסרה מהבמה" dir="rtl">
-      <button type="button" aria-pressed={active} onClick={() => setErasing(!active)}>
+      <button type="button" onClick={cancel}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path d="M3 14 14 3l7 7-11 11H7Zm5-5 7 7m-5 5h11" />
         </svg>
-        {active ? 'ביטול מחיקה' : 'מחק פריטים'}
+        ביטול מחיקה
       </button>
-      {active && <span role="status">נוגעים בפריט למחיקה</span>}
+      <span role="status">נוגעים בפריט למחיקה</span>
     </div>
   )
-  return { active, controls, pick, layer }
+  return { active, controls, pick, layer, bind }
 }
 
 export function useStageRemoval(room?: Snapshot, send?: ReturnType<typeof useRoom>['command'], pencilActive = false) {

@@ -245,7 +245,8 @@ export function propDestination(
   const body = Array.from(root.querySelectorAll<HTMLElement>('.studio-person .actor-body')).find(inside);
   const person = (face ?? body)?.closest<HTMLElement>('.studio-person[data-id]');
   if (face && !headpiece(kind)) return null;
-  if (person && (!person.matches('.onstage:not(.facilitator)') || !person.querySelector('.actor-body')))
+  if (person && (!person.matches('.onstage') || (person.matches('.facilitator') && !person.hasAttribute('data-local')) ||
+    !person.querySelector('.actor-body')))
     return null;
   const target = person?.dataset.id ?? '';
   if (person && headpiece(kind))

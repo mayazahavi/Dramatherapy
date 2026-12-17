@@ -33,19 +33,23 @@ const display = (p: Prop) => catalog[p.kind as Kind] || 'אביזר';
 const hasPart = (room: Snapshot, id: string) => room.director.cast.length
   ? room.director.cast.some(actor => actor.id === id)
   : room.people.some(actor => actor.id === id && actor.stage);
-export const choices = (room: Snapshot, key: 'props' | 'draw' = 'props') =>
-  room.people.filter(
-    (p) =>
-      p.online &&
-      !p.isHost &&
-      (room.isHost || room.selfId === p.id || directs(room.director, room.selfId, p.id, key)) &&
-      ((!room.director.cast.length && p.stage) ||
-        room.director.cast.some((a) => a.id === p.id) ||
-        (room.director.double?.id === p.id &&
-          room.director.double.approved &&
-          room.director.double.accepted &&
-          room.director.double.body)),
-  );
+export function choices(room: Snapshot, key: 'props' | 'draw' = 'props') {
+  const { director: d, isHost, selfId } = room;
+  return room.people.filter(p => {
+    if (!p.online) return false;
+    if (p.isHost) return isHost && selfId === p.id && (d.stageHostIds ?? []).includes(p.id);
+    if (!isHost && selfId !== p.id && !directs(d, selfId, p.id, key)) return false;
+    return hasPart(room, p.id) ||
+      (d.double?.id === p.id && d.double.approved && d.double.accepted && d.double.body);
+  });
+}
+export function editableProp(room: Snapshot, item: Prop) {
+  const { director: d, isHost, selfId } = room;
+  if (isHost) return !item.target || item.target === selfId || !(d.stageHostIds ?? []).includes(item.target);
+  return !d.creationPaused && !item.locked && can(d, selfId, 'props') &&
+    (item.target === selfId ||
+      (item.owner === selfId && (!item.target || directs(d, selfId, item.target, 'props'))));
+}
 export function ArtShortcuts({ room, includePartners = false }: { room: Snapshot; includePartners?: boolean }) {
   const open = useDirectArt();
   if (!open) return null;
@@ -135,13 +139,43 @@ function spaceOnStage(room: Snapshot, chair = false) {
     y: [54, 28, 79][Math.floor(occupied / lanes.length) % 3],
   };
 }
-function updateXY(kind: Kind, target: string, room: Snapshot): { x: number; y: number } {
+export function updateXY(kind: Kind, target: string, room: Snapshot): { x: number; y: number } {
   if (!target) return spaceOnStage(room);
   if (['crown', 'hat'].includes(kind)) return { x: 50, y: 5 };
   if (kind === 'scarf') return { x: 50, y: 0 };
   if (['wand', 'balloon', 'star', 'flower', 'bag', 'book', 'umbrella'].includes(kind))
     return { x: 83, y: 40 };
   return { x: 50, y: 48 };
+}
+
+export function CostumePicker({ room, send, target, close }: Panel & { target: string; close?: () => void }) {
+  const d = room.director;
+  if (!target || !d.stageOpen || d.activityPaused ||
+      (!room.isHost && (d.creationPaused || !can(d, room.selfId, 'props'))) ||
+      !choices(room).some(actor => actor.id === target)) return null;
+  async function attach(kind: Kind) {
+    if (await send(direct('prop', { kind, target, ...updateXY(kind, target, room), color: '#854aba' })))
+      close?.();
+  }
+  const kinds = Object.keys(catalog) as Kind[];
+  if (!close) return (
+    <select aria-label="אביזר על הדמות" value="" onChange={e => void attach(e.target.value as Kind)}>
+      <option value="" disabled>אביזר על הדמות</option>
+      {kinds.map(k => <option key={k} value={k}>{catalog[k]}</option>)}
+    </select>
+  );
+  return (
+    <details>
+      <summary>אביזרים על הדמות</summary>
+      <div className="costume-grid">
+        {kinds.map(k => (
+          <button key={k} onClick={() => void attach(k)}>
+            <PropArt kind={k} color="#854aba" />{catalog[k]}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
 }
 function Nudge({
   item,
@@ -192,14 +226,7 @@ function PropEditor({ room, send }: { room: Snapshot; send: Send }) {
     [to, setTo] = useState(''),
     [current, setCurrent] = useState('');
   const target = choices(room).some((p) => p.id === to) ? to : '';
-  const editable = d.props.filter(
-    (item) =>
-      room.isHost ||
-      (!item.locked &&
-        (item.target === room.selfId ||
-          (item.owner === room.selfId &&
-            (!item.target || directs(d, room.selfId, item.target, 'props'))))),
-  );
+  const editable = d.props.filter(item => editableProp(room, item));
   const [roleItem, setRoleItem] = useState(true);
   const [clearing, setClearing] = useState('');
   const versions = d.props.map((item) => [item.id, item.rev]);
@@ -510,6 +537,7 @@ export function DirectArtProvider({ room, send, children, enabled, onOpen, penci
         <section className="creative-panel direct-art" aria-label="ציור משותף">
           <button className="art-done" onClick={() => choose(null)}>סיימתי</button>
           <strong>{active.target ? actors.find(p => p.id === active.target)?.name : 'רקע משותף'}</strong>
+          <CostumePicker room={room} send={send} target={active.target} />
           <Sketch key={active.target} live compact target={active.target} room={room} send={send}
             saved={d.drawings.find(q => q.target === active.target)?.strokes ?? []} />
         </section>
@@ -1134,36 +1162,13 @@ function Background({
     );
   return (
     <>
-      {room.isHost && (
-        <>
-          <label className="creation-access">
-            <input
-              type="checkbox"
-              checked={!!room.director.backdropLocked}
-              onChange={(e) =>
-                void send(direct('backdropPolicy', { key: 'backdropLocked', value: e.target.checked }))
-              }
-            />
-            נעילת הרקע למשתתפים
-          </label>
-          <label className="creation-access">
-            <input
-              type="checkbox"
-              checked={!!room.director.guestUploads}
-              onChange={(e) =>
-                void send(direct('backdropPolicy', { key: 'guestUploads', value: e.target.checked }))
-              }
-            />
-            לאפשר לשחקנים עם הרשאת רקע להעלות תמונה
-          </label>
-        </>
-      )}
       {locked ? (
         <small>הרקע נעול. אפשר להמשיך לצייר בהרשאה.</small>
       ) : mayChoose ? (
         <>
           <div
             className={'creation-preview scenery-' + scene}
+            data-custom={image ? true : undefined}
             style={image ? { backgroundImage: `url(${image})` } : undefined}
             role="img"
             aria-label={'תצוגה מקדימה של ' + (image ? 'רקע אישי' : scenes[scene])}
@@ -1179,7 +1184,7 @@ function Background({
           {mayUpload && (
             <label className="creation-upload" aria-busy={upload.busy}>
               <small>להתנסות בלבד. בחרו תמונה ללא פרטים מזהים.</small>
-              <span>{upload.busy ? 'מכינים את התמונה…' : 'העלאת תמונת רקע'}</span>
+              <span><b aria-hidden="true">+</b> {upload.busy ? 'מכינים את התמונה…' : 'העלאת תמונת רקע'}</span>
               <input
                 type="file"
                 aria-label="העלאת תמונת רקע"
@@ -1238,6 +1243,30 @@ function Background({
         </>
       ) : (
         <p>בחירת רקע מוכן זמינה לשחקנים שעל הבמה.</p>
+      )}
+      {room.isHost && (
+        <>
+          <label className="creation-access">
+            <input
+              type="checkbox"
+              checked={!!room.director.backdropLocked}
+              onChange={(e) =>
+                void send(direct('backdropPolicy', { key: 'backdropLocked', value: e.target.checked }))
+              }
+            />
+            נעילת הרקע למשתתפים
+          </label>
+          <label className="creation-access">
+            <input
+              type="checkbox"
+              checked={!!room.director.guestUploads}
+              onChange={(e) =>
+                void send(direct('backdropPolicy', { key: 'guestUploads', value: e.target.checked }))
+              }
+            />
+            לאפשר לשחקנים עם הרשאת רקע להעלות תמונה
+          </label>
+        </>
       )}
       {mayPaint && (
         <button

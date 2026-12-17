@@ -44,6 +44,58 @@ test('facilitators join the stage independently, without occupying child roles',
   assert.equal(rooms.view('child')!.status, 'active')
 })
 
+test('facilitators customize only their own body, independent of the role roster', () => {
+  const { rooms, first, peer, child } = pair()
+  const act = (who: string, action: string, fields: Record<string, unknown>) =>
+    rooms.act(who, { op: 'director', action, ...fields })
+  const view = () => rooms.view('child')!
+  const id = first.selfId
+  const size = () => view().people.find(p => p.id === id)!.size
+  const resize = (who: string) => rooms.act(who, { op: 'size', id, value: 1.25 })
+  const crown = (who: string) => act(who, 'prop', { kind: 'crown', target: id })
+  act('first', 'stageOpen', { value: true })
+  assert.throws(() => resize('first'))
+  assert.throws(() => crown('first'))
+  act('first', 'stageActor', { id, value: true })
+  act('second', 'stageActor', { id: peer.selfId, value: true })
+  resize('first')
+  crown('first')
+  act('first', 'pose', { id, value: 'dance' })
+  act('first', 'appendInk', { target: id, strokes: [
+    { tool: 'brush', width: 4, color: '#b58ac1', points: [[3, 4], [5, 6]] },
+  ] })
+  assert.equal(size(), 1.25)
+  assert.equal(view().director!.poses[id], 'dance')
+  assert.equal(view().director!.props[0].scope, 'personal')
+  const crownId = view().director!.props[0].id
+  assert.throws(() => act('second', 'editProp', { id: crownId, target: '' }))
+  assert.throws(() => act('second', 'removeProp', { id: crownId }))
+  assert.equal(view().director!.drawings[0].target, id)
+  assert.equal(view().exercise, false)
+  assert.throws(() => act('first', 'prop', { kind: 'hat', target: id, scope: 'role' }))
+  act('first', 'stageActor', { id: child.selfId, value: true })
+  act('first', 'permission', { key: 'props', value: true })
+  for (const who of ['child', 'second']) {
+    assert.throws(() => resize(who))
+    assert.throws(() => crown(who))
+    assert.throws(() => act(who, 'pose', { id, value: 'dance' }))
+  }
+  act('first', 'pauseActivity', { value: true })
+  assert.throws(() => resize('first'))
+  assert.throws(() => crown('first'))
+  assert.throws(() => act('first', 'pose', { id, value: 'dance' }))
+  act('first', 'pauseActivity', { value: false })
+  act('second', 'prop', { kind: 'heart', target: peer.selfId })
+  act('first', 'stageActor', { id, value: false })
+  assert.equal(size(), 1)
+  assert.equal(view().director!.poses[id], undefined)
+  assert.deepEqual(view().director!.drawings, [])
+  assert.deepEqual(view().director!.props.map(p => p.target), [peer.selfId])
+  rooms.disconnect('second')
+  assert.deepEqual(view().director!.props, [])
+  assert.equal(view().director!.lead, child.selfId)
+})
+
 test('separate staff key + private invitation, never a child link, never a third facilitator', () => {
   const rooms = new Rooms()
   const h = rooms.create('a', 'א', false, 'group', 'primary-id')

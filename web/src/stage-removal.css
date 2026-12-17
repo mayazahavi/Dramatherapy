@@ -32,7 +32,7 @@
   font: inherit;
 }
 .shared-studio .stage-removal button:hover { background: #ffffff26; }
-.shared-studio .stage-removal button[aria-pressed=true] { background: #a82a48; }
+.shared-studio .stage-removal button:not(:hover) { background: #a82a48; }
 .shared-studio .stage-removal svg { width: 18px; height: 18px; }
 .shared-studio .removal-hits {
   position: absolute;

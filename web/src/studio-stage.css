@@ -405,12 +405,6 @@
   font-size: clamp(10px, 1.27cqw, 14px);
   color: #fff;
 }
-.shared-studio .actor-name svg {
-  width: 1em;
-  height: 1em;
-  fill: #ffcf49;
-  flex: none;
-}
 .shared-studio .studio-person.onstage .actor-name {
   order: -1;
   margin: 0 auto 2px;
@@ -475,9 +469,6 @@
   font-size: 10px;
   padding-inline: 3px;
   border-radius: 9px;
-}
-.shared-studio .tiny-avatar .actor-name svg {
-  display: none;
 }
 .shared-studio .tiny-avatar .av-glyphs i {
   width: 11px;
@@ -940,6 +931,17 @@
 }
 .shared-studio .stage-direct .sd-options {
   flex-wrap: wrap;
+}
+.shared-studio .costume-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(66px, 1fr));
+  gap: 5px;
+}
+.shared-studio .costume-grid .prop-art {
+  display: block;
+  width: 30px;
+  height: 30px;
+  margin: 0 auto;
 }
 .shared-studio .stage-direct button {
   color: inherit;

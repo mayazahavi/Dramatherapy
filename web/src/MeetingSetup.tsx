@@ -341,10 +341,6 @@ function PermissionSetup({
             <option value="actors">שחקנים על הבמה והצוות</option>
           </select>
         </label>
-        <label><input type="checkbox" checked={v.hideNames}
-          onChange={e=>update({...v,hideNames:e.target.checked})}/>כינויים ממוספרים בין הילדים</label>
-        <label><input type="checkbox" checked={v.reactions}
-          onChange={e=>update({...v,reactions:e.target.checked})}/>תגובות ומחיאות כפיים שקטות</label>
       </fieldset>
       <div className="foyer-permission-count" role="status">
         <SymbolIcon name="check" />

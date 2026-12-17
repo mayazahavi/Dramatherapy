@@ -273,7 +273,8 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
               else hide(true);
             }
           }}
-          className={section === 'menu' ? 'dt-side ribbon-shell' : 'dt-side'}
+          className={section === 'menu' ? 'dt-side ribbon-shell'
+            : section === 'background' ? 'dt-side scenery-drawer' : 'dt-side'}
           aria-label={host ? 'כלי המטפלת' : 'כלי השתתפות'}
           hidden={hidden}
           ref={panel}

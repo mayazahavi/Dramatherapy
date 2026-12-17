@@ -1099,6 +1099,45 @@ main.notice h1 {
   background: #f2dff8;
 }
 
+/* A scenery change must not narrow the shared stage. */
+.dt-body > .scenery-drawer {
+  position: absolute;
+  inset: 10px 10px 80px auto;
+  width: min(335px, calc(100% - 20px));
+  margin: 0;
+  box-shadow: 0 6px 26px #27153644;
+}
+.scenery-drawer .dt-hide {
+  position: sticky;
+  display: flex;
+  top: 6px;
+  width: 32px;
+  margin: 6px auto -38px 8px;
+  z-index: 2;
+  background: white;
+}
+.scenery-drawer .creative-panel { gap: 9px; }
+.scenery-drawer .creation-scenes { order: -3; gap: 9px; }
+.scenery-drawer .creation-scenes button { position: relative; font-size: 15px; }
+.scenery-drawer .creation-scenes button[aria-pressed="true"] .scene-sample::before {
+  content: "✓";
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  border-radius: 50%;
+  width: 22px;
+  line-height: 22px;
+  color: white;
+  background: #58356e;
+}
+.scenery-drawer .creation-upload { order: -2; }
+.scenery-drawer .creation-upload span { grid-row: 1; font-size: 16px; }
+.scenery-drawer .creation-upload b { vertical-align: middle; font-size: 21px; }
+.scenery-drawer .creation-preview:not([data-custom]) { display: none; }
+@media (max-width: 425px) and (min-height: 511px) {
+  .dt-body > .scenery-drawer { bottom: 112px; }
+}
+
 /* Keep the meeting surface full width while choosing activities. */
 .dt-body:has(> .ribbon-shell:not([hidden])) {
   flex-direction: column;

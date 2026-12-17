@@ -83,6 +83,39 @@ test('five or more actors start on one centered floor line and still allow manua
     }
   }
 })
+test('actors and doubles stand on the painted deck above the dock and below the top controls', () => {
+  // Measured fields from host and child views, including a panel and a portrait phone.
+  for (const [width, height, theaterHeight, offset = 0] of [
+    [1366, 420, 490], [1366, 376, 376], [1920, 652, 730], [1920, 616, 616],
+    [910, 340, 490, 70], [390, 634, 739], [390, 571, 571], [844, 210, 210],
+  ]) {
+    const chair = chairRegion([width * 0.76, height * 0.66], width / 2, height * 0.045, { x: 50, y: 55 })
+    for (const prop of [undefined, chair]) {
+      for (let count = 1; count <= 10; count++) {
+        for (const double of [false, true]) {
+          const roster = ids(10).map((id, i) => ({
+            id, stage: i < count, body: true, size: i % 2 ? 0.75 : 1.5,
+            pairedWith: double && count > 1 && i === 1 ? 'person-0' : undefined,
+          }))
+          const slots = arrange(width, height, roster, true, '', {}, [], prop, { height: theaterHeight, offset })
+          if (count === 2 && double && !prop) assert.ok(Math.abs(slots[0].x + slots[1].x - width) < 1)
+          for (const actor of slots.filter(p => p.stage)) {
+            // The foot shadow is at y=121 in the 130-unit body SVG.
+            const feet = (offset + actor.y + actor.h / 2 - actor.bodyHeight * 9 / 130) / theaterHeight
+            assert.ok(feet >= 0.57 && feet <= 0.66, JSON.stringify({ width, height, count, actor, feet }))
+            const left = width / theaterHeight < 0.8 ? 0.06 : 0.17
+            assert.ok(actor.x >= left * width && actor.x <= (1 - left) * width)
+            for (const other of prop ? [...slots, prop] : slots) {
+              if (actor === other) continue
+              assert.ok(Math.abs(actor.x - other.x) >= (actor.w + other.w) / 2 ||
+                Math.abs(actor.y - other.y) >= (actor.h + other.h) / 2)
+            }
+          }
+        }
+      }
+    }
+  }
+})
 test('moving beside the empty chair keeps both actors clear of the chair and the audience', () => {
   for (const [w,h] of [[1003,583], [820,470], [390,510]]) {
     for (const size of [1,1.25,1.5]) {

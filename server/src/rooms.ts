@@ -670,7 +670,9 @@ export class Rooms {
       } else fail('בחירה לא תקינה')
       return
     }
-    if (['requestSwap', 'approveSwap', 'cancelSwap', 'size', 'role'].includes(String(op)) && !r.exercise)
+    const selfOnStage = op === 'size' && p.isHost && c.id === p.id &&
+      r.direction.data.stageOpen && !r.direction.data.activityPaused && r.direction.data.stageHostIds.includes(p.id)
+    if (['requestSwap', 'approveSwap', 'cancelSwap', 'size', 'role'].includes(String(op)) && !r.exercise && !selfOnStage)
       fail('יש להתחיל את התרגיל')
     if (op === 'requestSwap' || op === 'approveSwap' || op === 'cancelSwap') {
       host()
@@ -698,7 +700,7 @@ export class Rooms {
       return
     }
     if (!['stage', 'seat', 'size', 'role'].includes(String(op))) fail('פעולה לא מוכרת')
-    const q = target()
+    const q = selfOnStage ? p : target()
     if (q.membership !== 'admitted') fail('המשתתף עדיין לא אושר')
     if (op === 'stage' || op === 'seat') {
       if (r.exercise) fail('יש לסיים את התרגיל לפני מעבר במרחב')
@@ -720,7 +722,7 @@ export class Rooms {
       }
       return
     }
-    if (!q.stage) fail('המשתתף צריך להיות על הבמה')
+    if (!q.stage && !selfOnStage) fail('המשתתף צריך להיות על הבמה')
     if (op === 'size') {
       if (p !== q && (!p.isHost || !q.online || !permitted(r.direction.data, q.id, 'size')))
         fail('אפשר לשנות את הגודל רק לשחקן מורשה')

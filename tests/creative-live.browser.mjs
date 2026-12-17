@@ -261,7 +261,7 @@ try {
   const otherArtists = () => marks().filter((line) => line.author !== clients[1].id)
   const allOthers = otherArtists()
   await click(peer, 'סיום ציור ישיר')
-  await click(peer, 'מחק פריטים')
+  await peer.locator('.shared-studio.performing[aria-keyshortcuts="Delete"]').press('Delete')
   const choices = peer.locator('.scene-inset .removal-hits path')
   await choices.first().waitFor()
   assert.equal(await choices.count(), 2)

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Base } from './RoomKit';
 import { names } from './RoomKit';
-import { choices, useDirectArt } from './CreativePanel';
+import { choices, CostumePicker, useDirectArt } from './CreativePanel';
 import { BodySize } from './BodySize';
 import { poses } from './Activities';
 import { can, direct, permissionKeys } from './director';
@@ -188,9 +188,11 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
   const openArt = useDirectArt();
   const [person] = selected;
   const ids = selected.map((p) => p.id);
-  const { id, stage, simulated } = person;
+  const { id, simulated } = person;
   const [role, setRole] = useState(person.role);
   const self = id === r.selfId;
+  const hostSelf = r.isHost && self;
+  const stage = hostSelf ? (d.stageHostIds ?? []).includes(id) : person.stage;
   const a = childActions(r);
   const cast = d.cast.some((q) => q.id === id);
   const act = async (action: string, args: Record<string, unknown>) => {
@@ -199,7 +201,7 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
   const mayPose =
     (self && a.pose) ||
     (r.isHost &&
-      simulated &&
+      (simulated || hostSelf) &&
       (stage ||
         (d.phase === 'warmup' &&
           (d.warmup === 'motion' ||
@@ -215,9 +217,14 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
     <>
       {!multi && (
         <>
+          {hostSelf && !d.stageOpen && (
+            <button onClick={() => act('center', { id: d.centerId === id ? '' : id })}>
+              {d.centerId === id ? 'חזרה למקום שלי' : 'מעבר למרכז המעגל'}
+            </button>
+          )}
           {r.isHost && d.stageOpen && !r.workshop?.enabled && (
             <>
-              {!d.swapBusy && d.double?.id!==id && !d.roleInvites.some(i=>i.id===id) && (stage || can(d,id,'role')) &&
+              {(hostSelf || (!d.swapBusy && d.double?.id!==id && !d.roleInvites.some(i=>i.id===id) && (stage || can(d,id,'role')))) &&
                 <button onClick={() => act('stageActor', {id, value: !stage})}>
                   {stage ? 'חזרה לקהל' : 'העלאה לבמה'}
                 </button>}
@@ -228,7 +235,8 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
           {openArt && choices(r, 'draw').some(actor => actor.id === id) && (
             <button onClick={() => { close(); openArt({ target: id }); }}>ציור על הדמות</button>
           )}
-          {stage && r.exercise && r.isHost && can(d,id,'size') && (
+          <CostumePicker room={r} send={send} target={id} close={close} />
+          {stage && (hostSelf || (r.exercise && r.isHost && can(d,id,'size'))) && (
             <BodySize person={person} send={send} />
           )}
           {mayPose && (
@@ -275,13 +283,13 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
           {!self && cast && a.double && (
             <button onClick={() => act('double', { id: r.selfId, target: id })}>הצטרפות ככפיל</button>
           )}
-          {r.isHost && !simulated && (
+          {r.isHost && !self && !simulated && (
             <button onClick={() => act('requestAV', { id, device: 'mic', on: false })}>השתקה</button>
           )}
           {r.isHost && d.hands.includes(id) && (
             <button onClick={() => act('hand', { id, value: false })}>הורדת יד</button>
           )}
-          {r.isHost && more && (
+          {r.isHost && !self && more && (
             <button
               onClick={() => {
                 more(id);
@@ -293,7 +301,7 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
           )}
         </>
       )}
-      {r.isHost && (
+      {r.isHost && !self && (
         <details open={multi || undefined}>
           <summary>הרשאות לבחירה</summary>
           <button aria-pressed={multi} onClick={toggleMulti}>

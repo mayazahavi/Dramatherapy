@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { Icon } from './Art';
 import { Glyph } from './Glyph';
 import { catalog, PropArt, type Kind } from './CreativeArt';
-import { ArtShortcuts, choices, DrawingMode, scenes } from './CreativePanel';
+import { ArtShortcuts, choices, DrawingMode, scenes, updateXY } from './CreativePanel';
 import { usePropDrop } from './CreativeProps';
 import { can, direct } from './director';
 import type { Base } from './RoomKit';
@@ -13,7 +13,8 @@ function PropShelf({ r, send, close }: Base & { close: () => void }) {
     void send(direct('prop', { kind, target, x, y, color: '#854aba', scale: 1, rotation: 0, label: '' }));
     close();
   };
-  const drop = usePropDrop(r, choices(r).map(p => p.id), add);
+  const targets = choices(r).map(p => p.id);
+  const drop = usePropDrop(r, targets, add);
   const putting = drop.placing;
   const row = useRef<HTMLDivElement>(null);
   const scroll = (direction: number) => {
@@ -33,6 +34,10 @@ function PropShelf({ r, send, close }: Base & { close: () => void }) {
       </div>
       {!putting && <button className="shelf-arrow" aria-label="אביזרים נוספים" onClick={() => scroll(-1)}>←</button>}
       {putting && <button onClick={drop.cancel}>חזרה</button>}
+      {putting && targets.includes(r.selfId) &&
+        <button onClick={() => add(putting, { target: r.selfId, ...updateXY(putting, r.selfId, r) })}>
+          על הדמות שלי
+        </button>}
       {putting && <button onClick={() => add(putting, { target: '', x: 50, y: 50 })}>
         הוספת {catalog[putting]} למרכז הבמה
       </button>}
@@ -45,7 +50,7 @@ export function ChildStageTools(props: Base & { pencil?: () => void }) {
   const d = r.director;
   const mode = useContext(DrawingMode);
   const draw = can(d, r.selfId, 'draw');
-  const items = can(d, r.selfId, 'props');
+  const items = !d.creationPaused && can(d, r.selfId, 'props');
   const scenesAllowed = can(d, r.selfId, 'background') && !d.backdropLocked &&
     (!d.cast.length || r.people.some(p => p.id === r.selfId && p.stage));
   const [tray, setTray] = useState<'props' | 'scene' | null>(null);

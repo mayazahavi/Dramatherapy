@@ -562,6 +562,7 @@
   z-index: 2;
 }
 .direct-art .creation-tools { display: flex; }
+.direct-art > select { width: auto; }
 .direct-art .creation-tools button {
   flex-direction: row;
   height: 36px;

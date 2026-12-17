@@ -26,7 +26,7 @@ import { childActions } from './childActions';
 import { HeadControl, allowAdultTrial } from './HeadControl';
 import { headpiece, propDestination, PropPreview, PropTools, propWidth } from './CreativeProps';
 import { useStageRemoval } from './StageRemoval';
-import { DrawingMode } from './CreativePanel';
+import { DrawingMode, editableProp } from './CreativePanel';
 type Media = Parameters<typeof useMediaActivity>[0];
 type Move = (pos: Point, pointer?: Point) => void;
 type StageProps = {
@@ -515,8 +515,9 @@ function Avatar({
               ))}
           </div>
         )}
-        {box.stage && box.body && p.stage && stage.send && stage.room?.exercise &&
-          self && d && !d.activityPaused && !stage.drawing && can(d, p.id, 'size') &&
+        {box.stage && box.body && stage.send && d && !d.activityPaused && !stage.drawing &&
+          ((self && p.stage && stage.room?.exercise && can(d, p.id, 'size')) ||
+            (p.isHost && stage.room?.selfId === p.id && (d.stageHostIds ?? []).includes(p.id))) &&
           <BodyHandle person={p} send={stage.send} />}
         {items
           .filter((q) => ['crown', 'hat'].includes(q.kind))
@@ -532,11 +533,6 @@ function Avatar({
         <span>
           <bdi>{partName}</bdi>
           {self && <em className="self-suffix">(אני)</em>}
-          {(p.isHost || isLead) && (
-            <svg aria-hidden="true" viewBox="0 0 24 22">
-              <path d="m2 4 5 5 5-8 5 8 5-5-2 13H4Zm2 15h16v2H4Z" />
-            </svg>
-          )}
         </span>
         {subtitle && (
           <small>
@@ -641,7 +637,7 @@ export function Stage(props: StageProps) {
     (d?.cast.length ?? 0) + Number((d?.double?.approved && d?.double?.accepted) || false) + stageHostIds.length >= 3 ||
     people.filter((q) => q.stage).length >= 3 ||
     !!(workshop?.enabled && workshop.mode === 'scene');
-  const [[W, H, offset], setSize] = useState([1000, 630, 0]);
+  const [[W, H, offset, theaterHeight], setSize] = useState([1000, 630, 0, 630]);
   useLayoutEffect(() => {
     const node = theater.current!;
     const shell = node.closest('.dt-stage');
@@ -662,7 +658,7 @@ export function Stage(props: StageProps) {
         badge && (w < 830 || ensemble)
           ? Math.min((h - bottom) * 0.23, badge.bottom - bounds.top + 5)
           : 0;
-      setSize([w, h - top - bottom, top]);
+      setSize([w, h - top - bottom, top, h]);
     };
     update();
     const observer = new ResizeObserver(update);
@@ -703,7 +699,7 @@ export function Stage(props: StageProps) {
   const chair =
     open && d?.chair.visible ? chairRegion(sceneBox, W / 2, top - offset, d.chair) : undefined;
   const roles = d?.cast.length ? d.cast : d?.rehearsalOrder?.map(id => ({ id }));
-  const slots = arrange(W, H, roster, open, middle, overlays, roles, chair);
+  const slots = arrange(W, H, roster, open, middle, overlays, roles, chair, { height: theaterHeight, offset });
   useLayoutEffect(() => {
     if (movement?.layout)
       movement.layout.current = Object.fromEntries(
@@ -732,11 +728,7 @@ export function Stage(props: StageProps) {
   const edit = (item: Prop): Move | undefined =>
     actionable &&
     d &&
-    (room!.isHost ||
-      (!item.locked && can(d, room!.selfId, 'props') &&
-        (item.target === room!.selfId ||
-          (item.owner === room!.selfId &&
-            (!item.target || directs(d, room!.selfId, item.target, 'props'))))))
+    editableProp(room!, item)
       ? ([x, y], pointer) => {
           const ref = { id: item.id, rev: item.rev };
           const lid = pointer && room!.isHost && theater.current?.closest('.dt-scene')?.querySelector('.chest-lid');
@@ -794,10 +786,12 @@ export function Stage(props: StageProps) {
     (room!.isHost || d.turn === room!.selfId && can(d, d.turn, 'warmup'));
   const passTo = d?.passTargets.find(id => d.includeHosts || !online.find(p => p.id === id)?.isHost);
   function hasTools(p:Person) {
-    if (p.isHost || !actionable) return false;
+    if (!actionable) return false;
+    if (p.isHost) return !!room?.isHost && room.selfId === p.id && !multi && !s;
     if (room?.isHost) return true;
     if (!child?.play) return false;
-    if (p.id === room?.selfId) return child.size || child.pose || (child.draw && child.body);
+    if (p.id === room?.selfId) return child.size || child.pose ||
+      ((child.draw || child.props) && child.body && !d?.creationPaused);
     return child.directing || !!d?.cast.some(a => a.id === p.id) && (child.swap || child.double);
   }
   const editableSelection = chosen.length === ids.length && chosen.length > 0 && chosen.every(hasTools);
@@ -834,6 +828,7 @@ export function Stage(props: StageProps) {
   return (
     <div
       ref={theater}
+      {...removal.bind}
       data-removing={removal.active || undefined}
       data-crowded={count >= 8 || undefined}
       data-paused={pressure || undefined}

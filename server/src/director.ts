@@ -147,6 +147,13 @@ function removeDecor(d: Director, id: string) {
   d.props = d.props.filter((p) => p.target !== id)
   d.drawings = d.drawings.filter((p) => p.target !== id)
 }
+function leaveHostStage(d: Director, p: Persona) {
+  d.stageHostIds = d.stageHostIds.filter(id => id !== p.id)
+  delete d.positions[p.id]
+  delete d.poses[p.id]
+  p.size = 1
+  removeDecor(d, p.id)
+}
 // Resolve the whole permutation before changing any target. Otherwise, in
 // a two-way swap an accessory or stroke can travel twice back to its origin.
 function transferRoleArt(d: Director, targets: Map<string, string>) {
@@ -455,10 +462,7 @@ export class Direction {
   }
   lost(p: Persona) {
     const d = this.data
-    if (p.isHost && d.stageHostIds.includes(p.id)) {
-      d.stageHostIds = d.stageHostIds.filter(id => id !== p.id)
-      delete d.positions[p.id]
-    }
+    if (p.isHost && d.stageHostIds.includes(p.id)) leaveHostStage(d, p)
     this.prompts.delete(p.id)
     this.stops.delete(p.id)
     d.artOffers = d.artOffers.filter((q) => q.author !== p.id)
@@ -1012,7 +1016,8 @@ export class Direction {
           (theatre &&
             (p.isHost || actor.id === d.turn || actor.id === d.improvPartner) &&
             (actor.isHost || permitted(d, actor.id, 'warmup'))) ||
-          (d.stageOpen && (actor.stage || body(d, actor.id))),
+          (d.stageOpen && !d.activityPaused && (actor.stage || body(d, actor.id) ||
+            (actor.isHost && actor.id === p.id && d.stageHostIds.includes(actor.id)))),
         'תנוחה זמינה בחימום או לדמות על הבמה',
       )
       if (motion || theatre) check(!d.warmupPaused)
@@ -1166,8 +1171,8 @@ export class Direction {
       // Presence on stage never transfers supervision or story leadership.
       if (p.isHost && c.id === p.id) {
         check(!d.activityPaused)
-        d.stageHostIds = d.stageHostIds.filter(id => id !== p.id)
-        if (entering) d.stageHostIds.push(p.id)
+        if (!entering) return leaveHostStage(d, p)
+        if (!d.stageHostIds.includes(p.id)) d.stageHostIds.push(p.id)
         delete d.positions[p.id]
         delete d.poses[p.id]
         return
@@ -1641,6 +1646,7 @@ export class Direction {
       : !!r.members.get(id)?.stage
     const targetId = (v: unknown) => {
       if (v === '' || v === undefined) return ''
+      if (p.isHost && v === p.id && d.stageHostIds.includes(p.id)) return p.id
       const id = child(r, v).id
       check(body(d, id) || (r.members.get(id)?.stage && !d.cast.length), 'נדרשת דמות גוף על הבמה')
       check(p.isHost || p.id === id || shared(id))
@@ -1819,6 +1825,7 @@ export class Direction {
     if (c.action !== 'prop') {
       check(
         prev &&
+          (!d.stageHostIds.includes(prev.target) || prev.target === p.id) &&
           (p.isHost ||
             prev.target === p.id ||
             (prev.owner === p.id && (!prev.target || shared(prev.target)))),

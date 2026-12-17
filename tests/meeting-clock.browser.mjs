@@ -72,7 +72,21 @@ try {
   };
   await place(host, 0.36, 1);
   await place(second, 0.36, 2);
+  for (const page of [host, second]) {
+    assert.equal(await page.locator('.facilitator:not([data-local]) .sd-trigger').count(), 0);
+    await page.locator('.facilitator[data-local] .sd-trigger').click();
+    const tools = page.locator('.stage-direct');
+    await tools.getByText('אביזרים על הדמות').click();
+    await click(tools, page === host ? 'כובע' : 'לב');
+  }
+  for (const page of [host, second, child]) {
+    await page.locator('.facilitator .hat-anchor [title="כובע"]').waitFor();
+    await page.locator('.facilitator .actor-body [title="לב"]').waitFor();
+  }
+  assert.equal(await child.locator('.facilitator .sd-trigger').count(), 0);
   await place(host, 0.90, 1);
+  await child.locator('.facilitator .hat-anchor [title="כובע"]').waitFor({state:'detached'});
+  await child.locator('.facilitator .actor-body [title="לב"]').waitFor();
   await place(second, 0.90, 0);
   console.log('PASS independent facilitator drag, bodies and audience seats in all three views');
   await second.setViewportSize({width:390,height:844});

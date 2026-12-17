@@ -34,6 +34,19 @@ try {
   await host.locator('.actor.facilitator').waitFor()
   await menu('פעילויות חימום')
   const box=host.locator('.room-chest')
+  const viewport = host.viewportSize()
+  for (const width of [2400, 1366, 390]) {
+    await host.setViewportSize({width, height:840})
+    const icons = box.locator('.chest-items .prop-art')
+    await icons.first().waitFor()
+    assert.equal(await icons.count(), 3)
+    for (const icon of await icons.all()) {
+      const rect = await icon.boundingBox()
+      const label = await icon.locator('..').locator('span').boundingBox()
+      assert.ok(rect.y + rect.height <= label.y && rect.x >= 0 && rect.x + rect.width <= width)
+    }
+  }
+  await host.setViewportSize(viewport)
   const start=async()=>{
     await click(box,'משחק כדור')
     await click(box,'אפשרויות מסירה')

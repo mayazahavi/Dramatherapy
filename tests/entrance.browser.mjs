@@ -165,6 +165,7 @@ try {
   assert.ok(!(await warmupSwitch.isChecked()));
   await warmupSwitch.click();
   assert.equal(await p.getByRole('switch', { checked: true }).count(), 6);
+  assert.equal(await p.locator('.foyer-dialogue input[type=checkbox]').count(), 0);
   const speech=p.getByLabel('דיבור בפתיחה');
   assert.equal(await speech.inputValue(),'free');
   await speech.selectOption('staff');

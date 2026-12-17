@@ -1767,19 +1767,10 @@
   font-size: 1rem;
 }
 .foyer-start .foyer-dialogue select {width: auto; max-width: 100%; padding: 6px 9px}
-.foyer-start .foyer-dialogue input[type=checkbox] {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  accent-color: #633982;
-}
 @media (min-width: 1024px) {
   .foyer-permissions, .foyer-permissions .foyer-switches {row-gap: 8px}
   .foyer-start .foyer-switches label {padding-block: 6px}
   .foyer-start .foyer-dialogue {
-    display: grid;
-    grid-template-columns: minmax(0, 1.25fr) 1fr 1fr;
-    gap: 10px;
     margin: 0;
     padding: 4px 12px 8px;
   }

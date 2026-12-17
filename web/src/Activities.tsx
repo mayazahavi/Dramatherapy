@@ -205,7 +205,6 @@ function EditRole({ entry, r, send, available }: Base & { entry: Role; available
         <span>
           <strong>
             <bdi>{getName(r, entry.id)}</bdi>{entry.id === d.lead && ' · בעל הסיפור'}
-            {entry.id === d.lead && <Glyph name="crown" />}
           </strong>
           <small>
             <bdi>{entry.role}</bdi>

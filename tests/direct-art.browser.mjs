@@ -102,6 +102,14 @@ try {
     if (process.env.STAGE_SCREENSHOTS === 'yes')
       await p.screenshot({path:'test-results/shelf-'+width+'.jpg',animations:'disabled'})
   }
+  await click(strip, 'כובע')
+  await click(strip, 'על הדמות שלי')
+  await peer.locator('.actor .hat-anchor [title="כובע"]').waitFor()
+  assert.equal(state.director.props[0].target, id)
+  await self.locator('.hat-anchor [title="כובע"]').press('Enter')
+  await click(p.locator('.prop-tools'), 'הסרה')
+  await until(() => state.director.props.length === 0)
+  await click(strip, 'ארגז אביזרים')
   await click(strip, 'כוכב')
   await click(strip, 'הוספת כוכב למרכז הבמה')
   await until(() => state.director.props.length === 1)
@@ -110,6 +118,8 @@ try {
   const propId = state.director.props[0].id
   const piece = p.locator('[data-prop="' + propId + '"]')
   async function moveProp(to, x = .5, y = .5) {
+    await piece.waitFor()
+    await to.waitFor()
     const from = await piece.boundingBox()
     const target = await to.boundingBox()
     await p.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
@@ -140,7 +150,7 @@ try {
   assert.equal(after.scale, before.scale)
   assert.equal(after.target, '')
   console.log('PASS direct participant attach, edit, denied transfers and synchronized return to stage')
-  await click(p, 'מחק פריטים')
+  await p.locator('.shared-studio.performing[aria-keyshortcuts="Delete"]').press('Delete')
   await p.locator('.stage-prop .pick-object').click()
   await peer.locator('.scene-inset .stage-prop').waitFor({state:'detached'})
   await click(strip, 'ארגז אביזרים')

@@ -5,7 +5,7 @@ import { WarmupPanel } from './Activities';
 import { roundQuestions } from './roundQuestions';
 import { catalog, PropArt, type Kind } from './CreativeArt';
 import { usePropDrop } from './CreativeProps';
-import { choices } from './CreativePanel';
+import { choices, updateXY } from './CreativePanel';
 import './roomChest.css';
 
 const objects = { ball: 'משחק כדור', object: 'העברת חפץ דמיוני', stick: 'מקל דיבור' };
@@ -25,14 +25,12 @@ export function RoomChest({ r, send, go }: Panels) {
   }, [warm, d.warmup]);
   const from = useRef<{ x: number; y: number } | null>(null);
   const drag = useRef(false);
-  const drop = usePropDrop(
-    r,
-    choices(r).map((p) => p.id),
-    (kind, { target, x, y }) => {
-      void send(direct('prop', { kind, target, x, y, color: '#854aba', scale: 1, rotation: 0, label: '' }));
-      show(false);
-    },
-  );
+  const actors = choices(r);
+  const add = (kind: Kind, { target, x, y }: { target: string; x: number; y: number }) => {
+    void send(direct('prop', { kind, target, x, y, color: '#854aba' }));
+    show(false);
+  };
+  const drop = usePropDrop(r, actors.map(p => p.id), add);
   if (r.workshop?.enabled) return null;
   const eligible = active(r).filter((p) => can(d, p.id, 'warmup'));
   const start = (kind: Item, id?: string) => {
@@ -88,6 +86,20 @@ export function RoomChest({ r, send, go }: Panels) {
           {stage ? (
             <>
               {drop.preview}
+              {drop.placing && (
+                <select className="chest-target" value="" aria-label="מיקום האביזר" onChange={e => {
+                  const target = e.target.value === 'scene' ? '' : e.target.value;
+                  if (!drop.placing || (target && !actors.some(p => p.id === target))) return;
+                  add(drop.placing, { target, ...updateXY(drop.placing, target, r) });
+                  drop.cancel();
+                }}>
+                  <option value="" disabled>איפה לשים את האביזר?</option>
+                  <option value="scene">על הבמה</option>
+                  {actors.map(p => <option key={p.id} value={p.id}>
+                    {p.id === r.selfId ? 'על הדמות שלי' : 'על הדמות של ' + p.name}
+                  </option>)}
+                </select>
+              )}
               {(Object.keys(catalog) as Kind[]).map((k) => (
                 <button key={k} {...drop.bind(k, () => {})} aria-pressed={drop.placing === k}>
                   <PropArt kind={k} color="#854aba" />
@@ -119,7 +131,7 @@ export function RoomChest({ r, send, go }: Panels) {
                   }}
                   onPointerMove={(e) => {
                     const point = from.current;
-                    if (!point) return;
+                    if (!point || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
                     const x = e.clientX - point.x,
                       y = e.clientY - point.y;
                     if (Math.hypot(x, y) > 6) drag.current = true;
@@ -129,11 +141,17 @@ export function RoomChest({ r, send, go }: Panels) {
                         'translate(' + x + 'px,' + y + 'px)',
                       );
                   }}
+                  onPointerCancel={(e) => {
+                    from.current = null;
+                    e.currentTarget.style.removeProperty('--item-position');
+                  }}
                   onLostPointerCapture={(e) => {
                     from.current = null;
                     e.currentTarget.style.removeProperty('--item-position');
                   }}
                   onPointerUp={(e) => {
+                    // Reset before the shelf can unmount, even on a rejected drop.
+                    e.currentTarget.style.removeProperty('--item-position');
                     if (!from.current || !drag.current) return;
                     const scene = e.currentTarget.closest('.dt-scene');
                     const under = document.elementsFromPoint(e.clientX, e.clientY);
@@ -157,7 +175,7 @@ export function RoomChest({ r, send, go }: Panels) {
                     kind={k === 'stick' ? 'stick' : k === 'object' ? 'star' : 'ball'}
                     color={k === 'ball' ? '#dc5645' : '#d79132'}
                   />
-                  {k === 'ball' ? 'כדור' : k === 'object' ? 'חפץ דמיוני' : 'מקל דיבור'}
+                  <span>{k === 'ball' ? 'כדור' : k === 'object' ? 'חפץ דמיוני' : 'מקל דיבור'}</span>
                 </button>
               ))
           )}
