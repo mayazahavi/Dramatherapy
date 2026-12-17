@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSpeakerTest } from './useSpeakerTest';
 import { Icon } from './Art';
 import { SymbolIcon } from './FoyerParts';
-import { chooseDevices, readDeviceChoice } from './devices';
+import { chooseDevices, prepareHostMedia, readDeviceChoice, takeHostMedia } from './devices';
 
 type Kind = 'camera' | 'microphone';
 const stopStream = (stream?: MediaStream) => stream?.getTracks().forEach((track) => track.stop());
@@ -144,6 +144,7 @@ function Level({ stream }: { stream: MediaStream }) {
 }
 type Props = {
   child?: boolean;
+  hostRoom?: string;
   online: boolean;
   busy: boolean;
   back: () => void;
@@ -151,7 +152,7 @@ type Props = {
   alias: string;
   cloud: boolean;
 };
-export function Preflight({ online, busy, back, start, alias, cloud, child = false }: Props) {
+export function Preflight({ online, busy, back, start, alias, cloud, hostRoom, child = false }: Props) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [selected, setSelected] = useState(() => ({
     ...readDeviceChoice(), cameraOn: child, microphoneOn: child,
@@ -187,10 +188,15 @@ export function Preflight({ online, busy, back, start, alias, cloud, child = fal
       cameraOn: selected.cameraOn && !camera.error,
       microphoneOn: selected.microphoneOn && !microphone.error,
     });
+    if (hostRoom && !child) {
+      prepareHostMedia(hostRoom, !!camera.current?.active, !!microphone.current?.active);
+    }
     camera.stop();
     microphone.stop();
     stopSound();
-    void start();
+    void start().then(ok => {
+      if (hostRoom && !ok) takeHostMedia(hostRoom);
+    });
   }
   if (child) {
     const toggle = (kind: Kind) => {
@@ -404,7 +410,11 @@ export function Preflight({ online, busy, back, start, alias, cloud, child = fal
         </div>
       </div>
       <p className="foyer-explainer">
-        בזמן הבדיקה רק את רואה את התמונה. המשתתפים לא שומעים אותך ולא רואים אותך עד שתפעילי את המיקרופון והמצלמה בחדר.
+        בזמן הבדיקה רק את רואה את התמונה והקול לא משודר.
+        {hostRoom && <strong role="status">
+          {' בתחילת המפגש המצלמה '}{camera.current ? 'תופעל' : 'תישאר כבויה'}
+          {' והמיקרופון '}{microphone.current ? 'יופעל' : 'יישאר כבוי'}.
+        </strong>}
         {cloud ? ' השיחה במפגש עוברת דרך LiveKit Cloud.' : ''}
       </p>
       <div className="foyer-actions">

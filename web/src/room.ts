@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { resetDevices } from './devices';
+import { resetDevices, takeHostMedia } from './devices';
 import type { WorkshopState } from './Workshop';
 import { io } from 'socket.io-client';
 import { mediaKeys } from './mediaKey';
@@ -209,6 +209,7 @@ export function useRoom() {
       if (current()) setOnline(true);
     };
     const disconnected = (reason: string) => {
+      takeHostMedia();
       mediaAllowed = false;
       setEmail('');
       setOnline(false);

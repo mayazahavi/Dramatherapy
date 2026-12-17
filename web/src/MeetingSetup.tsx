@@ -482,6 +482,7 @@ export function MeetingSetup(props: Props) {
             </p>
           )}
           <Preflight
+            hostRoom={s.mediaProfile !== 'off' ? room.roomId : undefined}
             online={s.online}
             busy={s.busy}
             back={() => go('invitation')}

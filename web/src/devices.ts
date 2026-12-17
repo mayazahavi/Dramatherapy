@@ -23,6 +23,17 @@ export function takeJoinDevices() {
   choice = { ...choice, cameraOn: false, microphoneOn: false };
   return { cameraOn, microphoneOn };
 }
+// A therapist starts only the devices still on when they click Start in this room.
+let hostPreview: { room: string; camera: boolean; mic: boolean } | undefined;
+export function prepareHostMedia(room: string, camera: boolean, mic: boolean) {
+  hostPreview = { room, camera, mic };
+}
+export function takeHostMedia(room?: string) {
+  const pending = hostPreview;
+  if (!room || pending?.room === room) hostPreview = undefined;
+  return room && pending?.room === room ? pending : undefined;
+}
 export function resetDevices() {
+  hostPreview = undefined;
   choice = { cameraId: '', microphoneId: '', speakerId: '', cameraOn: false, microphoneOn: false };
 }

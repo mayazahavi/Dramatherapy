@@ -13,7 +13,7 @@ import { RoomChest } from './RoomChest';
 import { Detail, Menu } from './MeetingMenu';
 import { Modal, labels, swapActors, type Section, type Session, Pick } from './RoomKit';
 
-import { readDeviceChoice } from './devices';
+import { readDeviceChoice, takeHostMedia } from './devices';
 import { lostMedia, notifyMedia, type Snapshot } from './room';
 import { can, direct } from './director';
 import { palette } from './Workshop';
@@ -74,6 +74,16 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     faceId = faces.some((p) => p.id === face) ? face : r.selfId;
   const video = sim ? !!preview.stream : media.camera,
     connected = media.status === 'connected';
+  useEffect(() => {
+    if (frozen || away || r.seeded || media.status === 'failed') {
+      takeHostMedia(r.roomId);
+      return;
+    }
+    if (!connected || !media.room) return;
+    const pending = takeHostMedia(r.roomId);
+    if (pending?.camera) void media.setCamera(true);
+    if (pending?.mic && r.tools?.canSpeak !== false) void media.setMicrophone(true);
+  }, [r.roomId, frozen, away, r.seeded, connected, media.room, media.status, r.tools?.canSpeak]);
   const camera = sim ? preview.toggle : media.toggleCamera;
   const count = r.people.filter((x) => x.online).length;
   const requests =

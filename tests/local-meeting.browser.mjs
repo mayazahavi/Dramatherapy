@@ -53,6 +53,13 @@ try {
   assert.equal(new URL(link).origin, base);
   await host.keyboard.press('Escape');
   await click(host, 'המשך להכנת המפגש');
+  await click(host, 'בדיקת מצלמה');
+  await click(host, 'בדיקת מיקרופון');
+  const muted = process.argv.includes('--mute-mic');
+  await host.locator('meter').waitFor();
+  await host.locator('.foyer-preview video').waitFor();
+  if (muted) await click(host,'כיבוי מיקרופון');
+  await host.getByText(muted ? /המצלמה תופעל והמיקרופון יישאר כבוי/ : /המצלמה תופעל והמיקרופון יופעל/).waitFor();
   await guest.goto(link);
   await joinChild(guest, 'אור');
   await click(host, 'אישור כניסה');
@@ -62,8 +69,12 @@ try {
     if (first) {
       await guest.getByRole('button', {name:'כיבוי מצלמה', exact:true}).waitFor();
       await guest.getByRole('button', {name:'השתקת מיקרופון', exact:true}).waitFor();
+      // The host started with a live preview, the child opted in at admission.
+      await host.getByRole('button', {name:'כיבוי מצלמה', exact:true}).waitFor();
+      if (muted) await click(host, 'הפעלת מיקרופון');
+      await host.getByRole('button', {name:'השתקת מיקרופון', exact:true}).waitFor();
     }
-    for (const p of first ? [host] : [host, guest]) {
+    for (const p of first ? [] : [host, guest]) {
       await click(p, 'הפעלת מצלמה');
       await click(p, 'הפעלת מיקרופון');
     }
