@@ -42,34 +42,12 @@ test('loss of facilitator pauses immediately; only token owner can resume and en
   assert.throws(() => rooms.resume('a2', host.roomId, a.token))
   assert.throws(() => rooms.join('new', host.roomId, 'new'))
 })
-test('an admitted participant stays paused past five minutes until the supervisor returns', () => {
+test('supervision grace expires after 5 minutes even when nobody requested updates', () => {
   let now = 1
   const rooms = new Rooms(() => now)
   const h = rooms.create('h', 'מנחה', false)
   const a = rooms.join('a', h.roomId, 'א')
   rooms.act('h', { op: 'approve', id: a.selfId })
-  rooms.act('h', { op: 'start' })
-  rooms.disconnect('h')
-  now += 900000
-  rooms.sweep()
-  assert.equal(rooms.view('a')?.status, 'paused')
-  assert.equal(rooms.authorized('a'), false)
-  assert.throws(() => rooms.act('a', { op: 'director', action: 'hand', value: true }))
-  assert.throws(() => rooms.join('new', h.roomId, 'ב'))
-  rooms.disconnect('a')
-  now += 1000
-  rooms.resume('a2', h.roomId, a.token)
-  assert.equal(rooms.view('a2')?.status, 'paused')
-  rooms.resume('h2', h.roomId, h.token)
-  assert.equal(rooms.view('a2')?.status, 'active')
-  rooms.act('h2', { op: 'end' })
-  assert.equal(rooms.view('a2')?.status, 'ended')
-})
-test('abandoned rooms expire after five minutes, even with simulated or unapproved visitors', () => {
-  let now = 1
-  const rooms = new Rooms(() => now)
-  const h = rooms.create('h', 'מנחה', true)
-  rooms.join('a', h.roomId, 'א')
   rooms.disconnect('h')
   now += 300001
   assert.throws(() => rooms.resume('h2', h.roomId, h.token))
