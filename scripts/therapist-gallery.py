@@ -112,7 +112,7 @@ function show(n){
 }
 all.forEach((b,n)=>b.onclick=()=>show(n));document.getElementById('next').onclick=()=>show(i+1);document.getElementById('previous').onclick=()=>show(i-1);document.getElementById('close').onclick=()=>d.close();d.onkeydown=e=>{if(e.key==='ArrowLeft')show(i+1);if(e.key==='ArrowRight')show(i-1)}
 </script></html>'''
-expected=26 if review else (51 if child else 54)
+expected=26 if review else (52 if child else 62)
 assert doc.count('<figcaption ')==expected
 assert doc.count('data:image/webp;base64,')==expected and '#join=' not in doc and 'joinHost=' not in doc
 target.write_text(doc, encoding='utf-8')

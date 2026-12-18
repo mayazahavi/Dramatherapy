@@ -1,6 +1,6 @@
 # במה משותפת | צ׳ק ליסט ל־POC
 
-**18.12.2026** · [מה השתנה ואיך לבדוק](review-18-12-he.md) · [בדיקות מסירה, יצירה, סיכום והצפנה](review-17-12-he.md) · [מיפוי 11 המקורות, התיקונים והבדיקות](review-16-12-he.md) · [עדכון ומפת בדיקות 15.12](review-15-12-he.md) · [מחוות ראש ויד](head-he.md) · [סיכום מקומי](local-ai-he.md) · [גלריה להורדה](review-gallery.html) · [דוח בדיקות ומגבלות](review-14-12-he.md) · [מסכי הגרסה](review-screens-he.md) · [חיפוש ומסננים](POC-checklist-he.html) · [מפת 28 מצבי החדר](therapist-coverage-he.md) · [54 מסכים למטפלת](therapist-gallery.html) · [51 מסכים למשתתף](child-gallery.html) · [מדריך לילד ולמנחה](child-coverage-he.md) · [הוראות הפעלה](../README.md)
+**18.12.2026** · [מה השתנה ואיך לבדוק](review-18-12-he.md) · [בדיקות מסירה, יצירה, סיכום והצפנה](review-17-12-he.md) · [מיפוי 11 המקורות, התיקונים והבדיקות](review-16-12-he.md) · [עדכון ומפת בדיקות 15.12](review-15-12-he.md) · [מחוות ראש ויד](head-he.md) · [סיכום מקומי](local-ai-he.md) · [גלריה להורדה](review-gallery.html) · [דוח בדיקות ומגבלות](review-14-12-he.md) · [מסכי הגרסה](review-screens-he.md) · [חיפוש ומסננים](POC-checklist-he.html) · [מפת 28 מצבי החדר](therapist-coverage-he.md) · [62 מסכים למטפלת](therapist-gallery.html) · [52 מסכים למשתתף](child-gallery.html) · [מדריך לילד ולמנחה](child-coverage-he.md) · [הוראות הפעלה](../README.md)
 
 **363 סעיפים ותתי־סעיפים** · 250 קיימים · 95 חלקיים · 5 חסרים · 8 להחלטה · 5 מחוץ לגרסה.
 
