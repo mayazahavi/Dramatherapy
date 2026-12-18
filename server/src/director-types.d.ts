@@ -67,6 +67,7 @@ export type Director = {
   hands: string[]
   handEnabled: boolean
   skipId: string
+  speakerRequest: { id: string; ref: string } | null
   expressionEnabled: boolean
   expressions: Record<string, string>
   object: string
@@ -108,6 +109,7 @@ export type Director = {
   swap: { pendingIds: string[]; ref: string; from: string; to: string; approved: boolean; accepted: boolean } | null
   double: {
     invitedByLead?: boolean
+    requestedHost?: boolean
     pendingIds: string[]
     ref: string
     id: string

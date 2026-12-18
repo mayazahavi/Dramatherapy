@@ -164,7 +164,7 @@ export function RoleTools(props: Props) {
     d = r.director,
     id = r.selfId;
   const [partner, setPartner] = useState('');
-  const { actor: mine, play, swap: maySwap, double: mayDouble, directing } = childActions(r);
+  const { actor: mine, play, swap: maySwap, double: mayDouble, hostDoubles, directing } = childActions(r);
   const { swap, double } = d;
   const name = (who: string) => getName(r, who);
   const act = (action: string, args: Record<string, unknown> = {}) => void send(direct(action, args));
@@ -217,7 +217,7 @@ export function RoleTools(props: Props) {
       )}
       {involved && (
         <section key={double.ref} className="dt-block" aria-live="polite">
-          <strong>{activeDouble ? 'כפיל פעיל' : double.invitedByLead ? 'הזמנה ככפיל' : 'בקשה להצטרף ככפיל'}</strong>
+          <strong>{activeDouble ? 'כפיל פעיל' : double.requestedHost ? 'בקשה לכפיל מהצוות' : double.invitedByLead ? 'הזמנה ככפיל' : 'בקשה להצטרף ככפיל'}</strong>
           <p>
             <bdi>{name(double.id)}</bdi> לצד <bdi>{name(double.target)}</bdi>
           </p>
@@ -240,6 +240,11 @@ export function RoleTools(props: Props) {
           </button>
         </section>
       )}
+      {hostDoubles.map(host => (
+        <button key={host.id} onClick={() => act('double', { id: host.id, target: id })}>
+          בקשה לכפיל מהמטפלת{hostDoubles.length > 1 && <> · <bdi>{host.name}</bdi></>}
+        </button>
+      ))}
       {d.chair.visible && d.chair.actor === id && play && <Chair r={r} send={send} />}
       {mine && Array.isArray(d.pausedBy) && (
         <section className="dt-block" aria-label="השתתפות במשחק">

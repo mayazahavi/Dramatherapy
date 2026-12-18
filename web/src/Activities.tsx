@@ -305,7 +305,7 @@ export function Roles({ r, send, go, chosen }: Panels) {
           {d.cast.map((a) => (
             <EditRole key={a.id + a.role} entry={a} r={r} send={send} available={available} />
           ))}
-          {!d.cast.some(a => a.id === r.selfId) && (
+          {!d.cast.some(a => a.id === r.selfId) && d.double?.id !== r.selfId && (
             <button disabled={d.activityPaused || d.swapBusy}
               onClick={() => send(direct('stageActor', { id: r.selfId, value: true }))}>
               הצטרפות שלי למשחק
@@ -536,7 +536,9 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'doubl
     [a, setA] = useState(''),
     [b, setB] = useState(''),
     actors = active(r).filter((p) => d.cast.some((q) => q.id === p.id)),
-    audience = active(r).filter((p) => !p.stage && can(d, p.id, 'double')),
+    audience = r.people.filter((p) => p.online && (p.isHost
+      ? p.id === r.selfId
+      : !p.stage && can(d, p.id, 'double'))).sort((a,b) => Number(a.isHost) - Number(b.isHost)),
     from = audience.find((p) => p.id === a)?.id || audience[0]?.id,
     to = actors.find((p) => p.id === (b || d.lead))?.id || actors[0]?.id;
   if (!d.cast.length)
@@ -618,11 +620,13 @@ export function CastTool({ r, send, go, kind }: Panels & { kind: 'size' | 'doubl
           <>
             <Pick title="בחירת כפיל" people={audience} value={from} change={setA} />
             <Pick title="דמות מטרה" people={actors} value={to} change={setB} />
+            {from === r.selfId && d.cast.some(a => a.id === from) &&
+              <small>הצטרפות ככפיל תסיים את התפקיד הנוכחי שלך.</small>}
             <button className="primary"
               onClick={() => send(direct('double', { id: from, target: to, body: true, immediate: true }))}>
               הוספת כפיל
             </button>
-            {r.seeded && (
+            {r.seeded && from !== r.selfId && (
               <button onClick={() =>
                 send(direct('double', { id: from, target: to, body: true, asRequest: true }))
               }>

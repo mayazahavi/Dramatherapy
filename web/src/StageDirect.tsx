@@ -198,6 +198,16 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
   const act = async (action: string, args: Record<string, unknown>) => {
     if (await send(direct(action, args))) close();
   };
+  if (!r.isHost && person.isHost) return (
+    <>
+      {cast && a.swap &&
+        <button onClick={() => act('swap', { from: r.selfId, to: id })}>בקשת החלפת תפקידים</button>}
+      {a.hostDoubles.some(host => host.id === id) &&
+        <button onClick={() => act('double', { id, target: r.selfId })}>בקשה לכפיל מהמטפלת</button>}
+      {cast && a.double &&
+        <button onClick={() => act('double', { id: r.selfId, target: id })}>בקשה להצטרף ככפיל</button>}
+    </>
+  );
   const mayPose =
     (self && a.pose) ||
     (r.isHost &&
@@ -224,7 +234,11 @@ export function PersonTools({ r, send, selected, multi, toggleMulti, close, more
           )}
           {r.isHost && d.stageOpen && !r.workshop?.enabled && (
             <>
-              {(hostSelf || (!d.swapBusy && d.double?.id!==id && !d.roleInvites.some(i=>i.id===id) && (stage || can(d,id,'role')))) &&
+              {hostSelf && d.double?.id === id &&
+                <button onClick={() => act('stopDouble', { ref: d.double?.ref })}>
+                  {d.double.accepted && d.double.approved ? 'סיום הכפיל' : 'ביטול בקשת הכפיל'}
+                </button>}
+              {d.double?.id !== id && (hostSelf || (!d.swapBusy && !d.roleInvites.some(i=>i.id===id) && (stage || can(d,id,'role')))) &&
                 <button onClick={() => act('stageActor', {id, value: !stage})}>
                   {stage ? 'חזרה לקהל' : 'העלאה לבמה'}
                 </button>}

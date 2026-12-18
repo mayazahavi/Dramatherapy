@@ -86,6 +86,10 @@ export function Menu({ r, go, send, chosen }: Panels) {
           }}>{p.name}</button>)}
         </> : <>
           <span role="status">לבחירת כפיל לחצו על דמות בקהל או גררו אותה לבמה</span>
+          <button onClick={() => {
+            void send(direct('double', { id: r.selfId, target: d.lead, immediate: true }));
+            go('menu');
+          }}>{d.cast.some(a => a.id === r.selfId) ? 'מעבר מהתפקיד שלי לכפיל' : 'הצטרפות שלי ככפיל'}</button>
           <button onClick={() => go('double', 'options')}>בחירה לפי שם</button>
         </>}
       </div>
@@ -235,6 +239,7 @@ export function Detail(
             !d.hands?.length &&
             !d.sceneReady &&
             !d.skipId &&
+            !d.speakerRequest &&
             !d.chairRequest &&
             !d.roleInvites?.length &&
             !d.swap &&

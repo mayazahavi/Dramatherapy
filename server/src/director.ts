@@ -77,6 +77,7 @@ const defaults = (primaryId: string): Director => ({
   hands: [],
   handEnabled: true,
   skipId: '',
+  speakerRequest: null,
   expressionEnabled: false,
   expressions: {},
   object: '',
@@ -272,7 +273,8 @@ function assistant(d: Director, id: string) {
   return id !== d.lead && d.cast.some((q) => q.id === id)
 }
 function clearDouble(d: Director) {
-  if (d.double) {
+  // Declining an invitation must not clear a facilitator's current role or props.
+  if (d.double && !d.cast.some(a => a.id === d.double?.id)) {
     removeDecor(d, d.double.id)
     delete d.positions[d.double.id]
     delete d.poses[d.double.id]
@@ -282,6 +284,14 @@ function clearDouble(d: Director) {
 // Compute candidate order from the same roster as the shared circle.
 // In free mode the host remains a manual target, never a default recipient.
 function passTargets(r: Room, p: Persona, d: Director) {
+  // A speaker may privately suggest a successor. Only the facilitator
+  // can grant the floor (and, where applicable, microphone access).
+  if (!passing(d) && !p.isHost && round(d) && d.turn === p.id &&
+      !d.activityPaused && !d.warmupPaused && !d.skipId && !d.speakerRequest &&
+      permitted(d, p.id, 'warmup')) {
+    return [...r.members.values()].filter(q => q.online && q.membership === 'admitted' &&
+      q.id !== p.id && (q.isHost || permitted(d, q.id, 'warmup'))).map(q => q.id)
+  }
   if (
     !passing(d) ||
     d.warmupPaused ||
@@ -309,6 +319,7 @@ function changeTurn(d: Director, id: string) {
   d.improvInvite = null
   d.turn = id
   d.skipId = ''
+  d.speakerRequest = null
 }
 function resetWarmup(d: Director) {
   d.warmup = 'choose'
@@ -405,6 +416,7 @@ export class Direction {
             : null,
       hands: p.isHost ? d.hands : d.hands.filter((id) => id === p.id),
       skipId: p.isHost || d.skipId === p.id ? d.skipId : '',
+      speakerRequest: p.isHost || d.turn === p.id ? d.speakerRequest : null,
       question: d.questionHidden && !p.isHost ? '' : d.question,
       instruction: d.questionHidden && !p.isHost ? '' : d.instruction,
       expressions: p.isHost ? d.expressions : d.expressions[p.id] ? { [p.id]: d.expressions[p.id] } : {},
@@ -478,6 +490,7 @@ export class Direction {
     d.artOffers = d.artOffers.filter((q) => q.author !== p.id)
     d.hands = d.hands.filter((id) => id !== p.id)
     if (d.skipId === p.id) d.skipId = ''
+    if (d.speakerRequest?.id === p.id) d.speakerRequest = null
     delete d.expressions[p.id]
     if (d.chair.actor === p.id) d.chairRequest = null
     if (d.cast.some((c) => c.id === p.id)) {
@@ -494,7 +507,9 @@ export class Direction {
     if (d.improvInvite?.id === p.id) d.improvInvite = null
     if (d.centerId === p.id) d.centerId = ''
     if (d.double?.id === p.id || d.double?.target === p.id) {
-      if (d.double.accepted && d.double.approved) d.activityPaused = true
+      // A facilitator leaving a supporting part should not interrupt the other
+      // facilitator. Loss of the final supervisor is handled at room level.
+      if (!p.isHost && d.double.accepted && d.double.approved) d.activityPaused = true
       clearDouble(d)
     }
     if (d.swap && (d.swap.from === p.id || d.swap.to === p.id)) d.swap = null
@@ -665,10 +680,15 @@ export class Direction {
         } else d.permissions[key] = c.value === null ? d.original[key] : bool(c.value)
       }
       r.movement = d.permissions.move && d.movement !== 'locked'
+      if (d.speakerRequest && (!permitted(d, d.turn, 'warmup') ||
+          (!r.members.get(d.speakerRequest.id)?.isHost && !permitted(d, d.speakerRequest.id, 'warmup'))))
+        d.speakerRequest = null
       if (d.swap && (!permitted(d, d.swap.from, 'swap') || !permitted(d, d.swap.to, 'swap')))
         d.swap = null
-      if (d.double && (!permitted(d, d.double.id, 'double') ||
-          (d.double.invitedByLead && !permitted(d, d.double.target, 'double')))) clearDouble(d)
+      if (d.double && (
+        (!r.members.get(d.double.id)?.isHost && !permitted(d, d.double.id, 'double')) ||
+        ((d.double.invitedByLead || d.double.requestedHost) && !permitted(d, d.double.target, 'double'))
+      )) clearDouble(d)
       if (d.phase === 'warmup' || passing(d) || d.warmup === 'stick') {
         if (d.turn && !r.members.get(d.turn)?.isHost && !permitted(d, d.turn, 'warmup'))
           changeTurn(d, '')
@@ -725,10 +745,31 @@ export class Direction {
       if (!value) d.hands = d.hands.filter((q) => q !== id)
       return
     }
+    if (action === 'requestSpeaker') {
+      check(!p.isHost && round(d) && !passing(d) && c.turnSeq === d.turnSeq)
+      const next = get(r, c.id)
+      check(passTargets(r, p, d).includes(next.id))
+      d.speakerRequest = { id: next.id, ref: randomUUID() }
+      return
+    }
+    if (action === 'decideSpeaker') {
+      const request = d.speakerRequest
+      check(request && request.ref === c.ref && round(d) && !passing(d))
+      if (bool(c.value)) {
+        host(p)
+        check(!d.activityPaused && !d.warmupPaused)
+        changeTurn(d, get(r, request.id).id)
+      } else {
+        check(p.isHost || p.id === d.turn)
+        d.speakerRequest = null
+      }
+      return
+    }
     if (action === 'skip') {
       const improv = d.phase === 'warmup' && ['theatre', 'motion'].includes(d.warmup) && !d.warmupPaused
       check(!p.isHost && (round(d) || improv) && d.turn === p.id)
       d.skipId = bool(c.value) ? p.id : ''
+      d.speakerRequest = null
       return
     }
     if (action === 'allowExpression') {
@@ -848,6 +889,7 @@ export class Direction {
       if (action === 'question') {
         d.questionHidden = false
         d.skipId = ''
+        d.speakerRequest = null
         d.expressions = {}
       }
       return
@@ -1190,6 +1232,10 @@ export class Direction {
       // Presence on stage never transfers supervision or story leadership.
       if (p.isHost && c.id === p.id) {
         check(!d.activityPaused)
+        if (d.double?.id === p.id) {
+          check(!entering, 'יש לסיים את הכפיל לפני הצטרפות לתפקיד')
+          clearDouble(d)
+        }
         if (!entering) return leaveHostStage(r, d, p)
         if (!d.stageHostIds.includes(p.id)) d.stageHostIds.push(p.id)
         delete d.positions[p.id]
@@ -1573,10 +1619,18 @@ export class Direction {
       offer.pendingIds = offer.pendingIds.filter((id) => id !== p.id)
       offer.accepted = offer.pendingIds.length === 0
     }
+    // A facilitator may leave their own supporting part for a double. Do this
+    // only once the invited facilitator agrees, never on the child's request.
+    const activateHostDouble = () => {
+      if (!d.double?.accepted || !d.double.approved) return
+      const actor = get(r, d.double.id)
+      if (actor.isHost && d.stageHostIds.includes(actor.id)) leaveHostStage(r, d, actor)
+    }
     if (action === 'swap') {
       const from = assigned(c.from).id,
         to = assigned(c.to).id
       check(!d.swap && from !== to && (p.isHost || p.id === from))
+      check(d.double?.id !== from && d.double?.id !== to, 'יש להשיב תחילה לבקשת הכפיל')
       check(permitted(d, from, 'swap') && permitted(d, to, 'swap'), 'חילוף תפקידים אינו מותר כרגע')
       const pendingIds = pendingFor([from, to])
       d.swap = {
@@ -1596,9 +1650,15 @@ export class Direction {
     } else if (action === 'acceptSwap') {
       accept(d.swap)
     } else if (action === 'double') {
-      const actor = child(r, c.id)
+      const actor = get(r, c.id)
       const target = assigned(c.target).id
-      const invitedByLead = !p.isHost && p.id !== actor.id
+      const requestedHost = actor.isHost && !p.isHost
+      const invitedByLead = !actor.isHost && !p.isHost && p.id !== actor.id
+      if (actor.isHost) {
+        check(d.stageOpen && d.phase === 'stage' && !d.swap && !d.double)
+        child(r, target)
+        check(p.isHost ? actor.id === p.id : target === p.id && permitted(d, p.id, 'double'))
+      }
       if (invitedByLead) {
         // A delegated lead may invite someone to their own side only. The
         // invitation does not grant control over the other person's avatar.
@@ -1608,9 +1668,7 @@ export class Direction {
           'כרגע אי אפשר להזמין את המשתתף הזה ככפיל')
       }
       check(
-        !d.double &&
-          !body(d, actor.id) &&
-          permitted(d, actor.id, 'double'),
+        !d.double && (actor.isHost || (!body(d, actor.id) && permitted(d, actor.id, 'double'))),
       )
       // The lead or movement permission may change while a pointer is held.
       if (c.atLead === true) {
@@ -1624,25 +1682,29 @@ export class Direction {
       const pendingIds = pendingFor([actor.id, target])
       d.double = {
         ...(invitedByLead && { invitedByLead: true }),
+        ...(requestedHost && { requestedHost: true }),
         pendingIds,
         ref: randomUUID(),
         id: actor.id,
         target,
         approved: p.isHost && c.asRequest !== true,
         accepted: !pendingIds.length,
-        body: invitedByLead || bool(c.body ?? true),
+        body: invitedByLead || requestedHost || bool(c.body ?? true),
       }
       d.roleInvites = d.roleInvites.filter((q) => q.id !== actor.id)
+      activateHostDouble()
       return
     } else if (action === 'approveDouble') {
       host(p)
       check(d.double && !d.double.approved, 'בקשת הכפיל כבר אושרה או שאינה פעילה')
       if (d.double.pendingIds.includes(p.id)) accept(d.double)
       d.double.approved = true
+      activateHostDouble()
       return
     } else if (action === 'acceptDouble') {
-      check(!d.double?.invitedByLead || d.double.approved)
+      check(!(d.double?.invitedByLead || d.double?.requestedHost) || d.double.approved)
       accept(d.double)
+      activateHostDouble()
       return
     } else if (action === 'doubleBody') {
       host(p)

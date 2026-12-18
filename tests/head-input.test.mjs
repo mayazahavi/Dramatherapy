@@ -66,6 +66,32 @@ test('open, pinch, move and release exactly once in mirrored coordinates', () =>
   assert.deepEqual(h(65), { phase: 'trigger', target: right })
   assert.equal(h(65).phase, 'stop')
 })
+test('a small move and a release on the next 60 ms frame pass to the highlighted recipient only', () => {
+  for (const side of [-1,1]) {
+    const h = handTrial()
+    h(150)
+    assert.equal(h(150, 11).phase, 'grip')
+    const x = 150 + side * 16
+    const target = side > 0 ? left : right
+    assert.equal(h(x, 10, 60).target, target)
+    assert.deepEqual(h(x, 44, 60), {phase:'trigger', target})
+  }
+})
+test('inner palm tracking rejects a one-joint flick without losing a deliberate short pass', () => {
+  const h = pinchInput(aimAt([left, right]))
+  const frame = (x, edgeOffset, gap, at) => {
+    const hand = Array.from({length: 21}, () => ({x, y:100}))
+    hand[5].x -= 25
+    hand[17].x += 25 + edgeOffset
+    hand[8].x += gap
+    return h(hand, at)
+  }
+  frame(120,0,40,0)
+  frame(120,0,10,60)
+  assert.equal(frame(120,32,10,120).phase,'grip')
+  assert.equal(frame(101,0,10,180).target,right)
+  assert.deepEqual(frame(101,0,40,240),{phase:'trigger',target:right})
+})
 test('pinch cannot pass after hand loss, stale frames, no travel or abrupt retarget', () => {
   for (const finish of [h => h(), h => h(180, 50, 510), h => h(120), h => h(60)]) {
     const h = handTrial()

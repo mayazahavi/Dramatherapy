@@ -69,3 +69,26 @@
   margin-block: 0.35rem;
   user-select: text;
 }
+/* Keep the current cue legible when the gesture prompt occupies the centre. */
+.shared-studio:has(.head-trial:not([data-trial='idle'])) .circle-mid {
+  visibility: hidden;
+}
+.child-room .shared-studio .head-trial[data-trial='idle'] button {
+  min-height: 42px;
+  font-weight: 600;
+}
+@media (max-width: 520px) {
+  .child-room .shared-studio .head-trial[data-trial='idle'] {
+    max-width: min(44%, 10rem);
+    gap: 4px;
+  }
+  .child-room .shared-studio .head-trial[data-trial='idle'] button {
+    padding: 5px 7px;
+  }
+  .child-room .shared-studio .head-trial[data-trial='active'] {
+    top: 50%;
+    width: 42%;
+    font-size: 13px;
+    padding: 5px;
+  }
+}

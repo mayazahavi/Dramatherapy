@@ -384,6 +384,39 @@ try {
     await page.locator('.actor.lead-player').getByText('מורה', {exact:true}).waitFor()
   }
   console.log('PASS assigned facilitator supporting role and live child exchange across two browsers')
+  const childRole = participant.locator('#child-panel')
+  const childHost = participant.locator('.actor.facilitator')
+  await childHost.locator('.sd-trigger').click()
+  const childMenu = participant.locator('.stage-direct')
+  await button(childMenu, 'בקשה לכפיל מהמטפלת').waitFor()
+  await button(childMenu, 'בקשת החלפת תפקידים').click()
+  await button(host, 'משחקי תפקידים').click()
+  await button(roles, 'אישור החלפה').click()
+  await childHost.getByText('מורה', { exact:true }).waitFor()
+  await button(participant,'התפקיד שלי').click()
+  await button(childRole,'בקשת החלפת תפקידים').waitFor()
+  await button(childRole,'בקשה לכפיל מהמטפלת').click()
+  await button(roles,'אישור כפיל').waitFor()
+  assert.equal(await childHost.locator('.actor-name small').innerText(),'מורה')
+  await button(roles,'אישור כפיל').click()
+  for (const page of [host,participant]) {
+    await page.locator('.actor.facilitator.double-player').waitFor()
+    await waitCast(page,2,'דנה')
+  }
+  await button(childRole,'סיום הכפיל').click()
+  await waitCast(host,1,'דנה')
+  await button(childRole,'בקשה לכפיל מהמטפלת').waitFor()
+  await button(participant,'סגירת החלונית').click()
+  await button(host,'חזרה לתפריט').click()
+  await button(host,'הכפיל').click()
+  await button(host,'הצטרפות שלי ככפיל').click()
+  await participant.locator('.actor.facilitator.double-player').waitFor()
+  await dragHost(0.90)
+  for (const page of [host,participant]) {
+    await waitCast(page,1,'דנה')
+    assert.equal(await page.locator('.actor.facilitator.seated').count(),1)
+  }
+  console.log('PASS child requests swap and staff double, staff joins as double and returns to a seat')
   assert.deepEqual(errors, [])
   console.log(
     'PASS circle drag, prop return, swap, host and mobile doubles, consent, role-free entry, lead succession, size sync, 5 actors on one line',

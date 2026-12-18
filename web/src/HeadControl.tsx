@@ -9,7 +9,8 @@ type Props = {
   local: () => HTMLVideoElement | null;
   targets: Target[];
   catching: boolean;
-  allowPinch: boolean;
+  ball: boolean;
+  suggesting: boolean;
   commit: (id?: string) => void;
 };
 type Approval = {
@@ -57,7 +58,7 @@ export function HeadControl({ turnKey, ...props }: Props & { turnKey: string }) 
   return <GestureTurn key={turnKey} {...props} approval={approval} consent={consent} />;
 }
 
-function GestureTurn({ local, targets, catching, allowPinch, commit, approval, consent }: Props & {
+function GestureTurn({ local, targets, catching, ball, suggesting, commit, approval, consent }: Props & {
   approval: Approval | null;
   consent: (t: Approval | null) => void;
 }) {
@@ -77,7 +78,7 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, approval, c
   const available = gestureEnvironment;
   useLayoutEffect(() => {
     if (state !== 'active') return;
-    if (allowPinch && !approval) {
+    if (ball && !approval) {
       set('idle');
       return;
     }
@@ -178,8 +179,11 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, approval, c
           {
             calibrate: 'לכיול, נשארים לרגע במרכז התמונה',
             grip: catching ? 'מחזיקים לרגע את הצביטה' : 'מזיזים את היד לכיוון הדמות כשהאצבעות צמודות',
-            ready: hand ? (catching ? 'לתפיסה מראים כף יד פתוחה ומצמידים אגודל ואצבע' : 'מראים כף יד פתוחה ואז מצמידים אגודל ואצבע') : 'מפנים את הראש או זזים מעט לכיוון הדמות הרצויה',
-            hold: hand ? 'למסירה אל ' + name + ' פותחים את האצבעות' : 'נשארים רגע בכיוון של ' + name,
+            ready: hand ? (catching ? 'לתפיסה מראים כף יד פתוחה ומצמידים אגודל ואצבע' :
+              Array.isArray(face) && face.length ? 'כף יד פתוחה בצד הגוף. מצמידים אגודל ואצבע' : 'מראים כף יד פתוחה לצד הפנים') :
+              'מפנים את הראש או זזים מעט לכיוון הדמות הרצויה',
+            hold: hand ? (suggesting ? 'להצעת התור ל' : 'למסירה אל ') + name + ' פותחים את האצבעות' :
+              'נשארים רגע בכיוון של ' + name,
             locked: 'לתפיסה, מתקרבים מעט למצלמה',
           }[result.phase],
         );
@@ -201,7 +205,7 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, approval, c
           return;
         }
         clearTimeout(timeout);
-        if (!hand && !allowPinch) timeout = window.setTimeout(() => stop('הזמן לניסיון הסתיים. ' + fallback), 15000);
+        if (!ball) timeout = window.setTimeout(() => stop('הזמן לניסיון הסתיים. ' + fallback), 15000);
         detector = loaded;
         tick();
       })
@@ -239,7 +243,7 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, approval, c
       {state === 'idle' ? (
         <>
           <button onClick={() => begin(false)}>ניסוי תנועת ראש</button>
-          {allowPinch && <button onClick={() => begin(true)}>ניסוי צביטה ביד</button>}
+          <button onClick={() => begin(true)}>ניסוי צביטה ביד</button>
         </>
       ) : (
         <>
@@ -250,21 +254,20 @@ function GestureTurn({ local, targets, catching, allowPinch, commit, approval, c
                 <span>נדרשת מצלמה פעילה. {fallback}</span>
               ) : (
                 <>
-                  {allowPinch && (
-                    <button aria-pressed={hand} onClick={() => setHand(!hand)}>
-                      {hand ? 'חזרה לתנועת ראש' : 'ניסוי צביטה ביד'}
-                    </button>
-                  )}
+                  <button onClick={() => setHand(!hand)}>
+                    {hand ? 'חזרה לתנועת ראש' : 'ניסוי צביטה ביד'}
+                  </button>
                   <span>
-                    {hand ? 'מציגים כף יד פתוחה, ימין או שמאל. לתפיסה מצמידים אגודל ואצבע. למסירה צובטים מחדש, מזיזים לכיוון הדמות ופותחים כשהשם שלה מופיע.' :
+                    {suggesting && 'המטפלת תקבל את ההצעה שלך ותחליט למי יעבור התור. '}
+                    {hand ? 'מראים כף יד פתוחה בצד הגוף, ימין או שמאל. לתפיסה מצמידים אגודל ואצבע. לבחירה צובטים מחדש, מזיזים מעט לכיוון הדמות ופותחים כשהשם שלה מופיע.' :
                       catching ? 'לתפיסה מתקרבים אחרי הכיול.' :
                         'מפנים את הראש לכיוון הדמות ומחזיקים לרגע. למסירה למעלה או למטה מרימים או מורידים מעט את הסנטר.'}
-                    {' '}{allowPinch ? 'האישור לתורות שלך במשחק הכדור הנוכחי בלבד. אפשר לעצור בכל רגע.' : 'האישור לפעולה אחת.'}
+                    {' '}{ball ? 'האישור לתורות שלך במשחק הכדור הנוכחי בלבד. אפשר לעצור בכל רגע.' : 'האישור לפעולה אחת.'}
                     {' '}העיבוד מקומי ונתוני התנועה אינם נשמרים.
                   </span>
                   <button
                     onClick={() => {
-                      if (allowPinch) {
+                      if (ball) {
                         const source = local()?.srcObject;
                         const track = source instanceof MediaStream && source.getVideoTracks()[0];
                         if (!track || !track.enabled || track.muted || track.readyState !== 'live') {

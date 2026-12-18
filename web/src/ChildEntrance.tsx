@@ -264,7 +264,7 @@ function Join({ s, roomId }: { s: Session; roomId: string }) {
         <details className="child-privacy">
           <summary>מה רואים ושומעים?</summary>
           <p>לפני אישור הכניסה הקבוצה לא רואה או שומעת אותך. במפגש אפשר לכבות מצלמה ומיקרופון בכל רגע.</p>
-          <p>אם הצוות יבקש לסכם זמני משחק ומסירות, אפשר לסרב ולהמשיך לשחק. הסיכום נמחק בסיום.</p>
+          <p>בתחילת המפגש יכולה להופיע בקשה לסיכום זמני. אפשר לסרב ולהמשיך לשחק. הסיכום נמחק בסיום.</p>
         </details>
         <p className="child-approval">
           <SymbolIcon name="privacy" />

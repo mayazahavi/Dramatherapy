@@ -1777,3 +1777,14 @@
   .foyer-start .foyer-dialogue label {flex-wrap: nowrap}
   .foyer-start .foyer-dialogue select {min-width: 0}
 }
+
+.foyer-summary-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-block: 12px;
+  cursor: pointer;
+  line-height: 1.45;
+}
+.foyer-summary-option input { accent-color: #6a4082; width: 18px; height: 18px; flex: none; }
+.foyer-summary-option small { display: block; color: #594762; font-size: 0.9em; }

@@ -53,6 +53,7 @@ export const faceChoices: Record<string, { icon: string; label: string }> = {
  requestAV {id,device:'mic'|'camera',on:boolean}, dismissAV {}
  phase {value:Phase}, stageOpen {value:boolean}, center {id:string|''}, movement {value:Movement}, position {id,x,y}, circle {}
  question {value:string}, questionHidden {value:boolean}, turn {id,turnSeq}, catch {turnSeq}
+ requestSpeaker {id,turnSeq}, decideSpeaker {ref,value:boolean}
  warmup {value:Warmup,first?,object?}, instruction {value:string}, pass {value:'free'|'guided'|'clockwise',includeHosts?,catchEnabled?}
  improvInvite {lead,id}, improvReply {ref,value:boolean}, improvStop {}, warmupPaused {value:boolean}, resetWarmup {}, pose {id,value:string}
  launch {lead:string,cast:Role[]}, addActor {id,role}, removeActor {id}, role {id,value:string}, pauseActivity {value:boolean}, endActivity {value:'stage'|'circle'}

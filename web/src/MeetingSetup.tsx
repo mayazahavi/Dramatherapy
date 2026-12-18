@@ -486,7 +486,8 @@ export function MeetingSetup(props: Props) {
             online={s.online}
             busy={s.busy}
             back={() => go('invitation')}
-            start={() => s.command({ op: 'start' })}
+            summaryAvailable={room.tools?.summaryAvailable}
+            start={(requestSummary) => s.command({ op: 'start', requestSummary })}
             alias={me?.name || alias}
             cloud={s.mediaProfile === 'cloud'}
           />

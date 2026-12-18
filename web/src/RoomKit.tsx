@@ -57,7 +57,8 @@ export const names: Record<Permission, string> = {
 };
 export const active = (r: Snapshot) => r.people.filter((p) => !p.isHost && p.online);
 export const swapActors = (r: Snapshot) =>
-  r.people.filter(p => p.online && r.director.cast.some(a => a.id === p.id) && can(r.director, p.id, 'swap'));
+  r.people.filter(p => p.online && r.director.double?.id !== p.id &&
+    r.director.cast.some(a => a.id === p.id) && can(r.director, p.id, 'swap'));
 export const getName = (r: Snapshot, id: string) =>
   r.people.find((p) => p.id === id)?.name || 'משתתף שיצא';
 export function Pick({
@@ -224,6 +225,18 @@ export function Requests({ r, send }: Base) {
         </div>
       ))}
       {d.skipId && <p role="status">{getName(r, d.skipId)} ביקש לדלג על התור</p>}
+      {d.speakerRequest && (
+        <div className="dt-block">
+          <strong>הצעה של <bdi>{getName(r, d.turn)}</bdi> להעביר את התור ל<bdi>{getName(r, d.speakerRequest.id)}</bdi></strong>
+          <div className="dt-row">
+            {[true, false].map(value => (
+              <button key={String(value)} onClick={() => send(direct('decideSpeaker', { ref: d.speakerRequest?.ref, value }))}>
+                {value ? 'אישור העברת התור' : 'דחיית העברת התור'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {d.sceneReady && (
         <div className="dt-block">
           <strong>
@@ -309,10 +322,12 @@ export function Requests({ r, send }: Base) {
       {b && !(b.accepted && b.approved) && (
         <div className="dt-block">
           <strong>
-            {b.invitedByLead
+            {b.invitedByLead || b.requestedHost
               ? <><bdi>{getName(r, b.target)}</bdi> רוצה להזמין את <bdi>{getName(r, b.id)}</bdi> ככפיל</>
               : <><bdi>{getName(r, b.id)}</bdi> רוצה להצטרף ככפיל של <bdi>{getName(r, b.target)}</bdi></>}
           </strong>
+          {b.requestedHost && b.id === r.selfId && d.cast.some(a => a.id === r.selfId) &&
+            <small>אישור הבקשה יסיים את התפקיד שלך ויעביר אותך לצד המשתתף ככפיל.</small>}
           {b.approved && b.pendingIds.includes(r.selfId) ? (
             <button className="primary" onClick={() => send(direct('acceptDouble', { ref: b.ref }))}>
               הסכמה לכפיל

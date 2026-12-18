@@ -364,6 +364,19 @@ try {
     await turn('דנה')
     const guestClick = (name) => guest.getByRole('button', { name, exact: true }).click()
     const guestTrial = guest.locator('.head-trial')
+    async function assertControls(client) {
+      for (const name of ['ניסוי תנועת ראש', 'ניסוי צביטה ביד']) {
+        const control = client.getByRole('button', {name, exact:true})
+        // Wait for the cue height change and its corresponding stage resize.
+        await control.click({trial:true})
+        assert.ok(await control.evaluate(button => {
+          const {left,top,right,bottom} = button.getBoundingClientRect()
+          return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
+            button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+        }), 'Gesture control hidden or blocked: ' + name)
+      }
+    }
+    await assertControls(guest)
     await guestClick('ניסוי תנועת ראש')
     await guestTrial.getByText(/נדרשת מצלמה פעילה/).waitFor()
     assert.equal(await guest.evaluate(() => window.requests), 0)
@@ -405,6 +418,9 @@ try {
     if (!await catchToggle.isVisible()) await click('אפשרויות מסירה')
     if (!await catchToggle.isChecked()) await catchToggle.click()
     await catchToggle.and(page.locator(':checked')).waitFor()
+    await assertControls(page)
+    await guest.setViewportSize({width:390, height:844})
+    await assertControls(guest)
     for (const client of [guest, page]) {
       await client.evaluate(async () => {
         const { HandLandmarker } = await import('/gesture-trial/vision_bundle.mjs')
@@ -484,6 +500,57 @@ try {
     await click('ביטול הניסוי')
     await guest.getByText(/תנועת ראש בתור הבא/).click()
     console.log('PASS two-way MediaPipe face movement and catch with simulated video, one consent each')
+    await click('סבב דופק')
+    await page.locator('.actor').filter({hasText:'דנה'}).locator('.face').click()
+    await turn('דנה')
+    await assertControls(guest)
+    await guestClick('הצעה להעביר את התור למנחה')
+    await guest.getByText(/מחכים לאישור המטפלת/).waitFor()
+    await turn('דנה')
+    await guestClick('ביטול ההצעה')
+    await assertControls(guest)
+    await guestClick('ניסוי תנועת ראש')
+    await guestTrial.getByText(/המטפלת תקבל את ההצעה/).waitFor()
+    await guestClick('הסכמה והתחלת כיול')
+    await guestTrial.getByText(/זזים מעט/).waitFor()
+    const towardFacilitator = async () => {
+      const speaker = await guest.locator('.actor[data-turn]').boundingBox()
+      const host = await guest.locator('.actor.facilitator').boundingBox()
+      const sx = host.x+host.width/2-speaker.x-speaker.width/2
+      const sy = host.y+host.height/2-speaker.y-speaker.height/2
+      const len = Math.hypot(sx, sy)
+      return { x:-sx/len, y:sy/len }
+    }
+    const head = await towardFacilitator()
+    await guest.evaluate(p=>{window.pose=p}, {offset:head.x*46,vertical:head.y*46,scale:1})
+    await guest.getByText(/מחכים לאישור המטפלת/).waitFor()
+    await page.getByRole('button', {name:/^התראות \(/}).click()
+    await turn('דנה')
+    await click('אישור העברת התור')
+    await turn('מנחה')
+    await guestTrial.waitFor({state:'hidden'})
+    await click('חזרה לתפריט')
+    await click('שיתוף וסגירה')
+    await page.locator('.actor').filter({hasText:'דנה'}).locator('.face').click()
+    await turn('דנה')
+    await assertControls(guest)
+    await fingers(guest, 0.1)
+    await guestClick('ניסוי צביטה ביד')
+    await guestClick('הסכמה והתחלת כיול')
+    await guestTrial.getByText(/כף יד פתוחה/).waitFor()
+    await fingers(guest, 0.02)
+    await guestTrial.getByText(/מזיזים את היד/).waitFor()
+    const hand = await towardFacilitator()
+    const x = 0.5 + hand.x*0.06, y = 0.5 + hand.y*0.08
+    await fingers(guest,0.02,x,y)
+    await guestTrial.getByText(/להצעת התור למנחה/).waitFor()
+    await fingers(guest,0.1,x,y)
+    await guest.getByText(/מחכים לאישור המטפלת/).waitFor()
+    await page.getByRole('button', {name:/^התראות \(/}).click()
+    await click('דחיית העברת התור')
+    await turn('דנה')
+    await assertControls(guest)
+    console.log('PASS mobile guest can suggest a speaker by tap, head or pinch. Only the facilitator grants the turn.')
     await click('משתתפים במפגש')
     await side.getByRole('button', { name: 'פעולות עבור דנה', exact: true }).click()
     await click('כיבוי המצלמה של דנה')

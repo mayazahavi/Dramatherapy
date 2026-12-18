@@ -80,6 +80,28 @@ test('actor tools react to locks and personal grants', () => {
   );
   assert.ok(!v.move && !v.size && !v.props && !v.draw && v.swap && !v.double);
 });
+test('a child playing with a facilitator can request a swap or a staff double independently', () => {
+  const room = scene({lead:'a',cast:[{id:'a'},{id:'host'}]});
+  room.people[0].online = true;
+  const requests = () => childActions(room);
+  assert.equal(requests().swap,true);
+  assert.deepEqual(requests().hostDoubles.map(p=>p.id),['host']);
+  room.director.overrides.a = {swap:false};
+  assert.equal(requests().swap,false);
+  assert.equal(requests().hostDoubles.length,1);
+  room.director.overrides.a = {double:false};
+  assert.equal(requests().swap,true);
+  assert.equal(requests().hostDoubles.length,0);
+  room.director.overrides.a = {};
+  room.director.doubleBusy = true;
+  assert.equal(requests().hostDoubles.length,0);
+  room.director.doubleBusy = false;
+  room.director.cast = [{id:'a'}];
+  assert.equal(requests().swap,false);
+  assert.equal(requests().hostDoubles.length,1);
+  room.people[0].supervising = false;
+  assert.equal(requests().hostDoubles.length,0);
+});
 test('paused activities suppress active tools', () => {
   const v = childActions(scene({ activityPaused: true }));
   assert.ok(!v.move && !v.swap && !v.size && !v.draw && !v.pose);

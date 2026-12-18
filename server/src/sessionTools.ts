@@ -167,6 +167,7 @@ export class SessionTools {
   private cooldown = new Map<string, number>()
   private mode: Mode = 'off'
   private approved = new Set<string>()
+  private autoRequest = false
   private facts?: Facts
   private pending?: AbortController
   private live?: { key: string; body: string }
@@ -238,6 +239,7 @@ export class SessionTools {
     )
   }
   clear() {
+    this.autoRequest = false
     this.liveJob?.controller.abort()
     this.liveJob = undefined
     this.live = undefined
@@ -364,14 +366,26 @@ export class SessionTools {
       (c.action === 'phase' && c.stick === true) ||
       ((c.action === 'circleItem' || c.action === 'warmup') && c.value === 'stick')
     )) this.stickSpeech = true
+    // Only a facilitator's explicit start command in an enabled trial can arm
+    // the request. Never treat starting or joining the room as guest consent.
+    if (c.op === 'start' && !r.seeded && c.requestSummary === true && process.env.STAGE_TRIAL_SUMMARY === 'yes') {
+      this.autoRequest = true
+      this.mode = 'asking'
+    }
     if (c.op === 'approve' && this.mode !== 'off') {
-      // New participants have never agreed to the existing collection.
+      // In a trial, discard prior data and ask the entire new group again.
+      // Once anyone declines, clear() disarms this for all future admissions.
+      const askAgain = this.autoRequest
       this.clear()
+      if (askAgain) {
+        this.autoRequest = true
+        this.mode = 'asking'
+      }
     }
     if (r.manualPause || d.activityPaused || d.warmupPaused) this.effects = []
     this.facts?.update(r, now)
     if (!this.facts) return
-    if (c.op === 'director' && c.action === 'turn' && d.turn && d.turn !== turn) {
+    if (c.op === 'director' && (c.action === 'turn' || c.action === 'decideSpeaker') && d.turn && d.turn !== turn) {
       if (['object', 'ball'].includes(d.warmup) && turn) this.facts.passes++
       else this.facts.turns++
     }

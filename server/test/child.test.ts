@@ -123,6 +123,47 @@ test('check-in and sharing give the child a private skip request and optional co
     assert.deepEqual(d().expressions, {})
   }
 })
+test('only the current speaker can suggest a successor and only a host may grant the floor', () => {
+  const { rooms, host, action, d, a, b, c, h } = fixture()
+  for (const phase of ['checkin', 'sharing']) {
+    host('phase', { value: phase, first: a })
+    const request = (id: string, s = 'a', turnSeq = d(s).turnSeq) =>
+      action(s, 'requestSpeaker', { id, turnSeq })
+    assert.deepEqual(d('b').passTargets, [])
+    assert.ok(d('a').passTargets.includes(h.selfId))
+    assert.throws(() => request(a))
+    assert.throws(() => request(b, 'c'))
+    assert.throws(() => request(c, 'a', d().turnSeq - 1))
+    request(b)
+    const ref = d().speakerRequest!.ref
+    assert.equal(d('a').speakerRequest?.id, b)
+    assert.equal(d('b').speakerRequest, null)
+    assert.equal(d('c').speakerRequest, null)
+    assert.equal(d().turn, a)
+    assert.throws(() => request(c))
+    assert.throws(() => action('a','decideSpeaker',{ref, value:true}))
+    assert.throws(() => action('c','decideSpeaker',{ref, value:false}))
+    action('a','decideSpeaker',{ref, value:false})
+    request(c)
+    assert.throws(() => host('decideSpeaker',{ref, value:true}))
+    host('permission', {id:c, key:'warmup', value:false})
+    assert.equal(d().speakerRequest, null)
+    assert.throws(() => request(c))
+    host('permission', {id:c, key:'warmup', value:true})
+    request(b)
+    rooms.act('h', { op: 'pause' })
+    assert.throws(() => host('decideSpeaker',{ref:d().speakerRequest!.ref, value:true}))
+    rooms.act('h', { op: 'continue' })
+    host('decideSpeaker',{ref:d().speakerRequest!.ref, value:true})
+    assert.equal(d().turn, b)
+    assert.equal(d().speakerRequest, null)
+    request(h.selfId, 'b')
+    host('turn', {id:a})
+    assert.equal(d().speakerRequest, null)
+    host('warmup',{value:'ball',first:a})
+    assert.throws(() => request(b))
+  }
+})
 test('default passing follows the holder and respects facilitator controls', () => {
   for (const value of ['ball', 'object']) {
     const { host, action, d, a, b, c } = fixture()

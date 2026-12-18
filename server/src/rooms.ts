@@ -55,7 +55,7 @@ const clean = (v: unknown, max: number) =>
         .slice(0, max)
     : ''
 const token = () => randomBytes(32).toString('base64url')
-const GRACE = 5 * 60 * 1000
+const ABANDONED_GRACE = 5 * 60 * 1000
 export class Rooms {
   private readonly workshops = new Workshops()
   private readonly rooms = new Map<string, Room>()
@@ -68,7 +68,10 @@ export class Rooms {
     this.now = now
   }
   private status(r: Room): Status {
-    if (r.endedAt === null && r.lostAt !== null && this.now() - r.lostAt >= GRACE) this.finish(r)
+    // Loss of supervision pauses the room. The timeout is only for cleanup,
+    // never for removing a connected child waiting for a returning facilitator.
+    if (r.endedAt === null && r.lostAt !== null && this.now() - r.lostAt >= ABANDONED_GRACE &&
+        !this.canWaitForSupervisor(r)) this.finish(r)
     return r.endedAt !== null
       ? 'ended'
       : r.manualPause || (r.lostAt !== null && !r.recovering)
@@ -83,6 +86,15 @@ export class Rooms {
   }
   private hasSupervisor(r: Room) {
     return [...r.members.values()].some((p) => this.supervising(r, p))
+  }
+  private canWaitForSupervisor(r: Room) {
+    const people = [...r.members.values()]
+    return people.some(p => p.isHost && p.token) &&
+      people.some(p => p.online && !p.simulated && p.membership === 'admitted')
+  }
+  private checkAbandoned(r: Room, p: Persona) {
+    if (r.lostAt !== null && p.membership === 'admitted' && !p.simulated &&
+        !this.canWaitForSupervisor(r)) r.lostAt = this.now()
   }
   private checkDeparture(r: Room) {
     if (r.endedAt !== null || this.hasSupervisor(r)) return
@@ -280,8 +292,10 @@ export class Rooms {
     r.direction.lost(r, p)
     if (p.stage && !r.direction.data.cast.length) this.resetCast(r)
     r.tools.remove(p)
-    p.membership = 'removed'
+    const wasOnline = p.online
     p.online = false
+    if (wasOnline) this.checkAbandoned(r, p)
+    p.membership = 'removed'
     p.token = ''
     p.stage = false
     this.reconcileWorkshop(r)
@@ -310,6 +324,7 @@ export class Rooms {
     delete p.socket
     this.sockets.delete(s)
     if (p.isHost) this.checkDeparture(r)
+    this.checkAbandoned(r, p)
     r.tools.departure(p, r, this.now())
   }
   private reconcileWorkshop(r: Room) {

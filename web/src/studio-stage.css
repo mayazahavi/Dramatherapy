@@ -199,6 +199,11 @@
   inherits: true;
   initial-value: 0px;
 }
+@property --face-offset {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
 .shared-studio .studio-person {
   position: absolute;
   display: flex;
@@ -214,12 +219,18 @@
     left 0.52s ease,
     width 0.32s ease,
     height 0.32s ease,
+    --face-offset 0.32s ease,
     --body-h 0.28s,
     --bow-angle 0.48s ease-in-out;
   pointer-events: none;
 }
 .shared-studio .studio-person.onstage {
   z-index: 4;
+}
+/* The face is bottom-aligned on stage and centred above its caption in
+   the audience. Keep its previous centre during that layout change. */
+.shared-studio .studio-person.seated .figure:not(:has(.actor-body)) {
+  translate: 0 calc(var(--face-offset) + var(--caption) / 2 - 1px);
 }
 .shared-studio .studio-person .figure {
   position: relative;

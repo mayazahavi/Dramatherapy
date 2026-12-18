@@ -474,3 +474,38 @@ test('warmup waits for an item and only staff can put it away',()=>{
   assert.equal(director().turn,'')
   assert.equal(director().object,'')
 })
+
+test('Trial requests consent at start or late admission, never collecting before agreement or after refusal', t => {
+  const before = process.env.STAGE_TRIAL_SUMMARY
+  t.after(() => {
+    if (before === undefined) delete process.env.STAGE_TRIAL_SUMMARY
+    else process.env.STAGE_TRIAL_SUMMARY = before
+  })
+  for (const enabled of [false, true]) {
+    process.env.STAGE_TRIAL_SUMMARY = enabled ? 'yes' : 'no'
+    const rooms = new Rooms(() => 1000)
+    const h = rooms.create('h', 'צוות', false)
+    const tools = () => rooms.view('h')!.tools!
+    const admit = (name: string) => rooms.act('h', { op: 'approve', id: rooms.join(name, h.roomId, name).selfId })
+    rooms.act('h', { op: 'start', requestSummary: true })
+    assert.equal(tools().summary, enabled ? 'asking' : 'off')
+    assert.equal(tools().facts, undefined)
+    admit('a')
+    assert.equal(tools().facts, undefined)
+    if (!enabled) continue
+    rooms.act('a', { op: 'session', action: 'consent', value: true })
+    assert.ok(tools().facts)
+    admit('b')
+    assert.equal(tools().summary, 'asking')
+    assert.equal(tools().facts, undefined)
+    assert.equal(rooms.view('a')!.tools!.consented, false)
+    rooms.act('b', { op: 'session', action: 'stopSummary' })
+    admit('c')
+    assert.equal(tools().summary, 'off')
+    assert.equal(tools().facts, undefined)
+    const other = rooms.create('manual', 'צוות', false)
+    rooms.act('manual', { op: 'start', requestSummary: false })
+    rooms.act('manual', { op: 'approve', id: rooms.join('d', other.roomId, 'דנה').selfId })
+    assert.equal(rooms.view('manual')!.tools!.summary, 'off')
+  }
+})

@@ -25,7 +25,15 @@ export function pinchInput(aim: (dx: number, dy: number) => Target | undefined, 
     const palm = Math.max(Math.hypot(base.x - edge.x, base.y - edge.y), height * 0.8);
     if (!Number.isFinite(palm) || palm < 14) return stop();
     const gap = Math.hypot(thumb.x - index.x, thumb.y - index.y) / palm;
-    const center = { x: (base.x + edge.x) / 2, y: (base.y + edge.y) / 2 };
+    // Average the knuckles, not the fingertips that move during release.
+    // Real cameras see small lateral jumps on the outer two joints when a
+    // hand turns sideways. The inner joints damp these without adding lag.
+    const knuckles = [base, middle, hand[13], edge].filter(Boolean);
+    const center = {
+      x: knuckles.reduce((sum, p) => sum + p.x, 0) / knuckles.length,
+      y: knuckles.reduce((sum, p) => sum + p.y, 0) / knuckles.length,
+    };
+    if (!Number.isFinite(center.x) || !Number.isFinite(center.y)) return stop();
     if (!start) {
       if (gap >= 0.53) opened = true;
       if (!opened || gap > 0.37) return { phase: 'ready' };
@@ -46,9 +54,11 @@ export function pinchInput(aim: (dx: number, dy: number) => Target | undefined, 
       ended = true;
       return { phase: 'trigger' };
     }
-    const choice = distance >= Math.max(7, width * (selected ? 0.24 : 0.34)) ? aim(dx, dy) : undefined;
+    const choice = distance >= Math.max(7, width * (selected ? 0.22 : 0.30)) ? aim(dx, dy) : undefined;
     if (gap >= 0.53) {
-      if (!choice || choice !== selected || time - since < 75) return stop();
+      // The UI samples at 60 ms. A release in the very next frame after
+      // highlighting a recipient is valid if both readings still agree.
+      if (!choice || choice !== selected || time - since < 50) return stop();
       ended = true;
       return { phase: 'trigger', target: choice };
     }

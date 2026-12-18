@@ -210,6 +210,7 @@ async function run() {
       await p.getByRole('heading', { name: 'הכניסה אושרה' }).waitFor();
     }
     step = 'nine people in a circle';
+    assert.ok(await co.getByLabel(/לבקש הסכמה לסיכום זמני/).isChecked());
     await click(co, 'התחלת המפגש');
     await checkFaces(host, 9);
     const [lead, helper, shadow] = guests;
@@ -218,9 +219,7 @@ async function run() {
       assert.equal(await page.locator('.dt-side,.dt-time,.dt-menu').count(), 0);
     }
     step = 'both facilitators can open a live report only after all seven guests agree';
-    for (const staff of [host, co]) await click(staff.locator('.dt-top'), 'סיכום');
-    await host.getByLabel(/המפגש מיועד לבדיקה/).check();
-    await click(host, 'בקשת הסכמה מהקבוצה');
+    for (const staff of [host, co]) await click(staff.locator('.dt-top'), 'סיכום · ממתינים');
     for (const guest of guests.slice(1)) await click(guest.locator('.session-notice'), 'כן');
     for (const staff of [host, co]) {
       await button(staff, 'סיכום · ממתינים').waitFor();

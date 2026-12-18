@@ -234,7 +234,6 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     notifyMedia,
     lostMedia,
     readDeviceChoice(),
-    r.demoMedia,
   );
   const connected = media.status === 'connected',
     me = r.people.find((p) => p.id === id);
@@ -465,8 +464,14 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                         : labels[d.phase]}
                 </span>
                 <strong role="status" dir="auto">
-                  {a.passing ? cue(r) : note || cue(r)}
+                  {d.speakerRequest ? 'הצעת להעביר ל' + getName(r, d.speakerRequest.id) + '. מחכים לאישור המטפלת'
+                    : a.passing ? cue(r) : note || cue(r)}
                 </strong>
+                {a.round && a.play && d.turn === id && (d.speakerRequest ?
+                  <button onClick={() => send(direct('decideSpeaker', { value: false, ref: d.speakerRequest?.ref }))}>
+                    ביטול ההצעה
+                  </button> : d.passTargets.length > 0 &&
+                  <span>אפשר ללחוץ על דמות כדי להציע למטפלת למי להעביר את התור</span>)}
                 {(a.joinStage || (a.active && a.actor)) && (
                   <button
                     className={a.joinStage ? 'primary' : ''}
@@ -479,6 +484,10 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   <button
                     className="child-invite"
                     data-pending={pending}
+                    title={!pending && a.actor ? [
+                      a.swap && 'בקשת החלפת תפקידים',
+                      a.hostDoubles.length > 0 && 'בקשה לכפיל מהמטפלת',
+                    ].filter(Boolean).join(' · ') || undefined : undefined}
                     onClick={() => setPanel('role')}
                   >
                     <Glyph name={pending ? 'bell' : 'masks'} />
@@ -526,7 +535,10 @@ export function ChildWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                   selfId: id,
                   commit: (who, [x, y]) => void send(direct('position', { id: who, x, y })),
                 }}
-                onChooseRecipient={a.pass && d.pass !== 'clockwise' ? (who) => {
+                onChooseRecipient={a.round && a.play && d.turn === id && d.passTargets.length ? who => {
+                  setPanel(null);
+                  void send(direct('requestSpeaker', { id: who, turnSeq: d.turnSeq }));
+                } : a.pass && d.pass !== 'clockwise' ? (who) => {
                   setPanel(null);
                   void send(direct('turn', { id: who }));
                 } : undefined}

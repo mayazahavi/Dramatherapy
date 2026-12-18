@@ -6,8 +6,7 @@ import {
   Room,
   RoomEvent,
   Track,
-  type RemoteAudioTrack,
-  type LocalAudioTrack,
+  RemoteAudioTrack,
   type LocalVideoTrack,
   type RemoteVideoTrack,
 } from 'livekit-client'
@@ -18,10 +17,10 @@ type Status = 'off' | 'connecting' | 'connected' | 'failed'
 type Notify = (generation: string) => void
 type Devices = { cameraId?: string; microphoneId?: string; speakerId?: string }
 
-// A facilitator may open the participant invitation in a second tab for a
-// rehearsal. Both microphones then come from the same computer. Discover
+// Any meeting can have a participant invitation open in another browser tab.
+// Both microphones may then come from the same computer. Discover
 // these copies by transient LiveKit SIDs only, never by device, ticket or name.
-function useDemoPlayback(room: Room | null) {
+function useRoomPlayback(room: Room | null) {
   const [siblings, setSiblings] = useState<ReadonlySet<string>>(new Set())
   const [listen, setListen] = useState(false)
   useEffect(() => {
@@ -30,7 +29,7 @@ function useDemoPlayback(room: Room | null) {
     if (!room || typeof BroadcastChannel === 'undefined') return
     let channel: BroadcastChannel
     try {
-      channel = new BroadcastChannel('stage-demo-' + room.name)
+      channel = new BroadcastChannel('stage-playback-' + room.name)
     } catch {
       // Private contexts can block cross-tab messaging. Keep normal playback.
       return
@@ -69,7 +68,6 @@ export function useStageMedia(
   onConnected: Notify,
   onLost?: Notify,
   devices?: Devices,
-  demo = false,
 ) {
   const [room, setRoom] = useState<Room | null>(null)
   const [status, setStatus] = useState<Status>('off')
@@ -218,7 +216,7 @@ export function useStageMedia(
   }, [active, url, token, generation, secret])
 
   const current = active && ticket && status === 'connected' ? room : null
-  const playback = useDemoPlayback(demo ? current : null)
+  const playback = useRoomPlayback(current)
   const opening = (source: Track.Source) => {
     const entry = pending.current.get(source)
     return !!current && entry?.owner === current && !entry.cancelled
@@ -393,7 +391,7 @@ function useTrackEvents(room: Room | null) {
   }, [room])
 }
 
-function Camera({ track, local }: { track: LocalVideoTrack | RemoteVideoTrack; local: boolean }) {
+function Camera({ track }: { track: LocalVideoTrack | RemoteVideoTrack }) {
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     const el = ref.current!
@@ -416,7 +414,9 @@ function Camera({ track, local }: { track: LocalVideoTrack | RemoteVideoTrack; l
         height: '100%',
         objectFit: 'cover',
         borderRadius: 'inherit',
-        transform: local ? 'scaleX(-1)' : undefined,
+        // The shared stage places each avatar at the same side for all viewers.
+        // Mirror the displayed image consistently; the raw camera track is untouched.
+        transform: 'scaleX(-1)',
         pointerEvents: 'none',
       }}
     />
@@ -430,10 +430,10 @@ export function VideoFace({ room, identity }: { room: Room | null; identity: str
   const participant = local ? room.localParticipant : room.remoteParticipants.get(identity)
   const publication = participant?.getTrackPublication(Track.Source.Camera)
   if (!publication?.videoTrack || publication.isMuted) return null
-  return <Camera track={publication.videoTrack} local={local} />
+  return <Camera track={publication.videoTrack} />
 }
 
-function Speaker({ track }: { track: RemoteAudioTrack | LocalAudioTrack }) {
+function Speaker({ track }: { track: RemoteAudioTrack }) {
   const ref = useRef<HTMLAudioElement>(null)
   useEffect(() => {
     const el = ref.current!
@@ -447,7 +447,7 @@ function Speaker({ track }: { track: RemoteAudioTrack | LocalAudioTrack }) {
 
 export function RoomAudio({ room, playback }: {
   room: Room | null
-  playback: ReturnType<typeof useDemoPlayback>
+  playback: ReturnType<typeof useRoomPlayback>
 }) {
   useTrackEvents(room)
   if (!room) return null
@@ -456,7 +456,7 @@ export function RoomAudio({ room, playback }: {
       {Array.from(room.remoteParticipants.values(), (participant) => {
         if (!playback.listen && playback.siblings.has(participant.sid)) return null
         const pub = participant.getTrackPublication(Track.Source.Microphone)
-        return pub?.audioTrack && !pub.isMuted ? (
+        return pub?.audioTrack instanceof RemoteAudioTrack && !pub.isMuted ? (
           <Speaker key={pub.trackSid} track={pub.audioTrack} />
         ) : null
       })}

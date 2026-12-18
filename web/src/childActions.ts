@@ -48,7 +48,11 @@ export function childActions(r: Snapshot) {
     d.movement !== 'locked' &&
     (d.movement === 'free' || (!d.stageOpen && (!d.centerId || d.centerId === id)));
   const other = d.cast.some((a) => a.id !== id && r.people.some((p) => p.id === a.id && p.online));
-  const swap = play && !!actor && !d.swapBusy && !d.swap && other && allowed('swap');
+  const swap = play && !!actor && !d.swapBusy && !d.swap && !d.double?.requestedHost && other && allowed('swap');
+  const hostDoubles = play && !!actor && d.phase === 'stage' && d.stageOpen && allowed('double') &&
+    !d.doubleBusy && !d.double && !d.swapBusy && !d.swap
+    ? r.people.filter(p => p.online && p.isHost && p.supervising)
+    : [];
   const double = play && !actor && !d.doubleBusy && !d.double && other && allowed('double');
   const canInviteDouble = (who: string) =>
     directing && d.phase === 'stage' && d.stageOpen && allowed('double') &&
@@ -73,6 +77,7 @@ export function childActions(r: Snapshot) {
     joinStage,
     move,
     swap,
+    hostDoubles,
     double,
     canInviteDouble,
     pass,

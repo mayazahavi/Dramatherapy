@@ -15,9 +15,10 @@ const browser = await chromium.launch({
 });
 const click = (p, name) => p.getByRole('button', { name, exact: true }).click();
 try {
-  const page = () => browser.newPage({ permissions: ['camera', 'microphone'], locale: 'he-IL' });
+  const page = async () => (await browser.newContext({ permissions: ['camera', 'microphone'], locale: 'he-IL' })).newPage();
   const host = await page();
-  const guest = await page();
+  const sameBrowser = process.argv.includes('--same-browser');
+  const guest = sameBrowser ? await host.context().newPage() : await page();
   for (const p of [host, guest]) p.setDefaultTimeout(12000);
   await host.goto(base);
   await click(host, 'כניסת מטפלות');
@@ -79,13 +80,36 @@ try {
       await click(p, 'הפעלת מיקרופון');
     }
     for (const p of [host, guest]) {
-      await p.waitForFunction(() => ['video', 'audio'].every((kind) =>
-        [...document.querySelectorAll(kind)].some((el) =>
-          !el.style.transform && !el.paused && el.currentTime > 0 && el.srcObject?.active &&
-          (kind === 'audio' || el.videoWidth > 0))));
+      await p.waitForFunction(() => ['[data-local]', ':not([data-local])'].every(selector => {
+        const video = document.querySelector('.studio-person' + selector + ' .face video');
+        return video?.videoWidth && !video.paused && video.currentTime > 0 && video.srcObject?.active;
+      }));
+      assert.ok(await p.locator('.studio-person .face video').evaluateAll(all =>
+        all.every(video => new DOMMatrix(getComputedStyle(video).transform).a === -1 && video.muted)),
+        'A turn towards the other avatar must face the same direction on both screens');
+      if (sameBrowser) {
+        // Both cameras and microphones are on, but neither tab should play its own device back.
+        assert.equal(await p.locator('audio').count(), 0, 'Same-browser microphone echo');
+      } else {
+        await p.waitForFunction(() => [...document.querySelectorAll('audio')].some(el =>
+          !el.paused && !el.muted && el.currentTime > 0 && el.srcObject?.active));
+        assert.equal(await p.locator('audio').count(), 1, 'Exactly one incoming microphone per peer');
+      }
     }
   };
   await verifyCall(true);
+  if (sameBrowser) {
+    await click(host, 'הגדרות שיחה');
+    const monitor = host.getByRole('checkbox', { name: 'השמעת חלונות אחרים בדפדפן הזה' });
+    await monitor.check();
+    await host.waitForFunction(() => {
+      const el = document.querySelector('audio');
+      return el?.srcObject?.active && !el.paused && !el.muted && el.currentTime > 0;
+    });
+    assert.equal(await guest.locator('audio').count(), 0, 'Monitoring is local to the tab that opts in');
+    await monitor.uncheck();
+    await host.locator('audio').waitFor({ state: 'detached' });
+  }
   await click(host, 'השהיה');
   await host.getByRole('heading', { name: 'המפגש מושהה' }).waitFor();
   for (const p of [host, guest]) await p.locator('video, audio').first().waitFor({ state: 'detached' });
@@ -94,7 +118,8 @@ try {
   await click(host, 'סיום המפגש');
   await click(host, 'סיום לכולם');
   await guest.getByRole('heading', { name: 'המפגש הסתיים' }).waitFor();
-  console.log('PASS meeting setup, admission, two-way synthetic audio/video before and after pause, end');
+  console.log('PASS meeting setup, admission, mirrored cameras, pause, resume, end,',
+    sameBrowser ? 'same-browser echo protection' : 'two-way audio between independent peers');
 } finally {
   await browser.close();
 }

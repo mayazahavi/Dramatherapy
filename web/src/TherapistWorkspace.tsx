@@ -49,7 +49,6 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     notifyMedia,
     lostMedia,
     readDeviceChoice(),
-    r.demoMedia,
   );
   const since = r.tools?.summary === 'active' && !r.tools.facts?.demoEventsOnly ? r.tools.facts?.since : undefined;
   const people = useRef(r.people);
@@ -92,6 +91,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
     Number(d.sceneReady) +
     Number(!!d.chairRequest) +
     Number(!!d.skipId) +
+    Number(!!d.speakerRequest) +
     (d.roleInvites?.length ?? 0) +
     Number(!!d.swap) +
     Number(!!d.double && !(d.double.approved && d.double.accepted));
@@ -572,7 +572,7 @@ export function TherapistWorkspace({ s, r }: { s: Session; r: Snapshot }) {
                 : 'כדי להיכנס שוב יידרש אישור מטפלת.'}
           </p>
           {confirm === 'end' && r.tools?.summaryAvailable && !r.tools.facts && (
-            <p>אין כרגע נתונים לסיכום. האיסוף מתחיל רק אחרי לחיצה על ״סיכום״ בסרגל העליון והסכמת כולם. פעילויות קודמות לא יופיעו בו.</p>
+            <p>אין כרגע נתונים לסיכום. הספירה מתחילה רק בהסכמת כולם. פעילויות קודמות לא יופיעו בו.</p>
           )}
           {confirm === 'end' && r.tools?.facts && (
             <p>הסיכום הזמני יימחק בסיום. <button onClick={() => {ask(''); go('summary','review')}}>לעיון בסיכום</button></p>

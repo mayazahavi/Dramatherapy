@@ -148,11 +148,13 @@ type Props = {
   online: boolean;
   busy: boolean;
   back: () => void;
-  start: () => Promise<boolean>;
+  summaryAvailable?: boolean;
+  start: (requestSummary: boolean) => Promise<boolean>;
   alias: string;
   cloud: boolean;
 };
-export function Preflight({ online, busy, back, start, alias, cloud, hostRoom, child = false }: Props) {
+export function Preflight({ online, busy, back, start, alias, cloud, hostRoom, child = false, summaryAvailable = false }: Props) {
+  const [requestSummary, setRequestSummary] = useState(true);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [selected, setSelected] = useState(() => ({
     ...readDeviceChoice(), cameraOn: child, microphoneOn: child,
@@ -194,7 +196,7 @@ export function Preflight({ online, busy, back, start, alias, cloud, hostRoom, c
     camera.stop();
     microphone.stop();
     stopSound();
-    void start().then(ok => {
+    void start(!child && summaryAvailable && requestSummary).then(ok => {
       if (hostRoom && !ok) takeHostMedia(hostRoom);
     });
   }
@@ -417,6 +419,14 @@ export function Preflight({ online, busy, back, start, alias, cloud, hostRoom, c
         </strong>}
         {cloud ? ' השיחה במפגש עוברת דרך LiveKit Cloud.' : ''}
       </p>
+      {summaryAvailable && (
+        <label className="foyer-summary-option">
+          <input type="checkbox" checked={requestSummary} onChange={e => setRequestSummary(e.target.checked)} />
+          <span>לבקש הסכמה לסיכום זמני בתחילת המפגש
+            <small>לתרגול עם נתונים בדויים בלבד. הספירה תתחיל בהסכמת כולם, ללא הקלטה, ותימחק בסיום.</small>
+          </span>
+        </label>
+      )}
       <div className="foyer-actions">
         <button onClick={back} className="foyer-quiet">
           חזרה להזמנה
