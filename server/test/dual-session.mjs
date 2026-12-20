@@ -145,7 +145,11 @@ test(
     assert.equal(second.view.director.cast[0].role, 'תפקיד א')
     await others[5].cmd('director', { action: 'acceptSwap', ref })
     await until(() =>
-      members.every((c) => c.view.people.find((p) => p.id === actor.selfId)?.role === 'תפקיד ב'),
+      members.every(
+        (c) =>
+          c.view.people.find((p) => p.id === actor.selfId)?.role === 'תפקיד ב' &&
+          c.view.people.find((p) => p.id === othersIds[5].selfId)?.role === 'תפקיד א',
+      ),
     )
     await first.cmd('director', { action: 'endActivity', value: 'stage' })
     await second.cmd('workshop', { action: 'enable', value: true })
@@ -183,6 +187,7 @@ test(
         (snapshot) =>
           !snapshot.workshop &&
           !snapshot.exercise &&
+          !snapshot.director?.cast?.length &&
           snapshot.people.length === 0 &&
           snapshot.waiting.length === 0,
       ),
