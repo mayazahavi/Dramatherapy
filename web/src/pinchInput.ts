@@ -2,12 +2,16 @@ import type { Target } from './headInput';
 
 type Point = { x: number; y: number };
 type Result = { phase: 'ready' | 'grip' | 'hold' | 'trigger' | 'stop'; target?: Target };
+// About two camera samples. Only bridge small deviations while still pinching.
+const highlightGraceMs = 140;
+const maxDrift = 12 * Math.PI / 180;
 
 // Distances expressed in palm widths so the gesture tolerates camera distance.
 // Require a visible open hand first. One close, move and release can send once.
 export function pinchInput(aim: (dx: number, dy: number) => Target | undefined, catching = false) {
   let opened = false, ended = false, last = -1;
   let start: Point | undefined, width = 0, selected: Target | undefined, since = 0;
+  let lastClear = 0, lastDx = 0, lastDy = 0;
   return (hand: Point[], time: number): Result => {
     const stop = (): Result => { ended = true; return { phase: 'stop' }; };
     if (ended || !Number.isFinite(time) || (last >= 0 && (time <= last || time - last > 500))) return stop();
@@ -54,13 +58,24 @@ export function pinchInput(aim: (dx: number, dy: number) => Target | undefined, 
       ended = true;
       return { phase: 'trigger' };
     }
-    const choice = distance >= Math.max(7, width * (selected ? 0.22 : 0.30)) ? aim(dx, dy) : undefined;
+    const moved = distance >= Math.max(7, width * (selected ? 0.22 : 0.30));
+    const choice = moved ? aim(dx, dy) : undefined;
     if (gap >= 0.53) {
       // The UI samples at 60 ms. A release in the very next frame after
       // highlighting a recipient is valid if both readings still agree.
-      if (!choice || choice !== selected || time - since < 50) return stop();
+      if (!choice || choice !== selected || time - since < 50 || time - lastClear > 2 * highlightGraceMs) return stop();
       ended = true;
       return { phase: 'trigger', target: choice };
+    }
+    if (choice) {
+      lastClear = time;
+      lastDx = dx;
+      lastDy = dy;
+    } else if (moved && selected && time - lastClear <= highlightGraceMs) {
+      // Don't renew the grace period on ambiguous samples. Release above
+      // always requires a fresh, unambiguous match to the visible target.
+      const drift = Math.atan2(Math.abs(dx * lastDy - dy * lastDx), dx * lastDx + dy * lastDy);
+      if (drift <= maxDrift) return { phase: 'hold', target: selected };
     }
     if (selected !== choice) { selected = choice; since = time; }
     return selected ? { phase: 'hold', target: selected } : { phase: 'grip' };

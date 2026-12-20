@@ -254,6 +254,54 @@ test('head and pinch resolve each of the 72 ordered pairs in nine-person circles
   }
 })
 
+test('a quick pinch keeps its highlight through a brief ambiguous direction on either side', () => {
+  for (const side of [-1, 1]) {
+    const target = { ...right, y: 12 * side }
+    const other = { ...right, id: 'other', y: -12 * side }
+    const read = shoulder([target, other], side)
+    read(0, 0, true)
+    read(0, 0, false)
+    assert.equal(read(40, 5 * side, false).target, target)
+    assert.deepEqual(read(46, 0, false), { phase: 'hold', target })
+    assert.deepEqual(read(50, 6 * side, true), { phase: 'trigger', target })
+    assert.equal(read(50, 6 * side, true).phase, 'stop')
+  }
+})
+
+test('ambiguous motion expires, cannot send on release or hide a clear change of target', () => {
+  const targets = [{ ...right, y: 12 }, { ...right, id: 'other', y: -12 }]
+  const begin = () => {
+    const read = shoulder(targets, 1)
+    read(0, 0, true)
+    read(0, 0, false)
+    read(40, 5, false)
+    assert.equal(read(45, 0, false).target, targets[0])
+    return read
+  }
+  const expired = begin()
+  assert.equal(expired(45, 0, false).phase, 'grip')
+  assert.equal(expired(45, 6, true).phase, 'stop')
+  assert.equal(begin()(45, 0, true).phase, 'stop')
+  assert.equal(begin()(45, -6, true).phase, 'stop')
+  assert.equal(begin()(0, 0, false).phase, 'grip')
+  const switchTarget = begin()
+  assert.equal(switchTarget(45, -6, false).target, targets[1])
+  assert.equal(switchTarget(45, -6, true).target, targets[1])
+})
+
+test('a quick release needs a recent reading and cannot revive a stale highlight', () => {
+  for (const delay of [49, 50, 60, 280, 281]) {
+    const h = handTrial()
+    h(150)
+    h(150, 10)
+    assert.equal(h(120, 10, 60).target, right)
+    const release = h(120, 48, delay)
+    if (delay >= 50 && delay <= 280) assert.deepEqual(release, { phase: 'trigger', target: right })
+    else assert.deepEqual(release, { phase: 'stop' })
+    assert.equal(h(120).phase, 'stop')
+  }
+})
+
 test('a release between neighbors, a hand switch or a missing open hand cannot pass', () => {
   const targets = [{ ...right, y: 12 }, { ...right, id: 'other', y: -12 }]
   const read = shoulder(targets, 1)

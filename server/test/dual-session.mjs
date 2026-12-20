@@ -86,6 +86,20 @@ test(
       roomId = session.roomId
     const invite = first.view.hostInvite
     assert.equal(invite.length, 43)
+    // In the trial login mode the same account can try independent rooms.
+    // It cannot fill both supervisor seats in a single room.
+    const parallel = await Promise.all([client(), client()])
+    await Promise.all(parallel.map(c => c.cmd('signIn', { credential: identity })))
+    await parallel[0].cmd('joinHost', { roomId, invitation: invite, name: 'בדיקה' }, false)
+    const separate = await Promise.all(parallel.map((c, i) => c.cmd('create', { name: 'בדיקה' + i })))
+    assert.equal(new Set([roomId, ...separate.map(r => r.roomId)]).size, 3)
+    await Promise.all(parallel.map(c => c.cmd('start')))
+    await parallel[0].cmd('end')
+    await parallel[1].cmd('movement', { value: true })
+    await parallel[1].cmd('end')
+    assert.equal(first.s.connected, true)
+    assert.equal(first.view.hostInvite, invite)
+    assert.equal(first.view.people.length, 1)
     const actor = await guest.cmd('join', { roomId, name: 'אור' })
     await guest.cmd('signIn', { credential: keys[0] }, false)
     await guest.cmd(

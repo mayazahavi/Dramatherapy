@@ -143,7 +143,8 @@ function GestureTurn({ local, targets, catching, ball, suggesting, commit, appro
       if (!live()) return stop();
       try {
         if (lastFrame === video.currentTime) {
-          timer = window.setTimeout(tick, 100);
+          // Retry sooner on a duplicate camera frame without processing it twice.
+          timer = window.setTimeout(tick, hand ? 20 : 100);
           return;
         }
         lastFrame = video.currentTime;
